@@ -1,6 +1,10 @@
 import type { DrugLabel } from '@/api/api.gen.schemas'
 import { doseFrom, isOfShop } from '@/local/label-words'
+import { plainText } from '@/ui/answers'
 import { Notice } from '@/ui/notice'
+
+/** most: as the server takes it (internal/modules/label). Nothing is cut off as somebody types or pastes, because nobody would see what is not there any more. */
+export const tooLong = (words: string, most = 300) => { const n = [...plainText(words)].length; return n > most ? `ยาว ${n} ตัวอักษร เกินไป ${n - most} ช่องนี้ใส่ได้ไม่เกิน ${most}` : undefined }
 
 /** Word for word, and with the lines as they were written. */
 export const Texts = ({ title, rows }: { title: string; rows: [name: string, text: string | null][] }) => (

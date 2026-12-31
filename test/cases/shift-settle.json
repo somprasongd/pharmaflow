@@ -1,0 +1,4 @@
+{
+  "about": "A count of the whole drawer for a shift that was cut, as a device sends it (PAY-08/S102). web/src/local/shift-cut.test.ts makes it, and that of internal/modules/sale takes it.",
+  "text": "{\"eventId\":\"00000000-0000-4000-8000-000000000002\",\"shiftId\":\"00000000-0000-4000-8000-000000000902\",\"series\":\"A\",\"seq\":6,\"kind\":\"settle\",\"at\":\"2026-12-01T18:07:00.000+07:00\",\"staffId\":1,\"epoch\":\"a\",\"setAt\":\"2026-12-01T01:00:00.000Z\",\"amountSatang\":52300,\"isClosing\":false,\"pieces\":[{\"valueSatang\":50000,\"qty\":1},{\"valueSatang\":100,\"qty\":23}],\"reason\":\"สมมติ\",\"removedSatang\":2000,\"settles\":[\"00000000-0000-4000-8000-000000000901\"],\"unknownReturns\":[\"00000000-0000-4000-8000-000000000701\"]}"
+}

@@ -118,12 +118,15 @@ test('LBL-03/S66 for others than before the default has to be chosen again', asy
   expect(box()!.textContent).not.toContain('จะเปลี่ยนเป็นของร่างนี้')
 })
 
-test('LBL-03/S66 who refuses says why, and without it nothing is sent', async () => {
+test('LBL-03/S66 LBL-03/S111 who refuses says why, and without it nothing is sent', async () => {
   await open()
   await push(refuse)
   expect(box()!.textContent).toContain('ฉบับที่ 1 ที่รับไว้แล้วไม่เปลี่ยน')
   await push('ไม่รับร่างนี้')
   expect([sent, box()!.textContent.includes('ใส่เหตุผลให้คนเขียนรู้')]).toEqual([[], true])
+  await choose(box()!.querySelector('input')!, 'ก'.repeat(203))
+  await push('ไม่รับร่างนี้')
+  expect([sent, box()!.querySelector('input')!.maxLength, box()!.textContent.includes('เกินไป 3')]).toEqual([[], -1, true])
   await choose(box()!.querySelector('input')!, 'เหตุสมมติ')
   await push('ไม่รับร่างนี้')
   await says('ไม่รับร่างฉลาก ฉลากร้านสมมติแล้ว')

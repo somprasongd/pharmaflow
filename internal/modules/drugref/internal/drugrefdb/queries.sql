@@ -187,6 +187,11 @@ where n.revision_id = any (sqlc.arg(revisions)::bigint[]) order by n.revision_id
 select c.code, p.revision_id, p.text_th, (c.withdrawn_at is null)::boolean as is_in_use from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
 where p.revision_id = any (sqlc.arg(revisions)::bigint[]) or c.code = any (sqlc.arg(codes)::text[]) and c.current_revision_id = p.revision_id and c.withdrawn_at is null;
 
+-- name: ListPhrasesToChoose :many
+-- What a person may put on a label. A heading, a unit and a notice are not words of one drug.
+select c.code, p.part, p.text_th from drugref.phrase p join drugref.content c on c.current_revision_id = p.revision_id
+where c.withdrawn_at is null and p.part in ('indication', 'usage', 'time', 'warning', 'storage') order by c.code;
+
 -- name: ListLabelSources :many
 select s.revision_id, d.kind, d.title, d.url, s.section from drugref.revision_document s join drugref.document d on d.id = s.document_id
 where s.revision_id = any (sqlc.arg(revisions)::bigint[]) order by s.revision_id, s.position;
