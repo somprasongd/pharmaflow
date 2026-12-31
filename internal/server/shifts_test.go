@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestShiftsThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	const cashOnly, seesOnly, neither, accountant = 5, 6, 7, 8
 	// Shift 1 is of this shop, 2 of a shop of another legal entity and 3 of another shop of this one.

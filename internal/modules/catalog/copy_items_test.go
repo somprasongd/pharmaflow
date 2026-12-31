@@ -520,6 +520,7 @@ func TestDrugWithStrengthAsSomethingElse(t *testing.T) {
 // A shop's machine has 0.2 seconds for a search. Another machine is slower or faster, so this does not hold it to that: it
 // counts how often a search reads a big table from end to end, and compares its time with other work on the same machine.
 func TestCentralSearchIsFast(t *testing.T) {
+	dbtest.Alone(t, "it compares times")
 	d := dbtest.NewWithCentralData(t)
 	exec(t, d.Owner, people)
 	exec(t, d.Owner, "analyze") // as in a shop after a while: how PostgreSQL searches depends on what it knows of the tables

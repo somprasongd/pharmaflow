@@ -32,6 +32,7 @@ func setRequest(t *testing.T, token, list string) *http.Request {
 }
 
 func TestSaleSetOfADevice(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	d := dbtest.New(t)
 	token, second := strings.Repeat("a", 43), strings.Repeat("b", 43)
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name) values (1, 'a');
@@ -77,6 +78,7 @@ func TestSaleSetOfADevice(t *testing.T) {
 }
 
 func TestSizeOfASaleSet(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	d := dbtest.New(t)
 	token := strings.Repeat("a", 43)
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name, tax_id, vat_registered, vat_rate) values (1, 'บริษัท ร้านยาสมมติและเพื่อนสมมติ จำกัด (สำนักงานใหญ่)', '0999999999999', true, 700);

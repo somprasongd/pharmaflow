@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
@@ -148,6 +149,7 @@ func TestExpiringLotsThroughHTTP(t *testing.T) {
 var times = regexp.MustCompile(`"(at|receivedAt)":"[^"]*"`)
 
 func TestCorrectLotThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	dir := t.TempDir()
 	done := log.Open(dir)
 	t.Cleanup(done)

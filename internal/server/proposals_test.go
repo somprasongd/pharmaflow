@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestPriceProposalsThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	bill := strings.Replace(madeUpBill, `"lines"`, `"newPrices":[{"productId":1,"unitId":2,"unitName":"กล่อง","unitFactor":10,"baseUnit":"เม็ด","seenSatang":null,"priceSatang":7000000}],"lines"`, 1)
 	const (
