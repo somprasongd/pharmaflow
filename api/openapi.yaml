@@ -4781,7 +4781,7 @@ components:
         products: { type: array, items: { $ref: "#/components/schemas/MergedProduct" } }
     MergedProduct:
       type: object
-      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, needsClassifier, billsWithMainSinceMerge]
+      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, needsClassifier, isNoDrug, billsWithMainSinceMerge]
       properties:
         mergeId: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
@@ -4792,6 +4792,7 @@ components:
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "Who did. Null: somebody of another shop, whose name is not said here" }
         needsClassifier: { type: boolean, description: "true: only who may classify drugs can split them" }
+        isNoDrug: { type: boolean, description: "true: by itself it is sold as something that is no drug, also when the main product is one" }
         billsWithMainSinceMerge: { type: integer, format: int64, description: "All bills of this shop with the main product that came since the merge, whichever of the two the seller chose" }
     PictureSaved:
       type: object

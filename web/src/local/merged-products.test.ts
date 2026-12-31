@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import type { ProductDrugs } from '@/api/api.gen.schemas'
 import { lot, price, setOf, thing } from '@/samples/sale'
 import { asProduct, mainsOf, shownOf, withAdded, withWas } from './added-products'
-import { readKept } from './cart-store'
+import { formOf, readKept } from './cart-store'
 import { addProduct, newCart, pickLots, sayInDate, setBoxDay, setPrice, setQuantity, type Around, type Cart } from './cart'
 import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
@@ -106,7 +106,7 @@ test('POS-03/S143 the lots that somebody picked of the other one are not those o
 test('POS-03/S144 of a price that changed for either one whoever sells is told, whichever they saw first', () => {
   const dear = thing(1, 'Demo Alpha (สมมติ)', {}, [price(5_000)])
   const cheap = { ...old, units: [{ ...old.units[0]!, prices: [price(4_000)] }] }
-  for (const [was, other, is] of [[main, old, dear], [main, cheap, main], [dear, old, dear], [dear, cheap, main]] as const) {
+  for (const [was, other, is] of [[main, old, dear], [main, cheap, main], [dear, old, dear]] as const) {
     const cart = put(around([was, other]), [1, 10, 1], [20, 200, 1])
     const there = around([merged(is)])
     expect(changes(turn(cart, there).cart, there)).toEqual([['price', null]])
@@ -160,6 +160,19 @@ test('POS-03/S211 what is known of the main drug is said of the one that the dat
   for (const less of [[], [{ ...of, ingredientsKnown: 'unknown' as const, ingredientIds: [] }], [{ ...of, ingredientsKnown: 'partial' as const }]]) expect([look(less)[3], look(less, null)[3]]).toEqual([true, false])
 })
 
+test('POS-03/S217 what waited for a pharmacist, and was accepted so, waits only until all that is in the main one is known', () => {
+  const at = (cart: Cart, ingredientsKnown: 'partial' | 'complete', its: Partial<ProductInShop['product']> = {}) => {
+    const there = { ...around([merged(as(main, { ...drug, ...its }))], []), drugs: lookIn({ ...drugSet().data!, products: [{ id: 1, ingredientsKnown, ingredientIds: [1], area: 'systemic', isChecked: true }] }) }
+    const day = standIns(cart, new Map(), there, there.mains)
+    const { stops, changes: shown } = checkCart(cart, day)
+    return { cart: acceptChanges(cart, day, shown).cart, waits: stops.some(({ because }) => because === 'waits_for_pharmacist') }
+  }
+  const first = at(put(around([main, as(old, drug)]), [20, 200, 1]), 'partial')
+  const seen = at(first.cart, 'partial')
+  expect([first.waits, seen.waits, seen.cart.seen[0]!.product.needsPharmacist]).toEqual([true, true, true])
+  expect([at(seen.cart, 'complete').waits, at(seen.cart, 'complete', { needsPharmacist: true }).waits]).toEqual([false, true])
+})
+
 test('POS-03/S147 the main one in a bill that has the other one says that it is the same', () => {
   const [before, there] = [put(around([main, old]), [20, 200, 1]), around([merged()], [])]
   const cart = addProduct(before, there, 1, 10, 1).cart
@@ -195,7 +208,7 @@ test('POS-03/S213 when all of it comes to another amount whoever sells accepts t
   const later = { ...thing(1, 'Demo Alpha (สมมติ)', {}, [price(4_500), price(5_000, { startsAt: now + 1_000_000 })]) }
   for (const [was, other, is, lines, from, to] of [
     [main, box, main, [[20, 200, 1], [20, 201, 1]], 58_000, 58_500], [main, { ...old, units: [box.units[0]!] }, later, [[1, 10, 1], [20, 200, 1]], 8_500, 9_000], [one, round, one, [[20, 201, 1]], 4_900, 5_000],
-    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [as(main, herbal), as(box, herbal), as(main, herbal), [[20, 200, 1], [20, 201, 1]], 57_993, 58_500],
+    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [as(main, herbal), as(box, herbal), as(main, herbal), [[20, 200, 1], [20, 201, 1]], 58_000, 58_500],
   ] as [ProductInShop, ProductInShop, ProductInShop, [number, number, number][], number, number][]) {
     const there = around([merged(is)])
     const { cart } = turn(put(around([was, other]), ...lines), there)
@@ -207,6 +220,79 @@ test('POS-03/S213 when all of it comes to another amount whoever sells accepts t
   const even = { ...box, units: [{ ...box.units[0]!, prices: [price(4_500)] }, box.units[1]!] }
   const there = around([merged()])
   expect(changes(turn(put(around([main, even]), [20, 200, 1], [20, 201, 1]), there).cart, there)).toEqual([])
+})
+
+const cost = (its: ProductInShop, ...prices: ProductInShop['units'][number]['prices']) => ({ ...its, units: [{ ...its.units[0]!, prices }] })
+const said = (cart: Cart, there: Around) => checkCart(cart, there).changes.flatMap((c) => (c.what === 'price' ? [[c.from.totalSatang, c.to.totalSatang, c.isUnsure === true]] : []))
+test('POS-03/S218 what it was is what was on the screen, and nothing else is said to have been', () => {
+  for (const [mine, other, from, to] of [[4_500, 4_000, 8_500, 9_000], [1_276, 723, 1_999, 2_552]] as const) {
+    const there = around([merged(cost(main, price(mine)))])
+    const { cart } = turn(put(around([cost(main, price(mine)), cost(old, price(other))]), [1, 10, 1], [20, 200, 1]), there)
+    expect([said(cart, there), readCart(cart).wrong]).toEqual([[[from, to, false]], null])
+    // Nobody saw what three of them would have come to.
+    const more = setQuantity(cart, there, cart.lines[0]!.key, 3).cart
+    expect([said(more, there), said(setQuantity(more, there, cart.lines[0]!.key, 2).cart, there)]).toEqual([[[null, mine * 3, true]], [[from, to, false]]])
+    expect(changes(setQuantity(acceptChanges(cart, there, checkCart(cart, there).changes).cart, there, cart.lines[0]!.key, 3).cart, there)).toEqual([])
+  }
+  // Three together cost as much as they did apart, and any number of them is nothing to accept.
+  const together = cost(main, price(6_000), price(18_000, { minQty: 3, isTotal: true }))
+  // One seen at 50 and one at 40, which are 45 each now, are 90 as before.
+  for (const [mine, other, is, count] of [[together, cost(old, price(6_000)), together, 2], [cost(main, price(5_000)), cost(old, price(4_000)), main, 1]] as const) {
+    const there = around([merged(is)])
+    const { cart } = turn(put(around([mine, other]), [1, 10, count], [20, 200, 1]), there)
+    expect([said(cart, there), said(setQuantity(cart, there, cart.lines[0]!.key, 4).cart, there)]).toEqual([[], []])
+  }
+})
+
+/** As the store keeps it, and gives it back to a page that opens. */
+const kept = (cart: Cart, there: There) => readKept({ id: cart.id, cart: structuredClone(formOf(cart)), names: [] }, [...there.products.values()] as unknown as ProductInShop[]).open!.cart
+test('POS-03/S222 a cart that was put aside before anybody accepted the new amount comes back with what it was', () => {
+  const there = around([merged(cost(main, price(4_500)))])
+  const { cart } = turn(put(around([main, cost(old, price(4_000))]), [20, 200, 2]), there)
+  const unsure = setQuantity(cart, there, 1, 3).cart
+  for (const [its, is] of [[cart, [8_000, 9_000, false]], [unsure, [null, 13_500, true]]] as const) {
+    const back = kept(its, there)
+    expect([said(back, there), checkCart(back, there).mayPay]).toEqual([[is], false])
+    const ok = acceptChanges(back, there, checkCart(back, there).changes).cart
+    expect([said(kept(ok, there), there), checkCart(kept(ok, there), there).mayPay]).toEqual([[], true])
+  }
+  // One of before there was such a note.
+  expect(checkCart(kept(put(there, [1, 10, 2]), there), there).mayPay).toBe(true)
+})
+
+/** What is said of three that were merged: alone, beside three more, the same once it was kept, and alone again. */
+const besideMore = (is: ProductInShop, was: ProductInShop) => {
+  const there = around([merged(is)])
+  const { cart } = turn(put(around([is, was]), [20, 200, 3]), there)
+  const [line] = cart.lines
+  const two = { ...cart, nextKey: 3, lines: [line!, { key: 2, productId: 1, unitId: 10, quantity: 3, given: null, picked: null, newLotExpiresOn: '2027-01-31' }] }
+  return [said(cart, there), said(two, there), said(kept(two, there), there), said({ ...two, lines: [line!] }, there)]
+}
+test('POS-03/S223 a price that goes by how many there are is no change of the shop, also for a line that was merged', () => {
+  const five = cost(main, price(5_000), price(4_000, { minQty: 5 }))
+  expect(besideMore(five, cost(old, price(5_000)))).toEqual([[], [], [], []])
+  // That the merge changed it is still told, but nobody saw what it would have come to with so many.
+  const [is, unsure] = [[[14_100, 15_000, false]], [[null, 12_000, true]]]
+  expect(besideMore(five, cost(old, price(4_700)))).toEqual([is, unsure, unsure, is])
+})
+
+test('POS-03/S224 accepting something else leaves what nobody was told yet of the lines beside a unit that is gone', () => {
+  const box = { ...main, units: [...main.units, { ...main.units[0]!, id: 12, name: 'ลัง', factor: 12, barcodes: [], prices: [price(50_000)] }] }
+  const there = around([merged()])
+  const { cart } = turn(put(around([box, cost(old, price(4_000))]), [1, 12, 1], [20, 200, 1]), there)
+  const { changes: shown } = checkCart(cart, there)
+  expect(shown.map(({ what }) => what)).toEqual(['gone'])
+  const ok = acceptChanges(cart, there, shown).cart
+  const left = { ...ok, lines: ok.lines.filter(({ unitId }) => unitId === 10) }
+  expect([said(left, there), checkCart(left, there).mayPay]).toEqual([[[4_000, 4_500, false]], false])
+})
+
+test('POS-03/S225 what waited for a pharmacist, and was accepted so, still waits when the device has no data of drugs', () => {
+  const there = { ...around([merged(as(main, drug))], []), drugs: null }
+  const waiting = put(around([main, as(old, { ...drug, needsPharmacist: true })]), [20, 200, 1])
+  const day = standIns(waiting, new Map(), there, there.mains)
+  const again = acceptChanges(waiting, day, checkCart(waiting, day).changes).cart
+  for (const cart of [waiting, again]) expect(checkCart(cart, standIns(cart, new Map(), there, there.mains)).stops.map(({ because }) => because)).toContain('waits_for_pharmacist')
 })
 
 test('POS-03/S150 once it is another product again it is found, and the cart stays with the main one', () => {

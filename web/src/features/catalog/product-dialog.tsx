@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { FieldProblem, ProductToSell, ProductUnit, TillProductConfirm } from '@/api/api.gen.schemas'
-import { addProductBarcode, changeProduct, confirmTillProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, suspendProduct } from '@/api/catalog'
+import type { FieldProblem, MergedProduct, ProductToSell, ProductUnit, TillProductConfirm } from '@/api/api.gen.schemas'
+import { addProductBarcode, changeProduct, confirmTillProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, splitProduct, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { dosageForms } from '@/ui/product-words'
@@ -12,6 +13,7 @@ import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { rowOf } from './central-copy'
 import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
+import { MergedHere, MergeProduct, type BalanceOf, type MainFinder, type MergeHint } from './merge-product'
 import { bottleOf, isBottled } from './product-draft'
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
@@ -52,6 +54,9 @@ type ProductDialogProps = {
   atPrice?: boolean
   /** How many there are, from the part that knows. */
   stock?: ReactNode
+  balanceOf?: BalanceOf
+  /** Not there: nobody can say here that one from a till is the same thing as another product. */
+  finder?: MainFinder
   /** What was done just before it opened. */
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
@@ -62,16 +67,16 @@ type ProductDialogProps = {
   /** Finds the next one of the pending work that this was opened from, as it is by then, or says why there is none. Not there: this is the last. */
   onNext?: () => Promise<ProductToSell | string>
 }
-type Ask = { form: 'shop' | 'suspend' | 'confirm' } | UnitAsk
+type Ask = { form: 'shop' | 'suspend' | 'confirm' } | { form: 'merge'; hints: MergeHint[] } | { form: 'split'; one: MergedProduct } | UnitAsk
 /** What was just done. asConfirmed: it was sent as confirmed, and what is loaded after that says whether it is. */
 export type Done = { text: string; asConfirmed?: boolean }
-type Verb = 'บันทึก' | 'ยืนยัน'
+type Verb = 'บันทึก' | 'ยืนยัน' | 'แยก'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
 const priceButton = '[aria-label="ราคาของแต่ละหน่วย"] button'
 
-export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, renderLabels, isNew, atPrice, stock, begunWith, focusAfter, onOpen, onClose: leave, onNext }: ProductDialogProps) {
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, renderLabels, isNew, atPrice, stock, balanceOf, finder, begunWith, focusAfter, onOpen, onClose: leave, onNext }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
@@ -289,7 +294,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const pictureNote = product || (isFetching && !isReader) ? undefined
     : row.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง'
     : isCurrent ? undefined : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
-  const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
+  const mustSeePicture = !!own?.pictureToCheck && !isBusy && !isLooking
   const steps = ({ shop: here, units }: ProductSeen): NextStep[] => [
     { name: 'เปิดขายในสาขานี้', isDone: !!here, act: ['เปิดขาย', () => ask({ form: 'shop' })] },
     { name: 'ราคาขาย', isDone: price === 'unknown' ? undefined : price === 'some', act: canPrice ? ['ไปตั้งราคา', toPrice] : 'ให้คนที่มีสิทธิ์แก้ราคาขายตั้ง' },
@@ -301,11 +306,11 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
       productId={row.id}
       name={productName(product?.details ?? row)}
       pictureId={pictureId}
-      version={product?.version}
+      version={own?.version}
       onStart={startPicture}
       onNoRight={() => setOutcome({ isUnsure: false, noRight: true, verb: 'บันทึก', title: 'รูปสินค้ายังไม่เปลี่ยน สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน' })}
       onReload={async () => { const seen = await look(); return seen && (seen.pictureId ?? 0) }}
-      onKeep={product?.pictureToCheck ? () => keepPicture(product, product.pictureId ?? 0) : undefined}
+      onKeep={own?.pictureToCheck ? () => keepPicture(own, own.pictureId ?? 0) : undefined}
       isKeeping={isBusy || isSending}
       note={pictureNote}
     />
@@ -321,12 +326,13 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
           {mergedInto && <Notice kind="warn" title={`รวมเข้ากับ ${productName(mergedInto)} แล้ว`} actions={<Button variant="outline" size="sm" busy={next.busy} onClick={() => void openNext(() => loadProduct(mergedInto.id, inTime()).then(rowOf))}>เปิดดูตัวนั้น</Button>}>ขายและนับสต็อกเป็นตัวนั้น สินค้านี้จึงแก้ไม่ได้ ถ้าข้อมูลผิด ให้แก้ที่ตัวนั้น</Notice>}
-          {product?.fromTill && !mergedInto && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
-          <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
-            {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
+          {product?.fromTill && !mergedInto && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onMerge={finder && ((hints) => ask({ form: 'merge', hints }))} onOpen={openProduct} />}
+          <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice || mergedInto ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
+            {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={own && ask} />}
           </Facts>
+          {own && <MergedHere product={own} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending} mayClassify={mayConfirm} onSplit={(one) => ask({ form: 'split', one })} />}
           {!isReader && !mergedInto && renderLabels?.(row.id, isStale || isLooking ? undefined : (product ?? row).version)}
-          <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />
+          {!mergedInto && <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />}
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (
@@ -353,13 +359,18 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         {asking?.form === 'shop' && <InShopForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(saveProductInShop(row.id, body, { signal: inTime() }), asking.seen.shop ? 'บันทึกแล้ว' : 'เปิดขายในสาขานี้แล้ว', typed)} />}
         {asking?.form === 'suspend' && <SuspendForm seen={asking.seen} onCancel={() => setAsking(undefined)} onSend={(body, typed) => send(suspendProduct(row.id, body, { signal: inTime() }), body.suspend ? 'ระงับขายแล้ว' : 'เลิกระงับขายแล้ว', typed)} />}
         {asking?.form === 'confirm' && asking.seen.units && <ConfirmProduct seen={asking.seen} units={asking.seen.units} onCancel={() => setAsking(undefined)} onSend={() => send(changeProduct(row.id, { version: asking.seen.version, confirm: true, details: asking.seen.details }, { signal: inTime() }), '', undefined, 'ยืนยัน')} />}
+        {asking?.form === 'merge' && finder && <MergeProduct seen={asking.seen} hints={asking.hints} finder={finder} balanceOf={balanceOf} mayClassify={mayConfirm} mayPrice={canPrice} onReload={look} onOpen={openProduct}
+          onTakeOff={(unit) => { const [barcode] = unit.barcodes; if (barcode) setAsking({ form: 'remove', unit, barcode, seen: product ?? asking.seen }) }}
+          onDone={(text) => { setAsking(undefined); setDone({ text }); void look() }} onCancel={(isOld) => { setAsking(undefined); if (isOld) void look() }} />}
+        {asking?.form === 'split' && <ConfirmDialog title={`แยก ${productName(asking.one)}`} description={`${asking.one.billsWithMainSinceMerge ? `สาขานี้มีบิลของ ${productName(asking.seen.details)} ${asking.one.billsWithMainSinceMerge.toLocaleString('en-US')} ใบตั้งแต่รวม บิลเหล่านั้นอยู่ที่ตัวนี้ต่อ ไม่ย้ายตามไป` : `สาขานี้ยังไม่มีบิลของ ${productName(asking.seen.details)} ตั้งแต่รวม`} แยกแล้วตัวนั้นขายเป็นของตัวเองอีกครั้ง${asking.one.isNoDrug && asking.seen.details.kind === 'drug' ? ' และขายเป็นของทั่วไปที่ไม่ตรวจยา แม้ตัวหลักเป็นยา' : ''}`} confirm="แยก" cancel="ไม่แยก"
+          onConfirm={async () => { await send(splitProduct(asking.one.productId, { mergeId: asking.one.mergeId }, { signal: inTime() }), `แยก ${productName(asking.one)} แล้ว`, undefined, 'แยก') }} onCancel={() => setAsking(undefined)} />}
         {unitAsk && <UnitForms asking={unitAsk} mayConfirm={mayConfirm} onSend={send} onScan={scan} onOpenOther={openOther} onCancel={() => setAsking(undefined)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => what.form !== 'shop' && what.form !== 'suspend' && what.form !== 'confirm'
+const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => !['shop', 'suspend', 'confirm', 'merge', 'split'].includes(what.form)
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
 function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loading, product, picture, missing, children }: { price: PriceKnown; priceFrom?: string | null; /** To where the price is set. */ onPrice?: () => void; stock?: ReactNode; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
