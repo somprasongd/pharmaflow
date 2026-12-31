@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
-import type { MergedProduct, MergeRefused, ProductMerge, ProductPrices, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import type { MergedProduct, MergeRefused, ProductPrices, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey, mergeProduct } from '@/api/catalog'
 import { getListMergedProductsQueryKey, listMergedProducts } from '@/api/sale'
 import { Button, IconButton } from '@/ui/button'
@@ -69,8 +69,8 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
   const [mainId, setMainId] = useState<number>()
   const [unitId, setUnitId] = useState<number>()
   const [refused, setRefused] = useState<Refusal>()
-  /** What was sent and has no answer. Only just that is sent again, which the server takes once. */
-  const [unsure, setUnsure] = useState<ProductMerge>()
+  /** No answer came to what was sent. Until one does nothing else is chosen: the server takes the same only once. */
+  const [isUnsure, setUnsure] = useState(false)
   /** Somebody changed one of the two. stale: and nobody could load them. */
   const [changed, setChanged] = useState<'loaded' | 'stale'>()
   const [note, setNote] = useState<string>()
@@ -121,15 +121,14 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
   }
 
   async function send() {
-    const body = unsure ?? (main && unit && { version: its.version, intoId: main.id, intoVersion: main.version, unitId: unit.id })
-    if (!body) return
+    if (!main || !unit) return
     setRefused(undefined)
     setChanged(undefined)
-    const answer = await mergeProduct(its.id, body, { signal: inTime() }).catch(() => undefined)
-    const { isUnsure, problem } = resultOf(answer)
+    const answer = await mergeProduct(its.id, { version: its.version, intoId: main.id, intoVersion: main.version, unitId: unit.id }, { signal: inTime() }).catch(() => undefined)
+    const { isUnsure: isLost, problem } = resultOf(answer)
     if (answer?.status === 200) return onDone(`รวมเข้ากับ ${name} แล้ว${answer.data.isNowDrug ? ' ตัวนั้นเป็นยาหรืออาจเป็นยา ของนี้จึงนับเป็นยาแล้ว' : ''}`)
-    setUnsure(isUnsure ? body : undefined)
-    if (isUnsure) return
+    setUnsure(isLost)
+    if (isLost) return
     if (['changed', 'merged', 'not_found', 'unit_not_found'].includes(problem.code ?? '')) return lookAgain()
     setRefused(problem)
   }
@@ -157,11 +156,11 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
   const [stop, whatToDo, action] = why ? refusal(why) : []
   const isLoading = !!mainId && !main && !error
   return (
-    <Dialog open onOpenChange={() => { if (!running.current) onCancel(!!unsure) }}>
+    <Dialog open onOpenChange={() => { if (!running.current) onCancel(isUnsure) }}>
       <DialogContent startAtTop className="sm:max-w-[42rem]">
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{its.details.tradeName} เป็นของเดียวกับ</DialogTitle>
-          <IconButton label="ปิด" busy={busy} onClick={() => onCancel(!!unsure)}><X className="size-5" /></IconButton>
+          <IconButton label="ปิด" busy={busy} onClick={() => onCancel(isUnsure)}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รวมสินค้า">
           <p ref={title} role="status" tabIndex={-1} className="rounded-sm font-semibold wrap-anywhere">{note ?? (main ? name : isLoading ? 'กำลังโหลดสินค้าที่เลือก…' : 'เลือกสินค้าที่มีอยู่ ซึ่งจะใช้ขายต่อ')}</p>
@@ -169,25 +168,25 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
             {hints.length > 0 && <Part title="อาจเป็นตัวนี้ ดูให้แน่ก่อน"><ul className="flex flex-col gap-2">{hints.map((each) => <li key={each.id}><Button variant="outline" className="h-auto! min-h-control w-full flex-col items-start! gap-0! py-2 text-left whitespace-normal! wrap-anywhere" onClick={() => pick(each.id)}><span>{each.name}</span><span className="text-sm font-normal">{each.why}</span></Button></li>)}</ul></Part>}
             {finder(({ id }) => pick(id))}
           </>}
-          {mainId && !unsure && <div><Button variant="outline" size="sm" busy={busy} onClick={() => pick()}>เลือกตัวอื่น</Button></div>}
+          {mainId && !isUnsure && <div><Button variant="outline" size="sm" busy={busy} onClick={() => pick()}>เลือกตัวอื่น</Button></div>}
           {error && !main && <Notice kind="unknown" title="โหลดสินค้าที่เลือกไม่ได้" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>}
           {main && <>
             <Compared its={its} main={main} pricesOf={[ownPrices, mainPrices].map(({ data, error: failed }) => (failed ? undefined : data))} balanceOf={balanceOf} />
             {!mayPrice && <p className="text-sm text-muted-foreground">ราคาไม่ทราบ เพราะคุณไม่มีสิทธิ์แก้ราคาขาย</p>}
             {!known && (main.units
-              ? <Saving value={busy || !!unsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
+              ? <Saving value={busy || isUnsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
               : <Notice kind="unknown" title="ไม่ทราบหน่วยของตัวที่เลือก" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>)}
             {!known && isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยาหรืออาจเป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
             {!known && unit && <p className="wrap-anywhere">รวมแล้วขายเป็น <strong>{name}</strong> หน่วย {unit.name} ราคา <strong>{typeof price === 'number' ? `${satang(price)} บาท` : mainPrices.data && !mainPrices.error ? 'ยังไม่ได้ตั้ง' : UNKNOWN}</strong> · บิลเดิมไม่เปลี่ยน · แยกกลับได้</p>}
           </>}
           {changed && <Notice kind="block" title="มีคนแก้ข้อมูลไปก่อน ครั้งนี้จึงยังไม่ได้รวม" actions={changed === 'stale' && <Button variant="outline" size="sm" busy={busy} onClick={() => void once(lookAgain)}>โหลดค่าตอนนี้</Button>}>{changed === 'stale' ? 'โหลดค่าตอนนี้ไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : `ด้านบนคือค่าตอนนี้ ดูอีกครั้ง${unit ? '' : ' เลือกหน่วยใหม่'} แล้วกดรวม`}</Notice>}
-          {unsure && <Notice kind="unknown" title="ไม่ทราบว่ารวมแล้วหรือยัง">กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง หรือปิดแล้วดูที่หน้าสินค้า</Notice>}
+          {isUnsure && <Notice kind="unknown" title="ไม่ทราบว่ารวมแล้วหรือยัง">กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง หรือปิดแล้วดูที่หน้าสินค้า</Notice>}
           {stop && <Notice kind="block" title={stop} actions={action}>{whatToDo}</Notice>}
         </div>
         <DialogFooter>
           <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำ…'}</p>
-          <Button variant="outline" busy={busy} onClick={() => onCancel(!!unsure)}>{unsure ? 'ปิด' : 'ไม่รวม'}</Button>
-          {main && !known && why?.code !== 'pharmacist_only' && <Button busy={busy || isFetching} disabledReason={changed === 'stale' ? 'โหลดค่าตอนนี้ก่อน' : unit || unsure ? undefined : `เลือกก่อนว่า 1 ${baseUnit} เท่ากับหน่วยใด`} onClick={() => void once(send)}>{unsure ? 'กดรวมอีกครั้ง' : 'รวมเป็นตัวเดียวกัน'}</Button>}
+          <Button variant="outline" busy={busy} onClick={() => onCancel(isUnsure)}>{isUnsure ? 'ปิด' : 'ไม่รวม'}</Button>
+          {main && !known && why?.code !== 'pharmacist_only' && <Button busy={busy || isFetching} disabledReason={changed === 'stale' ? 'โหลดค่าตอนนี้ก่อน' : unit ? undefined : `เลือกก่อนว่า 1 ${baseUnit} เท่ากับหน่วยใด`} onClick={() => void once(send)}>{isUnsure ? 'กดรวมอีกครั้ง' : 'รวมเป็นตัวเดียวกัน'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

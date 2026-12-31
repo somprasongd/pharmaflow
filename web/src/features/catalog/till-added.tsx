@@ -54,7 +54,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
   const maybe: MergeHint[] = [
     ...(barcodeAt ? [{ id: barcodeAt.productId, name: called(barcodeAt.tradeName), why: `บาร์โค้ดที่ใส่ไว้เป็นของตัวนี้ หน่วย ${called(barcodeAt.unit)}` }] : []),
     ...others.map((add) => ({ id: add.productId, name: called(add.name), why: `ชื่อเดียวกัน เพิ่มจาก ${called(add.device)}` })),
-    ...(likeDrugs ?? []).flatMap(({ productId, name, strengthText }) => (productId ? [{ id: productId, name: [called(name), strengthText].filter(Boolean).join(' '), why: 'ยาของร้านที่ชื่อคล้าย' }] : [])),
+    ...(Array.isArray(likeDrugs) ? likeDrugs : []).flatMap(({ productId, name, strengthText }) => (productId ? [{ id: productId, name: [called(name), strengthText].filter(Boolean).join(' '), why: 'ยาของร้านที่ชื่อคล้าย' }] : [])),
   ]
   const hints = maybe.filter((each, at) => each.id !== id && maybe.findIndex((first) => first.id === each.id) === at)
   return (
@@ -88,10 +88,10 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
           {!lookedAt && !isSeen && <p>{price ? `ไม่รวมราคาขาย เพราะ${price} ราคายังไม่ได้ดู` : 'กำลังโหลดราคา…'}</p>}
         </div>
       )}
-      <div className="flex flex-wrap gap-2 empty:hidden">
+      {(!lookedAt || toConfirm || onMerge) && <div className="flex flex-wrap gap-2">
         {(!lookedAt || toConfirm) && <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>}
         {onMerge && <Button variant="outline" busy={isBusy || isPlaceholderData || !!error} onClick={() => onMerge(hints)}>เป็นของเดียวกับสินค้าที่มีอยู่</Button>}
-      </div>
+      </div>}
       <p className="text-sm text-muted-foreground">ที่นี่ไม่มีการเพิ่มที่บาร์โค้ดซ้ำกับสินค้าในร้าน เพราะไม่ได้สร้างเป็นสินค้า ให้ดูที่บิลที่รอคนตรวจ</p>
     </Part>
   )

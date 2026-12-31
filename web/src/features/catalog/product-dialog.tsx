@@ -327,10 +327,10 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
           {mergedInto && <Notice kind="warn" title={`รวมเข้ากับ ${productName(mergedInto)} แล้ว`} actions={<Button variant="outline" size="sm" busy={next.busy} onClick={() => void openNext(() => loadProduct(mergedInto.id, inTime()).then(rowOf))}>เปิดดูตัวนั้น</Button>}>ขายและนับสต็อกเป็นตัวนั้น สินค้านี้จึงแก้ไม่ได้ ถ้าข้อมูลผิด ให้แก้ที่ตัวนั้น</Notice>}
           {product?.fromTill && !mergedInto && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onMerge={finder && ((hints) => ask({ form: 'merge', hints }))} onOpen={openProduct} />}
-          {own && <MergedHere product={own} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending} mayClassify={mayConfirm} onSplit={(one) => ask({ form: 'split', one })} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice || mergedInto ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={own && ask} />}
           </Facts>
+          {own && <MergedHere product={own} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending} mayClassify={mayConfirm} onSplit={(one) => ask({ form: 'split', one })} />}
           {!isReader && !mergedInto && renderLabels?.(row.id, isStale || isLooking ? undefined : (product ?? row).version)}
           {!mergedInto && <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />}
         </div>
