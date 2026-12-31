@@ -19,9 +19,9 @@ const (
 	intoBox  = "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, min(product_id), 1, 2, 10, 1 from catalog.till_product"
 	splitAll = "update catalog.product_merge set undone_at = now(), undone_by = 1 where undone_at is null"
 
-	// took says of each line of a bill its product, how much of the base unit, what it was called and cost, and the lots.
-	took = `select concat_ws(' ', l.position, l.product_id, l.qty_base, l.printed_name, l.unit_name, l.qty, l.total, (select string_agg(t.lot_id || ':' || t.qty_base, ' ') from sale.sale_line_lot t where t.line_id = l.id)) from sale.sale_line l join sale.sale s on s.id = l.sale_id where right(s.event_id::text, 2)::int = %d order by l.position`
-	whys = `select coalesce(string_agg(c.why, ' ' order by c.why), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where right(s.event_id::text, 2)::int = %d and c.why not in ('drug_rules_unchecked', 'history_unchecked', 'limit_unchecked', 'prescription_unchecked', 'sold_long_ago', 'lot_received_since')`
+	// eachLine says of each line of a bill its product, how much of the base unit, what it was called and cost, and the lots.
+	eachLine = `select concat_ws(' ', l.position, l.product_id, l.qty_base, l.printed_name, l.unit_name, l.qty, l.total, (select string_agg(t.lot_id || ':' || t.qty_base, ' ') from sale.sale_line_lot t where t.line_id = l.id)) from sale.sale_line l join sale.sale s on s.id = l.sale_id where right(s.event_id::text, 2)::int = %d order by l.position`
+	whys     = `select coalesce(string_agg(c.why, ' ' order by c.why), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where right(s.event_id::text, 2)::int = %d and c.why not in ('drug_rules_unchecked', 'history_unchecked', 'limit_unchecked', 'prescription_unchecked', 'sold_long_ago', 'lot_received_since')`
 )
 
 // byNumber is a line as a till has it that knows already which product of the shop it is.
@@ -40,7 +40,7 @@ func TestLateBillsOfAMergedProduct(t *testing.T) {
 		seq++
 		b.No = fmt.Sprintf("RX-2569-06-A-%06d", seq)
 		s.send(t, 1, event(seq), fmt.Sprint(seq), body(b))
-		return s.rows(t, fmt.Sprintf(took, seq)) + "|" + s.rows(t, fmt.Sprintf(whys, seq))
+		return s.rows(t, fmt.Sprintf(eachLine, seq)) + "|" + s.rows(t, fmt.Sprintf(whys, seq))
 	}
 	byTill := adds([]NewProduct{a}, a.of(2), soaps(1, 1000))
 	equal(t, "POS-03/S130 before", send(byTill), "1 3 2 ของสมมติ 1 ชิ้น 1 2 600, 2 2 1 Made-up ชิ้น 1 1000|short short")
@@ -69,7 +69,7 @@ func TestLateBillsOfAMergedProduct(t *testing.T) {
 
 	s.run(t, splitAll)
 	equal(t, "POS-03/S135 split", send(now(a.byNumber(3, 4, 2))), "1 3 2 ของสมมติ 1 ชิ้น 1 2 600|short")
-	equal(t, "POS-03/S135 those of meanwhile stay", s.rows(t, fmt.Sprintf(took, 2))+"|", strings.TrimSuffix(ofMain, "short"))
+	equal(t, "POS-03/S135 those of meanwhile stay", s.rows(t, fmt.Sprintf(eachLine, 2))+"|", strings.TrimSuffix(ofMain, "short"))
 
 	products := func(code string) string {
 		return fmt.Sprint(len(strings.Fields(s.found(t, manager, time.Now(), saleapi.ListBillsParams{Barcode: &code}))))
@@ -115,7 +115,7 @@ func TestABillOfAMergedProductOnce(t *testing.T) {
 	if again := s.send(t, 1, event(1), "1", first); !strings.Contains(again, `"same"`) {
 		t.Errorf("POS-03/S131 sent again: %s", again)
 	}
-	equal(t, "POS-03/S131 each line is of one of the two, and the stock went once", s.rows(t, fmt.Sprintf(took, 1))+", "+s.rows(t, fmt.Sprintf(took, 2))+"|"+s.rows(t, left)+"|"+s.rows(t, "select count(*) from sale.sale"),
+	equal(t, "POS-03/S131 each line is of one of the two, and the stock went once", s.rows(t, fmt.Sprintf(eachLine, 1))+", "+s.rows(t, fmt.Sprintf(eachLine, 2))+"|"+s.rows(t, left)+"|"+s.rows(t, "select count(*) from sale.sale"),
 		"1 3 1 ของสมมติ 1 ชิ้น 1 1 300, 1 1 10 ของสมมติ 1 ชิ้น 1 1 300 1:10|1 90|2")
 }
 
