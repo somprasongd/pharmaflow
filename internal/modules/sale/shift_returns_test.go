@@ -117,6 +117,7 @@ func TestReturnsInAShift(t *testing.T) {
 	freelyOutside := freely
 	freelyOutside.seq = 0
 	as := func(event int, n numbered) numbered { n.event = event; return n }
+	ready := setupReturns(t)
 	for _, one := range []struct {
 		scenario string
 		all      []any
@@ -164,7 +165,7 @@ func TestReturnsInAShift(t *testing.T) {
 		{"PAY-03/S140 a new series, and the next shift was opened in it before the return came", []any{open(1, "5000"), fromSeries("A2", of("close", 6, 4000)), fromSeries("A2", ofShift(2, 7, "open", `,"amountSatang":0`)), in("A2", giving(5, 1))}, "0 none = 0 0 0 null, 0 1 cash:1000 = -1000 5000 4000 0 by_time:1, outside none"},
 		{"PAY-03/S140 a new series after it was closed", []any{open(1, "5000"), of("close", 2, 5000), in("A2", giving(1, 1))}, "0 none = 0 5000 5000 0, outside 1 cash:1000"},
 	} {
-		s := setupReturns(t)
+		s := ready.another(t)
 		if strings.Contains(fmt.Sprint(one.all...), "A2") {
 			s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())")
 		}

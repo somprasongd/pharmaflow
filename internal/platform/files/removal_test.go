@@ -401,7 +401,7 @@ func TestStartWhileTheStorageIsListed(t *testing.T) {
 	add(t, s, Logo, pdf)
 	o := oddly(s)
 	f := o.place.(*folder)
-	f.wait = 200 * time.Millisecond
+	f.wait = 2 * time.Second // much longer than one step below, also on a busy machine, and shorter than all of them
 	checked, lists := make(chan error, 1), 0
 	o.listing = func() {
 		if lists++; lists != 2 { // the first is the look at the storage before the comparison
@@ -411,9 +411,9 @@ func TestStartWhileTheStorageIsListed(t *testing.T) {
 		go func() { close(began); checked <- s.store.Check(context.Background()) }()
 		<-began
 		if err := f.in(t.Context(), all, func(_ *os.Root, going func()) error { // a folder that takes long and says so
-			for range 20 {
+			for range 25 {
 				going()
-				time.Sleep(50 * time.Millisecond)
+				time.Sleep(100 * time.Millisecond)
 			}
 			return nil
 		}); err != nil {
