@@ -128,20 +128,23 @@ func orZero(n *int64) int64 {
 	return *n
 }
 
-// giveBack adds what went back, and says how much of it was cash, in all and before the count, and how many returns are of a series that is not of the device or
-// are here by the time only.
-func (one *madeShift) giveBack() (cash, before, notGiven, byTime int64) {
-	all := givenBack{}
+// giveBack adds what went back, and says how much of it was cash, in all and before the count, and how many returns do not say how much was cash, are of a series that is not of the
+// device, or are here by the time only.
+func (one *madeShift) giveBack() (cash, before, unknown, notGiven, byTime int64) {
+	all, last := givenBack{}, int64(0)
 	for _, b := range one.back {
 		if b.ReturnID != all.last {
 			notGiven, byTime = notGiven+oneIf(!b.IsGiven), byTime+oneIf(b.IsByTime)
+		}
+		if b.IsCashUnknown && b.ReturnID != last {
+			last, unknown = b.ReturnID, unknown+1
 		}
 		if all.add(b.ReturnID, b.Method, b.Amount, b.IsUnknown); b.Method == inCash {
 			cash, before = cash+b.Amount, before+b.Amount*oneIf(b.IsBefore)
 		}
 	}
 	one.out.Cash.Returns = all.to
-	return cash, before, notGiven, byTime
+	return cash, before, unknown, notGiven, byTime
 }
 
 func oneIf(is bool) int64 {
@@ -154,12 +157,9 @@ func oneIf(is bool) int64 {
 // addUp adds what was in the drawer, the cash of the bills, and what went in and out until it was closed. Nothing that is not known counts as 0.
 func (one *madeShift) addUp() {
 	begin, end, bills, to := one.begin, one.end, one.bills, one.out.Cash
-	back, before, notGiven, byTime := one.giveBack()
+	back, before, unknown, notGiven, byTime := one.giveBack()
 	before, notGiven, byTime = bills.CashBefore-before, bills.NotGiven+notGiven, bills.ByTime+byTime // before: until somebody counted
-	unknown := bills.Unknown
-	if to.Returns != nil {
-		unknown += orZero(to.Returns.UnknownCount)
-	}
+	unknown += bills.Unknown
 	for i := range one.events {
 		e := &one.events[i]
 		if !e.IsGiven {

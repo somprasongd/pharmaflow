@@ -475,7 +475,7 @@ paths:
       parameters:
         - { name: since, in: query, schema: { type: string, format: date-time }, description: From this moment on }
         - { name: until, in: query, schema: { type: string, format: date-time }, description: Before this moment }
-        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: Only what this person did }
+        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: "Only what this person did, also what they gave back to customers while there was no server" }
         - { name: about, in: query, schema: { $ref: "#/components/schemas/TraceKind" }, description: Only saves that changed this kind of thing. Each comes with all its rows }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
@@ -2251,6 +2251,29 @@ paths:
               schema: { $ref: "#/components/schemas/LabelPrintResults" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/offline-returns:
+    post:
+      tags: [sale]
+      operationId: sendOfflineReturns
+      x-permission: device
+      x-tells-revoked: true
+      summary: Give the server the returns that this device made without it, also when it is locked
+      description: >-
+        Only of bills that this device sold. The customer has the money, so what a return says is no reason to refuse it: people get to see what cannot be right, and the device does not hear of that. Send the bills first. Any order, and sent again each gets
+        the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in. After the server was restored send them again, after their bills.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OfflineReturns" }
+      responses:
+        "200":
+          description: One answer for each return, in the order in which they were sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfflineReturnResults" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue:
     get:
       tags: [sale]
@@ -3131,6 +3154,7 @@ components:
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
         lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in. That cannot come back yet" }
+        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
         lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back" }
     BillReturnableLot:
       type: object
@@ -3157,7 +3181,8 @@ components:
         deviceName: { type: string }
         isVoid: { type: boolean, description: The whole bill was cancelled }
         amountSatang: { type: [integer, "null"], format: int64, description: "What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown" }
-        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund" }
+        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown" }
+        isReasonUnknown: { type: boolean, description: "true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnedLine" } }
         payments: { type: array, items: { $ref: "#/components/schemas/BillReturnPaid" } }
     BillReturnPaid:
@@ -3221,6 +3246,31 @@ components:
         message: { type: string, description: Thai text for the user }
         line: { type: integer, format: int32, description: "The line of the bill that it is about. Not there: the whole bill" }
         amountSatang: { type: integer, format: int64, description: "Of amount_changed: what the goods come to, before the cash is raised" }
+    OfflineReturns:
+      type: object
+      required: [returns]
+      properties:
+        clock: { type: [string, "null"], description: "As clock of sendBill" }
+        returns:
+          type: array
+          maxItems: 8
+          description: >-
+            Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill
+            cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back.
+            What is not known is null or left out, but never eventId, billEventId, isVoid, lines and payments, or a line, qty or condition
+          items: { type: string }
+    OfflineReturnResults:
+      type: object
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/OfflineReturnResult" } }
+    OfflineReturnResult:
+      type: string
+      enum: [ok, kept, no_bill, not_kept]
+      x-enum-varnames: [ReturnOk, ReturnKept, ReturnNoBill, ReturnNotKept]
+      description: >-
+        ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again.
+        no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
     BillReturnedLineCondition:
       type: string
       enum: [sellable, unchecked, unsellable]
@@ -3290,6 +3340,9 @@ components:
       required: [why]
       properties:
         line: { type: integer, format: int32, description: "From 1. Not there: it is about the whole bill" }
+        returnNo: { type: string, description: "It is about this return of the bill, that a device made without the server" }
+        qty: { type: integer, format: int32, description: "Of a return: about how many of the line, in the base unit" }
+        returnedCashSatang: { type: integer, format: int64, description: "Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known" }
         why: { type: string, description: "A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too" }
     BillQueueReasonCount:
       type: object
@@ -3327,6 +3380,7 @@ components:
         sellerId: { type: [integer, "null"], format: int64 }
         sellerName: { type: [string, "null"] }
         totalSatang: { type: [integer, "null"], format: int64 }
+        returnedCashSatang: { type: integer, format: int64, description: "Only of a return: what it says that the customer got in cash. It is in no shift. Not there also when that cannot be read" }
     ShiftPage:
       type: object
       required: [shifts, kept, from, to]
@@ -3422,7 +3476,7 @@ components:
       required: [count, paid]
       properties:
         count: { type: integer, format: int64 }
-        unknownCount: { type: integer, format: int64, description: "Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none" }
+        unknownCount: { type: integer, format: int64, description: "Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts those of which the cash is not known. Not there: none" }
         paid:
           type: array
           description: "Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang"
@@ -5072,6 +5126,7 @@ components:
         no: { type: string, description: That of BillReturn }
         condition: { type: string, description: "A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold" }
         reason: { type: string, description: "As in BillReturn: not there without the right refund" }
+        isReasonUnknown: { type: boolean, description: As in BillReturn }
     LotMovePage:
       type: object
       required: [moves]

@@ -12,7 +12,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { CloseEntry, type Came } from './close-entry'
-import { factsOf, isOnlyUnchecked, nameOf, whysOf, wordsIn } from './queue-entry'
+import { entryName, factsOf, isOnlyReturns, isOnlyUnchecked, whysOf, wordsIn } from './queue-entry'
 
 type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean }
 
@@ -82,7 +82,7 @@ function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void 
       {entries?.length === 0 && !error && !hasNextPage && <Empty>ไม่มีรายการที่รอคนตรวจ</Empty>}
       {!!entries?.length && (
         <div {...guard} className="flex max-w-4xl flex-col gap-6">
-          <Group {...group} title="ควรดูก่อน" about="เช่น เงินไม่ตรง เนื้อหาไม่ตรง หรือยังไม่เป็นบิล" entries={entries.filter((entry) => !only.includes(entry))} />
+          <Group {...group} title="ควรดูก่อน" about="เช่น เงินไม่ตรง เนื้อหาไม่ตรง หรือยังไม่เป็นบิลหรือใบคืน" entries={entries.filter((entry) => !only.includes(entry))} />
           {only.length > 0 && <Group {...group} title="มีแต่เรื่องที่โปรแกรมยังไม่ได้ตรวจ" about="ไม่ได้แปลว่าผิด และไม่ได้แปลว่าผ่าน" entries={only} />}
         </div>
       )}
@@ -109,11 +109,11 @@ function Group({ title, about, entries, onOpen, onFocus }: { title: string; abou
         {entries.map((entry) => (
           <li key={entry.ref} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
             <div className="min-w-0 flex-1 wrap-anywhere">
-              <p className="font-semibold">{nameOf(entry)} {entry.billId === null && <StatusBadge kind="unknown">ยังไม่เป็นบิล</StatusBadge>}</p>
+              <p className="font-semibold">{entryName(entry)} {entry.billId === null && <StatusBadge kind="unknown">{isOnlyReturns(entry) ? 'ยังไม่เป็นใบคืน' : 'ยังไม่เป็นบิล'}</StatusBadge>}</p>
               <p className="text-sm text-muted-foreground">{factsOf(entry).map(([name, value]) => `${name} ${value}`).join(' · ')}{entry.lastClosing && ' · เคยมีคนปิดแล้ว'}</p>
               <ul className="list-disc pl-5 text-md">{whysOf(entry).map((why) => <li key={why}>{wordsIn(entry, why)[0]}</li>)}</ul>
             </div>
-            <Button variant="outline" size="sm" aria-label={`ดูรายการ ${nameOf(entry)}`} onFocus={onFocus} onClick={() => onOpen(entry)}>ดูรายการ</Button>
+            <Button variant="outline" size="sm" aria-label={`ดูรายการ ${entryName(entry)}`} onFocus={onFocus} onClick={() => onOpen(entry)}>ดูรายการ</Button>
           </li>
         ))}
       </ul>

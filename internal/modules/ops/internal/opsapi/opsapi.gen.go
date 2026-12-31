@@ -77,6 +77,9 @@ type LotMoveReturn struct {
 	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
 	Condition string `json:"condition"`
 
+	// IsReasonUnknown As in BillReturn
+	IsReasonUnknown *bool `json:"isReasonUnknown,omitempty"`
+
 	// No That of BillReturn
 	No string `json:"no"`
 

@@ -9,7 +9,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { english } from '@/ui/scan'
 import { count, methods } from './bill-words'
-import { asPaid, base, comesTo, goodsOf, inCoins, qtyIn, qtyWords, refundedOf, restOf, whyStuck } from './return-money'
+import { asPaid, base, comesTo, goodsOf, inCoins, qtyIn, qtyWords, refundedOf, restOf, stuckOf, whyStuck } from './return-money'
 import { conditions, lotName, Told, waysOf, whyNotKnown, whyRefused, type Giver, type Returns } from './return-told'
 
 /** In milliseconds. The button says something else since a moment, and a second press was meant for what it said before. A slow scanner sends its Enter in the same time. */
@@ -67,7 +67,7 @@ export function ReturnDialog({ billId, lines, payments, data, isVoid, giver, ret
     return { line, lot, unit, its, qty: isVoid ? lot.leftQty : qtyIn(its.text, its.isBase ? 1 : unit.per, lot.leftQty) }
   })
   const parts = rows.flatMap(({ line, lot, its, qty }) => (qty ? [{ line, lotId: lot.lotId, qty, condition: !isVoid ? its.condition : lot.isExpired && all === 'sellable' ? 'unchecked' as const : all }] : []))
-  const stuck = isVoid ? data.lines.filter(({ why, lacksQty }) => why || lacksQty) : []
+  const stuck = isVoid ? data.lines.filter((its) => stuckOf(its)) : []
   const of = JSON.stringify(parts.map(({ line, lotId, qty }) => [line, lotId, qty]))
   /** Before the cash of it is raised. */
   const worth = !parts.length ? null : said?.of === of ? said.satang : comesTo(data, parts)
@@ -176,8 +176,8 @@ export function ReturnDialog({ billId, lines, payments, data, isVoid, giver, ret
               return (
                 <section key={its.line} aria-label={goods(its.line).name} className="flex flex-col gap-3 not-first:border-t not-first:border-border not-first:pt-4">
                   <h3 className="font-semibold wrap-anywhere">{goods(its.line).name}</h3>
-                  {(its.why || its.lacksQty > 0) && <p>{whyStuck(its)}</p>}
-                  {!its.why && !its.lacksQty && !mine.length && <p>คืนครบแล้ว</p>}
+                  {stuckOf(its) > 0 && <p>{whyStuck(its)}</p>}
+                  {!stuckOf(its) && !mine.length && <p>คืนครบแล้ว</p>}
                   {isMany && mine.length > 0 && <p>ดูเลข Lot บนกล่องที่ลูกค้านำมา แล้วใส่จำนวนที่ Lot นั้น</p>}
                   {mine.map(field)}
                 </section>

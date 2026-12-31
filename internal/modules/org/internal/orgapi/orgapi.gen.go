@@ -534,6 +534,9 @@ type LotMoveReturn struct {
 	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
 	Condition string `json:"condition"`
 
+	// IsReasonUnknown As in BillReturn
+	IsReasonUnknown *bool `json:"isReasonUnknown,omitempty"`
+
 	// No That of BillReturn
 	No string `json:"no"`
 
@@ -1276,7 +1279,7 @@ type ListTraceParams struct {
 	// Until Before this moment
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
 
-	// StaffId Only what this person did
+	// StaffId Only what this person did, also what they gave back to customers while there was no server
 	StaffId *int64 `form:"staffId,omitempty" json:"staffId,omitempty"`
 
 	// About Only saves that changed this kind of thing. Each comes with all its rows

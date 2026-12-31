@@ -904,6 +904,12 @@ export interface BillPayment {
 export interface BillQueueReason {
   /** From 1. Not there: it is about the whole bill */
   line?: number;
+  /** It is about this return of the bill, that a device made without the server */
+  returnNo?: string;
+  /** Of a return: about how many of the line, in the base unit */
+  qty?: number;
+  /** Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known */
+  returnedCashSatang?: number;
   /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
   why: string;
 }
@@ -965,6 +971,11 @@ export interface BillReturnable {
   netSatang: number | null;
   /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
   lacksQty: number;
+  /**
+     * What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+     * @minimum 1
+     */
+  returnedNoLotQty?: number;
   /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
   lots: BillReturnableLot[];
 }
@@ -1034,8 +1045,10 @@ export interface BillReturn {
      * @nullable
      */
   amountSatang: number | null;
-  /** As somebody typed it, so it may say something about health. Not there without the right refund */
+  /** As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown */
   reason?: string;
+  /** true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund */
+  isReasonUnknown?: boolean;
   lines: BillReturnedLine[];
   payments: BillReturnPaid[];
 }
@@ -1133,6 +1146,36 @@ export interface BillReturnConflict {
   amountSatang?: number;
 }
 
+export interface OfflineReturns {
+  /**
+     * As clock of sendBill
+     * @nullable
+     */
+  clock?: string | null;
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back. What is not known is null or left out, but never eventId, billEventId, isVoid, lines and payments, or a line, qty or condition
+     * @maxItems 8
+     */
+  returns: string[];
+}
+
+/**
+ * ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again. no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
+ */
+export type OfflineReturnResult = typeof OfflineReturnResult[keyof typeof OfflineReturnResult];
+
+
+export const OfflineReturnResult = {
+  ReturnOk: 'ok',
+  ReturnKept: 'kept',
+  ReturnNoBill: 'no_bill',
+  ReturnNotKept: 'not_kept',
+} as const;
+
+export interface OfflineReturnResults {
+  results: OfflineReturnResult[];
+}
+
 export interface BillQueueClosing {
   at: string;
   /** @nullable */
@@ -1205,6 +1248,8 @@ export interface BillQueueKept {
   sellerName: string | null;
   /** @nullable */
   totalSatang: number | null;
+  /** Only of a return: what it says that the customer got in cash. It is in no shift. Not there also when that cannot be read */
+  returnedCashSatang?: number;
 }
 
 /**
@@ -1305,7 +1350,7 @@ export interface ShiftReturnPaid {
  */
 export interface ShiftReturns {
   count: number;
-  /** Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none */
+  /** Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts those of which the cash is not known. Not there: none */
   unknownCount?: number;
   /** Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang */
   paid: ShiftReturnPaid[];
@@ -3755,6 +3800,8 @@ export interface LotMoveReturn {
   condition: string;
   /** As in BillReturn: not there without the right refund */
   reason?: string;
+  /** As in BillReturn */
+  isReasonUnknown?: boolean;
 }
 
 /**
@@ -5236,7 +5283,7 @@ export type ListTraceParams = {
   since?: string;
   /** Before this moment */
   until?: string;
-  /** Only what this person did */
+  /** Only what this person did, also what they gave back to customers while there was no server */
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
