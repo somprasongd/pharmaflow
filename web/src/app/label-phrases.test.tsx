@@ -177,6 +177,8 @@ test.each([
   ['a word before the first', 'ห้าม ก สมมติ ข สมมติ ค สมมติ', [line('warning', 'ห้าม ก สมมติ'), middle, last]],
   ['a word after the last', 'ก สมมติ ข สมมติ ค สมมติ ไม่จริง', [first, middle, line('warning', 'ค สมมติ ไม่จริง')]],
   ['a word between two', 'ก สมมติ ไม่ ข สมมติ ค สมมติ', [line('warning', 'ก สมมติ ไม่ ข สมมติ'), last]],
+  ['LBL-03/S114 a word joined to the end of the first', 'ก สมมติไม่ ข สมมติ ค สมมติ', [line('warning', 'ก สมมติไม่ ข สมมติ'), last]],
+  ['LBL-03/S114 a word joined to the end of the middle one', 'ก สมมติ ข สมมติไม่ ค สมมติ', [first, line('warning', 'ข สมมติไม่ ค สมมติ')]],
   ['the middle one gone', 'ก สมมติ ค สมมติ', [first, last]],
   ['the last one gone', 'ก สมมติ ข สมมติ', [first, middle]],
   ['only spaces', ' ก  สมมติ ข สมมติ ค สมมติ ', [first, middle, last]],
@@ -213,9 +215,13 @@ test('LBL-03/S102 one phrase of a field is gone: only that one becomes words of 
   await says('มีคนแก้ ตัดสิน หรือเลิกใช้ฉลากนี้ไปก่อน')
   expect(partsIn('คำเตือน')).toEqual(['สำเร็จรูปง่วงสมมติ', 'สำเร็จรูปแช่เย็นสมมติ'])
   refused = { status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.lines.1', message: gone }] }
+  phrases = all.filter(({ code }) => code !== 'P-SLEEPY')
   await push('บันทึกและใช้ทุกสาขา')
   await says('ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว')
   expect([partsIn('คำเตือน'), sent.length]).toEqual([['ของร้านง่วงสมมติ', 'สำเร็จรูปแช่เย็นสมมติ'], 2])
+  await pick('คำเตือน')
+  await until(() => expect(offered()).toEqual(['งดเหล้าสมมติ', 'แช่เย็นสมมติ'])) // nobody can choose it once more
+  await push('ไม่ใส่')
   refused = undefined
   await save()
   expect(sent.map(({ text }) => text.lines)).toEqual([[half, sleepy, cold], [half, sleepy, cold], [half, line('warning', 'ง่วงสมมติ'), cold]])
@@ -230,6 +236,39 @@ test('LBL-03/S103 more than 300 letters in one field do not go, and it says so t
   await push('บันทึกและใช้ทุกสาขา')
   await until(() => expect(described(field('คำเตือน'))[0]).toContain('เกินไป 3'))
   expect(sent).toEqual([])
+})
+
+test('LBL-03/S111 nothing that is typed or pasted is cut off, and each field says how much is too much', async () => {
+  await begin()
+  await pick('ความถี่')
+  await tick('สมมติ … ถึง … ครั้ง')
+  const fields = [number('ตัวเลขที่ 1'), field('ชื่อฉลาก (ไม่พิมพ์)'), field('อายุตั้งแต่'), inside(picker(), 'พิมพ์เอง')]
+  expect(fields.map((each) => each.maxLength)).toEqual([-1, -1, -1, -1])
+  await push('ไม่ใส่')
+  await pick('คำเตือน')
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ก'.repeat(312))
+  await push('ใส่ในช่อง')
+  await settled()
+  expect([inside(picker(), 'พิมพ์เอง').value.length, described(inside(picker(), 'พิมพ์เอง')).join()]).toEqual([312, expect.stringContaining('ยาว 312 ตัวอักษร เกินไป 12')])
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ก'.repeat(300))
+  await put()
+  await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), 'ข'.repeat(103))
+  await push('บันทึกและใช้ทุกสาขา')
+  await until(() => expect(described(field('ชื่อฉลาก (ไม่พิมพ์)')).join()).toContain('เกินไป 3'))
+  await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), 'ข')
+  await choose(field('อายุตั้งแต่'), '12345')
+  await push('บันทึกและใช้ทุกสาขา')
+  await until(() => expect(described(field('อายุตั้งแต่')).join()).toContain('ใส่เลข'))
+  expect(sent).toEqual([])
+})
+
+test('LBL-03/S113 the phrases say that nobody checked them, and have no mark of what is done', async () => {
+  await begin()
+  await pick('คำเตือน')
+  expect(picker()!.textContent).toContain('ข้อความสำเร็จรูปยังไม่ตรวจ')
+  await tick('ง่วงสมมติ')
+  await put()
+  expect(form()!.querySelectorAll('ul[aria-label^="ข้อความในช่อง"] li > :first-child svg')).toHaveLength(0)
 })
 
 const seek = async (id: number) => {
@@ -255,6 +294,35 @@ test.each([[undefined, 'โหลดฉลากของยานี้ไม�
   has[13]!.labels = its
   await other(13)
   await until(() => expect(boxOf('คัดลอกฉลาก')!.textContent).toContain(why))
+})
+
+test('LBL-03/S112 a drug that was changed between its two answers gives no label until both are of one moment', async () => {
+  has[13]!.labels!.forVersion = 2
+  await other(13)
+  await until(() => expect(boxOf('คัดลอกฉลาก')!.textContent).toContain('ยาต้นทางถูกแก้ระหว่างโหลด'))
+  expect([...document.querySelectorAll('button')].map(nameOf).filter((each) => each.startsWith('คัดลอกใบนี้'))).toEqual([])
+  has[13]!.labels!.forVersion = 1
+  await push('ลองใหม่')
+  await button('คัดลอกใบนี้')
+})
+
+const perBottle = (bottleMl: number | null, rest: Partial<ProductIngredient> = {}) => ({ dosageForm: 'oral_liquid', baseUnit: 'ขวด', bottleMl, ingredients: [{ ...drug('7'), ...rest }] })
+const per5 = { perAmount: '5', perUnit: 'mL' }
+test.each<[string, Partial<ProductDetails>, Partial<ProductDetails>, string | undefined]>([
+  ['bottles of one size', perBottle(60), perBottle(60), undefined],
+  ['bottles of two sizes', perBottle(60), perBottle(120), 'ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.'],
+  ['a bottle here that nobody knows', perBottle(null), perBottle(60), 'เทียบความแรงไม่ได้ เพราะไม่ทราบขนาดบรรจุ: สินค้านี้ 1 ขวด มี ไม่ทราบ'],
+  ['a bottle there that nobody knows', perBottle(60), perBottle(null), 'เทียบความแรงไม่ได้'],
+  ['so much in 5 mL, whatever the bottle', perBottle(60, per5), perBottle(null, per5), undefined],
+  ['a percentage', perBottle(60, { strengthUnit: '%' }), perBottle(null, { strengthUnit: '%' }), undefined],
+  ['a kit', {}, { isKit: true }, 'เป็นยาชุด จึงเทียบวิธีใช้กันไม่ได้'],
+  ['another way in both', { route: 'other' }, { route: 'other' }, 'เทียบทางที่ใช้ยาไม่ได้'],
+])('LBL-03/S112 it says what cannot be compared, and never that it is the same: %s', async (_, here, there, want) => {
+  ;[has[12]!.details, has[13]!.details] = [details('Made-up 12', here), details('Made-up 13', there)]
+  await other(13)
+  await push('คัดลอกใบนี้')
+  await says('ของ Made-up 13', want ?? 'ตรวจตัวยา', 'แก้ชื่อฉลากที่ยังเป็นของยาต้นทาง')
+  await until(() => expect(/ไม่เหมือนกัน|เทียบ/.test(form()!.textContent)).toBe(!!want))
 })
 
 test.each<[string, Partial<ProductDetails>, string | undefined]>([

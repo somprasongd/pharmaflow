@@ -25,14 +25,22 @@ const drugsOf = ({ ingredients, baseUnit }: ProductDetails) => ingredients.map((
 const keyOf = ({ ingredients, baseUnit }: ProductDetails) => ingredients.map(({ code, strength, strengthUnit, perAmount, perUnit }) => [code, strength, strengthUnit, perAmount, perAmount ? perUnit : baseUnit].join(' ')).toSorted()
 const isKnown = ({ ingredientsKnown, ingredients }: ProductDetails) => ingredientsKnown === 'complete' && ingredients.length > 0 && ingredients.every(({ code, strength }) => code && strength)
 
+/** One of these is one dose. One of anything else, such as a bottle, holds as many as its size says. */
+const pieces = /^(tablet|capsule)|^(gum|sublingual|lozenge|patch|plaster|vaginal_tablet|suppository)$/
+const isOfSize = ({ dosageForm, ingredients }: ProductDetails) => !pieces.test(dosageForm ?? '') && ingredients.some(({ perAmount, strengthUnit }) => !perAmount && !strengthUnit?.includes('%'))
+const sizeOf = ({ baseUnit, bottleMl }: ProductDetails) => `1 ${baseUnit} มี ${bottleMl === null ? UNKNOWN : `${bottleMl} มล.`}`
+
 /** How what is in the two is not the same, for who takes over the words of one for the other. It never says that they are the same. */
 export function differences(here: ProductDetails | undefined, there: ProductDetails): string[] {
   if (!here) return ['ยังไม่ได้ข้อมูลยาของสินค้านี้ จึงเทียบกันไม่ได้']
   const both = (of: (its: ProductDetails) => string) => `สินค้านี้ ${of(here)} · ต้นทาง ${of(there)}`
+  const [isKit, isSized, isRouteKnown] = [here.isKit || there.isKit, here.baseUnit === there.baseUnit && (isOfSize(here) || isOfSize(there)), [here, there].every(({ route }) => route && route !== 'other')]
   return [
+    isKit && 'เป็นยาชุด จึงเทียบวิธีใช้กันไม่ได้',
     !isKnown(here) || !isKnown(there) ? `เทียบตัวยาและความแรงไม่ได้ เพราะยังรู้ไม่ครบ: ${both(drugsOf)}` : !same(keyOf(here), keyOf(there)) && `ตัวยาหรือความแรงไม่เหมือนกัน: ${both(drugsOf)}`,
+    isSized && (here.bottleMl === null || there.bottleMl === null ? `เทียบความแรงไม่ได้ เพราะไม่ทราบขนาดบรรจุ: ${both(sizeOf)}` : here.bottleMl !== there.bottleMl && `ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: ${both(sizeOf)}`),
     (here.dosageForm !== there.dosageForm || !here.dosageForm) && `รูปแบบยาไม่เหมือนกันหรือไม่ทราบ: ${both(formOf)}`,
-    (here.route !== there.route || !here.route) && 'ทางที่ใช้ยาไม่เหมือนกันหรือไม่ทราบ',
+    !isRouteKnown ? 'เทียบทางที่ใช้ยาไม่ได้ เพราะไม่ทราบหรือเป็นทางอื่น ๆ' : here.route !== there.route && 'ทางที่ใช้ยาไม่เหมือนกัน',
   ].filter((each) => each !== false)
 }
 
@@ -45,7 +53,8 @@ export function CopyOther({ productId, finder, onPick, onCancel }: CopyOtherProp
     queryKey: ['label to copy', id],
     queryFn: async ({ signal }) => {
       const its = { signal: AbortSignal.any([signal, inTime()]) }
-      const [{ details }, labels] = await Promise.all([loaded(getProduct(id!, its)), loaded(listProductLabels(id!, its))])
+      const [{ details, version }, labels] = await Promise.all([loaded(getProduct(id!, its)), loaded(listProductLabels(id!, its))])
+      if (version !== labels.forVersion) throw new Error('ยาต้นทางถูกแก้ระหว่างโหลด')
       return { details, labels }
     },
     enabled: id !== undefined && id !== productId,

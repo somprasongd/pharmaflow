@@ -8,7 +8,7 @@ import { formatDateTime } from '@/ui/dates'
 import { RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { Lacks, Texts } from './texts'
+import { Lacks, Texts, tooLong } from './texts'
 
 export const people: Record<LabelAudience, string> = { any: 'ทุกคน', adult: 'ผู้ใหญ่', child: 'เด็ก' }
 const stoppedWords: Record<ChoiceStopped, string> = {
@@ -92,6 +92,7 @@ export function AskChoice({ asking: { seen, label: pressed, again, isStop }, foc
   const errorOf = (name: string) => wrong.find(({ field }) => field === name)?.message
 
   async function send() {
+    if (tooLong(typed, 60)) return
     if (!label || !whom) return setWrong([...(label ? [] : [{ field: 'code', message: 'เลือกฉลากก่อน' }]), ...(whom ? [] : [{ field: 'audience', message: 'เลือกว่าสำหรับใครก่อน' }])])
     setWrong(await onSend({ drugKey: seen.drugKey, forVersion: seen.forVersion, code, release: label.release, audience: whom, symptom, version: was?.version ?? 0 }) ?? [])
   }
@@ -106,7 +107,7 @@ export function AskChoice({ asking: { seen, label: pressed, again, isStop }, foc
         {seen.toChoose.includes(label) && <Notice kind="warn" title="ยังยืนยันความแรงไม่ได้">อ่านชื่อฉลากเทียบกับกล่องยาก่อนเลือก</Notice>}
       </div>}
       <RadioField label="สำหรับ" options={may.map((each) => [each, people[each]])} value={whom ?? null} onChange={setAudience} error={errorOf('audience')} />
-      <TextField label="อาการ (ไม่ใส่ก็ได้)" autoComplete="off" maxLength={60} value={typed} onChange={setTyped} error={errorOf('symptom')}
+      <TextField label="อาการ (ไม่ใส่ก็ได้)" autoComplete="off" value={typed} onChange={setTyped} error={tooLong(typed, 60) ?? errorOf('symptom')}
         hint="ใส่เมื่อใช้ฉลากนี้เฉพาะบางอาการ" />
       {label && whom && label.minAgeMonths === null && label.maxAgeMonths === null && <p className="text-sm">{atTill(label, whom, symptom)}</p>}
       {again && whom && was !== again && <Notice kind="warn" title={`ฉลากที่เลือกไว้ให้${chosenFor(again)} จะไม่ถูกแทน`}>ถ้าไม่ใช้แล้ว ให้กด “เลิกเลือก” ที่ฉบับนั้นด้วย</Notice>}
