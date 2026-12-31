@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/cash"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/label"
@@ -79,7 +80,7 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 	}
 	staff := org.New(db.New(d.App))
 	if modules == nil {
-		modules = []module{staff, ops.New("1.2.3", d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), label.New(db.New(d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom), purchase.New(db.New(d.App), stock.New(db.New(d.App))), sale.New(db.New(d.App), stock.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved))}
+		modules = []module{staff, ops.New("1.2.3", d.App), cash.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), label.New(db.New(d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom), purchase.New(db.New(d.App), stock.New(db.New(d.App))), sale.New(db.New(d.App), stock.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved))}
 	}
 	c := &client{}
 	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)

@@ -146,6 +146,12 @@ var shown = map[string]string{
 	"org.pay_channel.promptpay_last4": "the last four digits of the number, not more, as it may be that of an ID card (PAY-02/S6)",
 	"org.pay_channel.retired_at":      "since when the shop does not use it",
 
+	"cash.cutoff_plan.mode":          "cut or remind",
+	"cash.cutoff_plan.count_minutes": "a number of minutes",
+	"cash.shift_cutoff.minute":       "a time of the day",
+	"cash.shift_cutoff.weekdays":     "days of the week",
+	"cash.shift_cutoff.is_on":        "yes or no",
+
 	"org.shop_option.key":                   "one of the names in the check shop_option_known",
 	"org.shop_option.enabled":               "yes or no",
 	"org.shop_option.answer":                "one of three words",
@@ -379,6 +385,8 @@ var hidden = map[string]string{
 
 	"org.pharmacist_post.notice_ref": "of a notice about a person. The row is never changed",
 	"org.pharmacist_post.reason":     "the row keeps it, and the entry has it as the reason. It is never changed",
+
+	"cash.cutoff_plan.times_changed_at": "every entry has the time, so the old ones stay there",
 
 	"org.pay_channel.promptpay_id": "may be the number of an ID card. An entry says that it changed, and promptpay_last4 has the end of it",
 

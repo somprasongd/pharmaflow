@@ -40,6 +40,8 @@ const goods = `insert into catalog.product (organization_id, trade_name, name_th
 	insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', 10, 'receive', 'a.b:1', null), (1, 2, 'sellable', 2, 'receive', 'a.b:2', null), (1, 2, 'quarantined', 3, 'adjust', 'a.b:3', 'x'),
 		(1, 3, 'sellable', 1, 'receive', 'a.b:4', null), (1, 3, 'to_destroy', 4, 'adjust', 'a.b:5', 'x'), (1, 4, 'sellable', 1, 'receive', 'a.b:6', null), (1, 4, 'sellable', -1, 'sale', 'a.b:7', null), (1, 5, 'sellable', 8, 'receive', 'a.b:8', null), (2, 6, 'sellable', 6, 'receive', 'a.b:9', null);
 	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2);
+	insert into cash.cutoff_plan (shop_id, mode, count_minutes, times_changed_at, updated_by) values (1, 'remind', 45, '2026-06-01T03:00:00Z', 1);
+	insert into cash.shift_cutoff (shop_id, minute, weekdays, is_on, created_by) values (1, 1290, 96, true, 1), (1, 1080, 31, true, 1), (1, 721, 127, false, 1);
 	insert into org.shop_setting (shop_id, key, value) values (1, 'cash_rounding', '50'), (2, 'cash_rounding', '25');
 	insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) values (1, 'ธนาคารสมมติ', 'transfer', true, null, 1, 1), (1, 'เลิกใช้', 'other', false, now(), 1, 1), (2, 'สาขาอื่น', 'card', false, null, 2, 2), (1, 'บัตรสมมติ', 'card', false, null, 1, 1);
 	insert into org.pay_channel (shop_id, name, method, promptpay_id, needs_reference, retired_at, created_by, updated_by) values (1, 'พร้อมเพย์สมมติ', 'promptpay', '0800000000', false, null, 1, 1), (1, 'เลิกใช้สอง', 'promptpay', '0800000001', false, now(), 1, 1), (2, 'สาขาอื่นสอง', 'promptpay', '0800000002', false, null, 2, 2);
@@ -95,7 +97,7 @@ func TestSaleSet(t *testing.T) {
 		its["fingerprint"] = wants[i].(map[string]any)["fingerprint"]
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("OFF-01/S44 OFF-01/S45 PAY-02/S8 not as in the file:\n%s", plain)
+		t.Errorf("OFF-01/S44 OFF-01/S45 PAY-02/S8 PAY-08/S11 not as in the file:\n%s", plain)
 	}
 	// All that was sent, also what the file does not have, but for what is another one each time: that may have any of these numbers in it.
 	rest, err := json.Marshal(got)
@@ -109,6 +111,9 @@ func TestSaleSet(t *testing.T) {
 	}
 
 	other := s.set(t, db.Actor{Shop: 2, Device: 3})
+	if other.Settings.Cutoffs != nil {
+		t.Errorf("PAY-08/S11 a shop that never said when: %+v", *other.Settings.Cutoffs)
+	}
 	has := fmt.Sprint(other.ShopId, other.DeviceId, other.Settings.DrugBulkPrice, other.Settings.DrugItemDiscount, other.Settings.CashRounding)
 	for _, p := range other.Products {
 		has += fmt.Sprint(" ", p.Id, p.CannotSellBecause)

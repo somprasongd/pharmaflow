@@ -253,6 +253,7 @@ var (
 		102: `update catalog.till_product set confirmed_at = now();`,
 		103: `insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, content, happened_at, returned_by, amount, device_id) select 1, legal_entity_id, id, 2, 'RF2', gen_random_uuid(), 'x', '{}', now(), 1, 1, device_id from sale.sale where shop_id = 1 order by id limit 1;
 			insert into sale.sale_check (shop_id, sale_id, return_id, line_id, why, qty) select 1, r.sale_id, r.id, l.id, 'return_made_up', 1 from sale.sale_return r join sale.sale_line l on l.sale_id = r.sale_id where r.content is not null limit 1;`,
+		104: `insert into cash.cutoff_plan (shop_id, mode, count_minutes, updated_by) values (1, 'remind', 45, 1); insert into cash.shift_cutoff (shop_id, minute, weekdays, is_on, created_by) values (1, 1080, 127, true, 1);`,
 	}
 )
 
