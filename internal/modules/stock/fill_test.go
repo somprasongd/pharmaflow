@@ -139,18 +139,18 @@ func TestFilledAtReceipt(t *testing.T) {
 	equal(t, "BUY-04/S22 closed, still open, partly", counts(1), first)
 	equal(t, "BUY-04/S21 and of a product that is merged into it", counts(1, 2), "{1 3 1}")
 	s.comes(t, on(in(2, 1, 2, nil), "2026-03-01"))
-	s.oneBack(t)
+	s.allBack(t)
 	s.soldOn(t, "2026-03-10", out(5, 1, 9))
 	equal(t, "BUY-04/S22 the same later", counts(1), first)
 	equal(t, "BUY-04/S22 of the second", counts(2), "{1 1 0}")
-	equal(t, "what waits now", rows(t, pool, waits), "3 3, 4 1, 5 9")
+	equal(t, "what waits now", rows(t, pool, waits), "4 1, 5 9")
 }
 
-// oneBack is a customer who brings back one of what still waits of backorder 3.
-func (s *Service) oneBack(t *testing.T) {
+// allBack is a customer who brings back the 4 that wait of backorder 3.
+func (s *Service) allBack(t *testing.T) {
 	t.Helper()
 	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
-		_, err := s.TakeBack(ctx, tx, "sale.made_up:1", nil, []Unfilled{{out(3, 1, 1).Ref, 1}})
+		_, err := s.TakeBack(ctx, tx, "sale.made_up:1", nil, []Unfilled{{out(3, 1, 4).Ref, 4}})
 		return err
 	}); err != nil {
 		t.Fatal(err)
