@@ -189,3 +189,57 @@ func TestTheSetAfterAMerge(t *testing.T) {
 	s.run(t, splitAll)
 	same(t, "POS-03/S135 split, and the set is the one of before", s.set(t, till), old)
 }
+
+func TestWhatThePageOfAMainProductSays(t *testing.T) {
+	s := setup(t)
+	s.run(t, `drop index org.organization_only_one; insert into org.organization (name) values ('other group'); insert into org.legal_entity (organization_id, name) values (2, 'c'); insert into org.shop (legal_entity_id, name) values (3, 'three');
+		insert into org.staff (organization_id, name) values (2, 'สมมติ คนนอก'); insert into org.staff_shop (shop_id, staff_id, role) values (3, 3, 'owner');
+		update catalog.product set strength_text = '5 made up' where id = 2; insert into catalog.product (organization_id, trade_name) values (1, 'Made-up C'); insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 3, 'ชิ้น', 1, true)`)
+	says := func(who db.Actor, main int64) string {
+		t.Helper()
+		all, err := s.mergedInto(t.Context(), who, main)
+		if err != nil || all == nil { // the page gets a list also when it is empty
+			t.Fatal(all, err)
+		}
+		out := []string{}
+		for _, m := range all {
+			strength, by := "-", "-"
+			if m.StrengthText != nil {
+				strength = *m.StrengthText
+			}
+			if m.MergedBy != nil {
+				by = *m.MergedBy
+			}
+			if at := s.rows(t, fmt.Sprintf("select (created_at = '%s')::text from catalog.product_merge where id = %d", m.MergedAt.Format(time.RFC3339Nano), m.MergeId)); at != "true" {
+				t.Errorf("POS-03/S166 merged at %v", m.MergedAt)
+			}
+			out = append(out, fmt.Sprint(m.MergeId, " ", m.ProductId, " ", m.TradeName, " ", strength, " ", m.Unit, " ", m.Factor, " ", by, " ", m.BillsWithMainSinceMerge))
+		}
+		return strings.Join(out, ", ")
+	}
+	other := func(qty int32) Line {
+		l := pieces(1, qty)
+		l.Product, l.Unit, l.UnitName = 3, 4, "ชิ้น"
+		return l
+	}
+	merge := func(product, unit, by int) {
+		s.run(t, fmt.Sprintf("insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, %d, 1, id, factor, %d from catalog.product_unit where id = %d", product, by, unit))
+	}
+
+	s.record(t, till, 1, bill(1, pieces(1, 1)))
+	equal(t, "POS-03/S166 nothing", says(till, 1), "")
+	merge(2, 2, 1)
+	equal(t, "POS-03/S166 no bill since", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 0")
+	s.record(t, till, 2, bill(2, pieces(2, 1)))
+	s.record(t, till, 3, bill(3, pieces(1, 1), pieces(1, 2))) // once
+	s.record(t, till, 4, bill(4, other(1)))                   // another product
+	s.record(t, till, 5, with(bill(5, pieces(1, 1)), func(b *Bill) { b.SoldAt = time.Now().AddDate(0, 0, -1).Format(time.RFC3339) }))
+	s.record(t, branch, 1, bill(1, pieces(1, 1)))
+	merge(3, 1, 2)
+	s.record(t, till, 6, bill(6, other(1)))
+	equal(t, "POS-03/S166 every bill with the main one that came since, of each merge", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 4, 2 3 Made-up C - เม็ด 1 - 1")
+	equal(t, "POS-03/S166 in the other shop", says(branch, 1), "1 2 Made-up B 5 made up กล่อง 10 - 1, 2 3 Made-up C - เม็ด 1 สมมติ บริษัทอื่น 0")
+	equal(t, "POS-03/S166 not on the page of a merged one, or of another group", says(till, 2)+says(db.Actor{Shop: 3, Staff: 3}, 1), "")
+	s.run(t, splitAll)
+	equal(t, "POS-03/S166 split", says(till, 1), "")
+}
