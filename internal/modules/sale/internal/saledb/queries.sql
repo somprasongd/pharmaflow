@@ -611,3 +611,9 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by coal
 -- name: PrintedLabelsOf :many
 select l.* from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by l.id;
+
+-- name: CountBillsWith :many
+-- How many bills of this shop came with a product since each of these times, also those that were sold before it.
+select (select count(*) from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.created_at >= t.since
+  and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = sqlc.arg(product)::bigint))::bigint as bills
+from unnest(sqlc.arg(since)::timestamptz[]) with ordinality t (since, n) order by t.n;

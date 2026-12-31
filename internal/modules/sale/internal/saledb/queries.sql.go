@@ -1160,6 +1160,39 @@ func (q *Queries) BillsOutside(ctx context.Context, arg BillsOutsideParams) (Bil
 	return i, err
 }
 
+const countBillsWith = `-- name: CountBillsWith :many
+select (select count(*) from sale.sale s where s.shop_id = $1::bigint and s.created_at >= t.since
+  and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = $2::bigint))::bigint as bills
+from unnest($3::timestamptz[]) with ordinality t (since, n) order by t.n
+`
+
+type CountBillsWithParams struct {
+	Shop    int64
+	Product int64
+	Since   []pgtype.Timestamptz
+}
+
+// How many bills of this shop came with a product since each of these times, also those that were sold before it.
+func (q *Queries) CountBillsWith(ctx context.Context, arg CountBillsWithParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, countBillsWith, arg.Shop, arg.Product, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var bills int64
+		if err := rows.Scan(&bills); err != nil {
+			return nil, err
+		}
+		items = append(items, bills)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countEntries = `-- name: CountEntries :many
 with waits as materialized (
   select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = $1::text) as only_costs

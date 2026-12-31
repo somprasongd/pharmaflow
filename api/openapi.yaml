@@ -1028,6 +1028,22 @@ paths:
           description: Kept, also when the same person sent the same before and nobody changed the product since. 409 already_confirmed when somebody else was first, and changed when the product, its barcode or the price is not what was sent
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/merged:
+    get:
+      tags: [sale]
+      operationId: listMergedProducts
+      x-permission: edit-products
+      summary: What is merged into a product now, the first that was merged first
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Empty when nothing is
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergedProducts" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/picture/change:
     post:
       tags: [files]
@@ -4592,6 +4608,24 @@ components:
         barcode: { type: string, maxLength: 30, description: "toConfirm as the page shows it. Not there: only the product" }
         barcodeOnly: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the page said that the product itself was looked at before" }
         priceSatang: { type: integer, format: int64, description: "The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right" }
+    MergedProducts:
+      type: object
+      required: [products]
+      properties:
+        products: { type: array, items: { $ref: "#/components/schemas/MergedProduct" } }
+    MergedProduct:
+      type: object
+      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, billsWithMainSinceMerge]
+      properties:
+        mergeId: { type: integer, format: int64 }
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        unit: { type: string, description: The unit of the main product that one base unit of this one counts as }
+        factor: { type: integer, format: int32, description: Of that unit }
+        mergedAt: { type: string, format: date-time }
+        mergedBy: { type: [string, "null"], description: "Who did. Null: somebody of another shop, whose name is not said here" }
+        billsWithMainSinceMerge: { type: integer, format: int64, description: "All bills of this shop with the main product that came since the merge, whichever of the two the seller chose" }
     PictureSaved:
       type: object
       required: [pictureId, pictureToCheck]
