@@ -557,6 +557,62 @@ func (q *Queries) ListBalances(ctx context.Context, arg ListBalancesParams) ([]L
 	return items, nil
 }
 
+const listEmptyLots = `-- name: ListEmptyLots :many
+select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at
+from stock.lot l where l.shop_id = $1::bigint and l.product_id = $2 and ($3::bigint is null or l.id < $3::bigint)
+  and not exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0)
+order by l.id desc limit $4::integer
+`
+
+type ListEmptyLotsParams struct {
+	Shop    int64
+	Product int64
+	Before  *int64
+	Most    int32
+}
+
+type ListEmptyLotsRow struct {
+	ID        int64
+	LotNo     *string
+	Made      string
+	Expires   string
+	IsExpired bool
+	CreatedAt pgtype.Timestamptz
+}
+
+// The lots of a product in this shop with nothing left in any part, the last to come in first, before that lot when there is one. An empty text: not known.
+func (q *Queries) ListEmptyLots(ctx context.Context, arg ListEmptyLotsParams) ([]ListEmptyLotsRow, error) {
+	rows, err := q.db.Query(ctx, listEmptyLots,
+		arg.Shop,
+		arg.Product,
+		arg.Before,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEmptyLotsRow
+	for rows.Next() {
+		var i ListEmptyLotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LotNo,
+			&i.Made,
+			&i.Expires,
+			&i.IsExpired,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiring = `-- name: ListExpiring :many
 select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - $1::text::date, 0)::integer as days_left,
   b.sellable, b.quarantined, b.to_destroy
