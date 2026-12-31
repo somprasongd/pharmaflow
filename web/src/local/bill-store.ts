@@ -109,6 +109,19 @@ export function billStore({ db, inOne, watch }: Store) {
     return { till, from, epoch: info?.epoch ?? from?.epoch ?? '', at: info?.serverTime ?? 0, mayGo: !!till && !!info && !!from && !from.isOut && (await isAnswered(tables, till, info.epoch)) }
   }
 
+  /** Bills that were sent long ago, but none of which goods came back since, or whose return still has to go. What is here of their returns says no more than how much it was.
+   *  Not together with the mark, as nothing that is wrong with the shifts keeps a bill from being marked. */
+  const dropOver = (at: number) => inOne('rw', [bills, origin.server, shiftsOf(db)], async () => {
+    const [here, from] = [Date.now(), await originOf(origin)]
+    if (!from || from.isOut) return
+    const old = await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).primaryKeys()
+    if (!old.length) return
+    const returns = await shiftsOf(db).filter((r) => !!r.gave && old.includes(r.gave.bill)).toArray()
+    const held = new Set(returns.filter((r) => r.sentTo === undefined || (r.sentTo !== from.epoch && !isOfOther(r, from)) || !isOver(r.at, at) || !isOver(r.at, here)).map((r) => r.gave!.bill))
+    await bills.bulkDelete(old.filter((id) => !held.has(id)))
+    await shiftsOf(db).bulkPut(returns.filter((r) => !held.has(r.gave!.bill)).map((r) => ({ ...r, text: '', gave: { ...r.gave!, lines: [] } })))
+  })
+
   type Whose = Awaited<ReturnType<typeof whose>>
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
 
@@ -230,16 +243,15 @@ export function billStore({ db, inOne, watch }: Store) {
      *  device, which nobody has to give, has to say so too. Those of another database than the one of now stay, as nobody knows whether the
      *  server has them. But what another installation had goes too, settled or not, as no set of that one comes any more. epoch: when it is not of that one any more, what is told here was said by the server before.
      *  One that is stuck again after it was not has to be told again. */
-    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills, origin.server], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
+    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch, serverId }: { why?: Stuck; epoch?: string | undefined; serverId?: number | undefined } = {}) => inOne('rw', [bills, origin.server], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
-      const [here, from, isSent] = [Date.now(), await originOf(origin), state === 'sent' || state === 'settled']
+      const [here, isSent] = [Date.now(), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
-      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
-      if (from && !from.isOut) await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).delete()
+      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, ...(serverId !== undefined && { serverId }), sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
       return { is: 'marked' }
-    }),
+    }).then(async (is) => { if (is.is === 'marked') await dropOver(at); return is }),
   }
 }

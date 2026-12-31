@@ -236,7 +236,7 @@ func (b returnable) comesTo(parts []part) (total int64, each []int64) {
 }
 
 // cashUp is what is added to the cash of a return that comes to satang, so that there are coins for it, and never more in all than they paid.
-// inCoins of web/src/features/bills/return-money.ts is the same, by test/cases/return-cash.json.
+// inCoins of web/src/local/return-money.ts is the same, by test/cases/return-cash.json.
 func (b returnable) cashUp(cash, satang int64) int64 {
 	off := cash % b.step
 	if off <= 0 {

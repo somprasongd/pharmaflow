@@ -4,6 +4,7 @@ export { checkSale, leftOf, whatStops, type Approval, type CheckedSale, type Lef
 export { type DrugFacts, type Ingredient, type Interaction, type InteractionFacts, type PatientTopic, type PatientWarning } from './checks/drug-facts'
 export { coverageOf, isOfCoverage, type Checked, type Coverage, type DrugCovered, type Subject, type SubjectCovered } from './coverage/coverage'
 export { takesWarfarin } from './gates/law'
+export { mayBeDrug } from './gates/kind'
 export { lookedAt, type Looked } from './gates/looked'
 export { isPharmacistHere } from './gates/pharmacist'
 export { isToSee, type Finding, type FoundForPatient, type FoundInteraction, type InDateItem, type OverLimit, type Post, type ProductToSell, type ReleasedBy, type SaleBill, type SaleFacts, type SaleLine, type Staff } from './gates/sale'
@@ -19,4 +20,4 @@ export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type
 export { roundCash, type CashToRound, type RoundedCash } from './price/round-cash'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 23
+export const rulesVersion = 24

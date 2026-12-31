@@ -1,4 +1,5 @@
-import type { BillLine, BillPayment, BillReturn, BillReturnable, BillReturnedPayment, BillReturnLine, BillReturns } from '@/api/api.gen.schemas'
+import type { BillLine, BillPayment, BillReturn, BillReturnable, BillReturnedPayment, BillReturns } from '@/api/api.gen.schemas'
+export { comesTo, inCoins, refundedOf } from '@/local/return-money'
 import { countOf } from '@/ui/answers'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
@@ -39,29 +40,6 @@ export function qtyIn(typed: string, per: number, left: number) {
 
 /** All that can still come back. */
 export const restOf = ({ lines }: BillReturns) => lines.flatMap(({ line, lots }) => lots.filter(({ leftQty }) => leftQty > 0).map((lot) => ({ line, lot })))
-/** Null: nobody knows of one of them. */
-export const refundedOf = (returns: readonly BillReturn[]) => returns.reduce<number | null>((sum, { amountSatang }) => (sum === null || amountSatang === null ? null : sum + amountSatang), 0)
-/** What the customer gets when these come back too, in satang, just as comesTo of internal/modules/sale/returns.go. Null: nobody knows. */
-export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: readonly Pick<BillReturnLine, 'line' | 'qty'>[]): number | null {
-  const refunded = refundedOf(returns)
-  if (paidSatang === null || refunded === null) return null
-  let [sum, isAll] = [0, true]
-  for (const { line, qtyBase, netSatang, lots, returnedNoLotQty = 0 } of lines) {
-    if (!qtyBase || netSatang === null) return null
-    const back = lots.reduce((n, { returnedQty }) => n + returnedQty, returnedNoLotQty) + parts.reduce((n, p) => n + (p.line === line ? p.qty : 0), 0)
-    sum += Number((BigInt(netSatang) * BigInt(back)) / BigInt(qtyBase)) // rounded down
-    isAll &&= back === qtyBase
-  }
-  return Math.max(0, (isAll || sum > paidSatang ? paidSatang : sum) - refunded) // the cash of before may have been raised by more
-}
-/** The same money with its cash raised by up, so that there are coins for it, just as cashUp of internal/modules/sale/returns.go. Never more in all than they paid. */
-export function inCoins(payments: readonly BillReturnedPayment[], { paidSatang, cashStepSatang: step, returns }: BillReturns) {
-  const [cash, all] = [payments.filter(({ method }) => method === 'cash'), payments].map((some) => some.reduce((sum, { amountSatang }) => sum + amountSatang, 0)) as [number, number]
-  const [off, refunded] = [cash % step, refundedOf(returns)]
-  const up = off && paidSatang !== null && refunded !== null ? Math.max(0, Math.min(step - off, paidSatang - refunded - all)) : 0
-  const first = payments.findIndex(({ method }) => method === 'cash')
-  return { up, payments: payments.map((each, i) => (i === first ? { ...each, amountSatang: each.amountSatang + up } : each)) }
-}
 
 /** Back in the ways that they paid, less what went back before. Null: nobody can tell from the bill and its returns what is left of which way. */
 export function asPaid(payments: readonly BillPayment[], returns: readonly BillReturn[], amount: number): BillReturnedPayment[] | null {
