@@ -75,8 +75,9 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
   const [said, setSaid] = useState<string>()
   const place = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(place)
-  // What has no place here may be of a product that the receipt does not name any more.
-  const { nameOf, productOf } = useProducts([...details.lines, ...unkept ?? []].map(({ productId }) => productId))
+  const { nameOf } = useProducts(details.lines.map(({ productId }) => productId))
+  // What has no place here may be of other products. They are asked for alone: the server takes as many at once as a receipt has lines.
+  const lost = useProducts((status === 'confirmed' && unkept || []).map(({ productId }) => productId))
   const { data: supplier, error } = useSupplier(details.supplierId)
   const isDraft = status === 'draft'
   const rows = details.lines.map((line, index): Row => {
@@ -99,8 +100,8 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       {status === 'confirmed' && !!unkept?.length && (
         <Notice kind="warn" title={`กักต่อไม่ได้ ${unkept.length} รายการ`}>
           <p>เคยแยกไว้ในใบก่อนแก้ แต่ใบนี้มีสินค้านั้นไม่พอ หรือไม่มีบรรทัดที่อาจเป็น Lot นั้น</p>
-          <ul className="list-disc pl-5 wrap-anywhere">{unkept.map(({ productId, lotNo, expiresOn, part, qty }, i) => <li key={i}>{nameOf(productId)} · Lot {lotNo ?? UNKNOWN} · หมดอายุ {formatDate(expiresOn)} · {part === 'to_destroy' ? 'รอทำลาย' : 'กัก'} {qty.toLocaleString('en-US')} {productOf(productId)?.units[0]?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
-          <p>หาของจริงในร้านและตรวจจำนวนที่รับ ถ้าของยังอยู่ แยกไว้ไม่ให้ขาย แล้วกักที่หน้า Lot และวันหมดอายุ หรือแก้ใบนี้ถ้าจำนวนผิด</p>
+          <ul className="list-disc pl-5 wrap-anywhere">{unkept.map(({ productId, lotNo, expiresOn, part, qty }, i) => <li key={i}>{lost.nameOf(productId)} · Lot {lotNo ?? UNKNOWN} · หมดอายุ {formatDate(expiresOn)} · {part === 'to_destroy' ? 'รอทำลาย' : 'กัก'} {qty.toLocaleString('en-US')} {lost.productOf(productId)?.units[0]?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
+          <p>หาของจริงในร้าน ถ้ายังอยู่ แยกไว้ไม่ให้ขาย แล้วตรวจจำนวนที่รับ · จำนวนในใบผิด ให้แก้ใบนี้ก่อน · จำนวนถูกแล้ว ให้กักที่หน้า Lot และวันหมดอายุ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
         </Notice>
       )}
       {lacking.length > 0 && (

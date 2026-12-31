@@ -20,6 +20,7 @@ import (
 type Service struct {
 	db      *db.DB
 	returns Returns
+	sources Sources
 }
 
 func New(d *db.DB) *Service { return &Service{db: d} }
@@ -36,7 +37,10 @@ type CustomerReturn struct {
 }
 
 // Telling is the service that also tells of returns, which belong to a module that this one does not know.
-func (s *Service) Telling(returns Returns) *Service { return &Service{s.db, returns} }
+func (s *Service) Telling(returns Returns) *Service { return &Service{s.db, returns, s.sources} }
+
+// Tracing is the service that also tells why goods were kept apart before their receipt was corrected, which only the module of the receipts can follow.
+func (s *Service) Tracing(sources Sources) *Service { return &Service{s.db, s.returns, sources} }
 
 // Status is what may be done with a part of a lot.
 type Status string

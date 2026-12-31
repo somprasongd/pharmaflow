@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ExpiringLot, ProductToSell } from '@/api/api.gen.schemas'
-import { getListExpiringLotsQueryKey, getListLotsQueryKey, listExpiringLots } from '@/api/stock'
+import { getListEmptyLotsQueryKey, getListExpiringLotsQueryKey, getListLotsQueryKey, listExpiringLots } from '@/api/stock'
 import { inTime, loaded } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -40,7 +40,7 @@ export function LotsPage({ title, finder, onBill, onProduct, ...rest }: Expiring
   const product = productIn(search)
   return (
     <Page title={title}>
-      {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); void client.invalidateQueries({ queryKey: getListLotsQueryKey(one.id) }); onSearch(`?product=${one.id}`) })}
+      {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); for (const queryKey of [getListLotsQueryKey(one.id), getListEmptyLotsQueryKey(one.id)]) void client.invalidateQueries({ queryKey }); onSearch(`?product=${one.id}`) })}
       <section ref={list} tabIndex={-1} aria-label={product ? 'Lot ของสินค้า' : 'Lot ตามวันหมดอายุ'} className="flex flex-col gap-4 rounded-md">
         {product ? <ProductLots key={product} id={product} mayAsk={mayCorrect} holder={holder} onBill={onBill} onProduct={onProduct} onBack={() => { keepFocus(); onSearch('') }} /> : <ExpiringLots {...rest} />}
       </section>

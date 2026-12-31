@@ -2,6 +2,7 @@ package purchase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -91,7 +92,7 @@ func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err e
 	} else if err != nil {
 		return out, err
 	}
-	if out.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: id}); err != nil {
+	if out.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipts: []int64{id}}); err != nil {
 		return out, err
 	}
 	out.details = purchaseapi.GoodsReceiptDetails{SupplierId: out.SupplierID, BillNo: out.BillNo, ReceivedOn: known(out.ReceivedOn), DueOn: known(out.DueOn), TaxMode: purchaseapi.TaxMode(out.TaxMode),
@@ -524,8 +525,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, IsCostUnusual: isUnusual, By: who.Staff}); err != nil {
 				return err
 			}
-			goods = append(goods, stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
-				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
+			goods = append(goods, goodsOf(l, cost))
 		}
 		apart, reason, err := now.staysApart(ctx, tx, goods)
 		if err != nil {
@@ -557,6 +557,18 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		return purchaseapi.GoodsReceiptConfirmed{}, refusal
 	}
 	return out, err
+}
+
+// goodsOf is what a line brings in. Everything about it has to be known, as missing says.
+func goodsOf(l purchasedb.ListReceiptLinesRow, cost *int64) stock.Receipt {
+	return stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor, LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost, Said: saidOf(l)}
+}
+
+// saidOf is all that somebody typed in a line and that its lot does not tell.
+func saidOf(l purchasedb.ListReceiptLinesRow) string {
+	l.ID, l.ReceiptID, l.CostNet, l.IsCostUnusual, l.LotNo, l.MadeOn, l.ExpiresOn = 0, 0, nil, nil, nil, "", ""
+	text, _ := json.Marshal(l) // numbers and texts, which always become JSON
+	return string(text)
 }
 
 // namesIn looks up the supplier, products and units that a receipt names, and says which are not there in this group. It

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import type { ProductLot, ProductToSell } from '@/api/api.gen.schemas'
 import { listProductsToReceive } from '@/api/catalog'
@@ -33,6 +33,7 @@ export function ProductLots({ id, mayAsk, holder, onBill, onBack, onProduct }: P
   const [open, setOpen] = useState<ProductLot>()
   const [saved, setSaved] = useState<string>()
   const [withEmpty, setWithEmpty] = useState(false)
+  const client = useQueryClient()
   const named = useQuery({ queryKey: nameKey(id), queryFn: ({ signal }) => nameOf(id, AbortSignal.any([signal, inTime()])), enabled: mayAsk, staleTime: Infinity, gcTime: Infinity, ...asked })
   const { data, error, isFetching, refetch } = useQuery({ queryKey: getListLotsQueryKey(id), queryFn: ({ signal }) => loaded(listLots(id, { signal: AbortSignal.any([signal, inTime()]) })), ...asked })
   const product: Named = named.data ?? { tradeName: `สินค้าเลข ${id}`, strengthText: null, baseUnit: 'หน่วยฐาน' }
@@ -49,13 +50,13 @@ export function ProductLots({ id, mayAsk, holder, onBill, onBack, onProduct }: P
           <Button variant="outline" onClick={onBack}>ดูตามวันหมดอายุ</Button>
         </div>
       </div>
-      <p className="text-md text-muted-foreground">{withEmpty ? 'Lot ที่ยังมีของในสาขานี้อยู่ก่อน Lot ที่หมดแล้ว' : 'แสดงเฉพาะ Lot ที่ยังมีของในสาขานี้'} รวมที่กักและรอทำลาย · โปรแกรมไม่จ่าย Lot ที่หมดอายุแล้ว</p>
+      <p className="text-md text-muted-foreground">{!withEmpty && 'แสดงเฉพาะ '}Lot ที่ยังมีของในสาขานี้ รวมที่กักและรอทำลาย{withEmpty && ' อยู่ก่อน Lot ที่หมดแล้ว'} · โปรแกรมไม่จ่าย Lot ที่หมดอายุแล้ว</p>
       {!named.data && !named.isFetching && <Notice kind="unknown" title="โหลดชื่อสินค้านี้ไม่ได้">ค้นสินค้าอีกครั้งที่ช่องด้านบน จึงจะเห็นชื่อและหน่วย</Notice>}
       <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{lots ? `${lots.length} Lot` : !error && 'กำลังโหลด…'}</p>
       {lots?.length === 0 && !error && <Empty>ไม่มี Lot ที่ยังมีของในสาขานี้</Empty>}
       {!!lots?.length && <ul className="flex flex-col gap-3">{lots.map((lot) => <LotCard key={lot.id} lot={lot} product={product} mayMove={holder !== undefined} onBill={onBill} onHold={() => { keepFocus(); setSaved(undefined); setOpen(lot) }} />)}</ul>}
-      {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch(); if (mayAsk && !named.data) void named.refetch() }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใดบ้าง'}</Notice>}
+      {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch(); void client.invalidateQueries({ queryKey: getListEmptyLotsQueryKey(id) }); if (mayAsk && !named.data) void named.refetch() }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใดบ้าง'}</Notice>}
       {holder !== undefined && <div><Button variant="outline" aria-expanded={withEmpty} onClick={() => setWithEmpty(!withEmpty)}>{withEmpty ? 'ซ่อน Lot ที่หมดแล้ว' : 'รวม Lot ที่หมดแล้ว'}</Button></div>}
       {holder !== undefined && withEmpty && <EmptyLots id={id} product={product} onBill={onBill} />}
       {open && holder !== undefined && <MoveLot lot={{ ...product, ...open }} way="hold" available={open.sellable} staffId={holder} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
@@ -75,14 +76,17 @@ function EmptyLots({ id, product, onBill }: { id: number; product: Named; onBill
     ...asked,
   })
   const lots = data?.pages.flatMap((page) => page.lots)
+  // One that was sold out after the first page came is in none of the pages.
+  const isAll = data?.pages.length === 1
   return (
     <section aria-label="Lot ที่หมดแล้ว" className="flex flex-col gap-3">
       <h3 className="text-lg font-semibold">Lot ที่หมดแล้ว</h3>
-      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{lots ? `แสดง ${lots.length} Lot ${hasNextPage ? 'ยังมีอีก' : error ? 'อาจไม่ครบ' : 'ครบแล้ว'}` : !error && 'กำลังโหลด…'}</p>
+      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{lots ? `แสดง ${lots.length} Lot ${hasNextPage ? 'ยังมีอีก' : error ? 'อาจไม่ครบ' : isAll ? 'ครบแล้ว' : 'อาจขาด Lot ที่เพิ่งหมดระหว่างโหลด'}` : !error && 'กำลังโหลด…'}</p>
       {lots?.length === 0 && !error && <Empty>ไม่มี Lot ที่หมดแล้วในสาขานี้</Empty>}
       {!!lots?.length && <ul className="flex flex-col gap-3">{lots.map((lot) => <LotCard key={lot.id} lot={lot} product={product} mayMove onBill={onBill} />)}</ul>}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ที่หมดแล้วหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
+      {lots && !hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>โหลดใหม่</Button></div>}
     </section>
   )
 }

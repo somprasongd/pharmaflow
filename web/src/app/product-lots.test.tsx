@@ -280,7 +280,8 @@ test('STK-05/S43 the lots with nothing left come when somebody asks, with who le
   expect(main()).toContain('แสดงเฉพาะ Lot ที่ยังมีของ')
   expect([main()?.includes('MADE-UP 5'), askedForEmpty().length]).toEqual([false, 0])
   await push('รวม Lot ที่หมดแล้ว')
-  expect(main()).not.toContain('แสดงเฉพาะ Lot ที่ยังมีของ')
+  expect(main()).toContain('Lot ที่ยังมีของในสาขานี้ รวมที่กักและรอทำลาย อยู่ก่อน Lot ที่หมดแล้ว')
+  expect(main()).not.toContain('แสดงเฉพาะ')
   for (const said of ['Lot MADE-UP 5 · หมดอายุ 31 ธ.ค. 2642', 'ไม่เหลือของแล้ว · รับเข้าเมื่อ 1 ธ.ค. 2569 10:00', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ']) expect(ofEmpty()).toContain(said)
   expect(ofEmpty()).not.toMatch(/ขายได้|MADE-UP 1/)
   expect([button('กัก Made-up A MADE-UP 1'), button('กัก Made-up A MADE-UP 5')].map(Boolean)).toEqual([true, false])
@@ -307,9 +308,30 @@ test('STK-05/S44 page by page until all are there, and what came stays when the 
   expect(ofEmpty()).not.toContain('ครบแล้ว')
   empty[4] = second
   await push('ลองใหม่')
-  expect(ofEmpty()).toContain('แสดง 3 Lot ครบแล้ว')
+  expect(ofEmpty()).toContain('แสดง 3 Lot อาจขาด Lot ที่เพิ่งหมดระหว่างโหลด')
   expect(ofEmpty()?.split('Lot MADE-UP 5')).toHaveLength(2)
   expect(ofEmpty()).toContain('Lot MADE-UP 3')
+  empty = { '': { lots: [{ ...gone, id: 6, lotNo: 'MADE-UP 6' }, gone] } }
+  await push('โหลดใหม่')
+  expect(ofEmpty()).toContain('แสดง 2 Lot ครบแล้ว')
+  expect(ofEmpty()).toContain('Lot MADE-UP 6')
+})
+
+test('STK-05/S44 a lot that has just run out is in one of the lists when the product is picked again or the first list is asked for again', async () => {
+  empty = { '': { lots: [] } }
+  await open('?product=12')
+  await push('รวม Lot ที่หมดแล้ว')
+  empty = { '': { lots: [gone] } }
+  await search('made-up')
+  await push('Made-up A 1 สมมติ')
+  expect(ofEmpty()).toContain('Lot MADE-UP 5')
+  lots = undefined
+  await search('made-up')
+  await push('Made-up A 1 สมมติ')
+  empty = { '': { lots: [{ ...gone, id: 6, lotNo: 'MADE-UP 6' }] } }
+  lots = []
+  await push('ลองใหม่')
+  expect(ofEmpty()).toContain('Lot MADE-UP 6')
 })
 
 test('STK-05/S44 there are none, also of a product with nothing at all', async () => {

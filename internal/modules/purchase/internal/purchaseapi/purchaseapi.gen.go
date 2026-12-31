@@ -703,6 +703,61 @@ type LicenseFilter string
 // LicenseStatus Of the licences in use, by the Thai day of today. valid: one of them holds. missing: there is none. expiry_unknown: none is known to hold, and one has no day. Only a warning: it stops nothing
 type LicenseStatus string
 
+// LotMove customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
+type LotMove struct {
+	At time.Time `json:"at"`
+
+	// ByName Null: not known, or the program did it
+	ByName         *string        `json:"byName"`
+	CustomerReturn *LotMoveReturn `json:"customerReturn,omitempty"`
+
+	// Document The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot
+	Document string `json:"document"`
+
+	// From A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one
+	From *string `json:"from"`
+	Id   int64   `json:"id"`
+
+	// Origin Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows
+	Origin *LotMoveOrigin `json:"origin,omitempty"`
+	Qty    int32          `json:"qty"`
+
+	// Reason What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill
+	Reason string `json:"reason"`
+
+	// To A LotPart. Null: it left the shop, such as when its receipt was voided
+	To *string `json:"to"`
+}
+
+// LotMoveOrigin Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows
+type LotMoveOrigin struct {
+	// Causes What kept them apart, the newest first. Never one with an origin
+	Causes []LotMove `json:"causes"`
+
+	// HasMore true: there are causes that are not here
+	HasMore bool `json:"hasMore"`
+
+	// IsSure false: it may be any of causes, and nobody can tell which
+	IsSure bool `json:"isSure"`
+}
+
+// LotMoveReturn defines model for LotMoveReturn.
+type LotMoveReturn struct {
+	BillId int64 `json:"billId"`
+
+	// BillNo Null: not known
+	BillNo *string `json:"billNo"`
+
+	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
+	Condition string `json:"condition"`
+
+	// No That of BillReturn
+	No string `json:"no"`
+
+	// Reason As in BillReturn: not there without the right refund
+	Reason *string `json:"reason,omitempty"`
+}
+
 // LotPart quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
 type LotPart string
 
