@@ -155,7 +155,7 @@ export function MergeProduct({ seen, ofBill, hints, finder, balanceOf, mayClassi
       case 'main_cannot_be_sold': return [`${name} ยังขายไม่ได้`, `${main ? whyNot({ canSell: false, cannotSellBecause: main.cannotSellBecause.filter((each) => !ofShop.includes(each)) }).map(({ text }) => text).join(' · ') : ''} แก้ที่ตัวนั้นให้ขายได้ก่อน แล้วกลับมารวม`, main && open('เปิดดูตัวนั้น', main)]
       case 'main_not_ready': return [`${[...(shops ?? []).map((each) => called(each) || UNKNOWN), ...(isElsewhere ? ['สาขาอื่นที่คุณเข้าไม่ได้'] : [])].join(' และ ') || 'บางสาขา'} ยังขาย ${name} หน่วย ${unit?.name ?? UNKNOWN} ไม่ได้`, 'เปิดขายตัวนั้นและตั้งราคาปลีกของหน่วยนั้นในสาขานั้นก่อน แล้วกดรวมอีกครั้ง', main && open('เปิดดูตัวนั้น', main)]
       case 'barcode_on_unit': return [`สินค้านี้มีบาร์โค้ดอยู่ที่หน่วย ${takeOff?.name ?? called(at?.unit ?? null)}`, 'ไม่มีใครบอกว่าหน่วยนั้นเท่ากับเท่าไรของตัวหลัก ถอดเลขออกก่อน แล้วกลับมารวม', takeOff && <Button variant="outline" size="sm" onClick={() => onTakeOff(takeOff)}>ถอดบาร์โค้ดของหน่วยนั้น</Button>]
-      case 'pharmacist_only': return [pharmacistOnly, 'เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ชนิดและประเภทเดียวกันที่เภสัชกรยืนยันแล้ว']
+      case 'pharmacist_only': return [pharmacistOnly, 'เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ชนิดและประเภทเดียวกันที่เภสัชกรยืนยันแล้ว หรือตัวยาไม่ตรงกัน']
       default: return [message ?? 'รวมไม่ได้', 'แก้ตามนี้ก่อน แล้วลองอีกครั้ง']
     }
   }
