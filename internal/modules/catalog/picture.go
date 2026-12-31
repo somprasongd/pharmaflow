@@ -123,7 +123,7 @@ func lockPicture(ctx context.Context, tx *db.Tx, id int64) (now catalogdb.ReadPi
 	if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 		return now, err
 	}
-	if err := catalogdb.New(tx).LockProduct(ctx, id); err != nil {
+	if err := lockProduct(ctx, tx, id); err != nil {
 		return now, err
 	}
 	return pictureOf(ctx, tx, id)

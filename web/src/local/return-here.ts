@@ -7,13 +7,13 @@ import { inOrder, isBill, isOf, type BillContent, type KeptBill } from './bill'
 import { isOnServer } from './bill-store'
 import { isWhole } from './cart'
 import { isTime, thaiDay, thaiTime } from './clock'
-import { eventsFirst, forAnswer } from './event-first'
+import { eventsFirst, forAnswer, mostReturns } from './event-first'
 import { give, type Left } from './event-give'
 import { isSameHere } from './origin'
 import { comesTo, inCoins } from './return-money'
 import { formKey, isSame, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
 import { isAnswered, keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, rowFrom, rowsOf, shiftsOf, type HereNow, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, rowFrom, rowsOf, shiftsOf, type Gave, type HereNow, type ShiftRow } from './shift'
 import { cutFirst } from './shift-cut'
 import { goingOf, hereNow, shiftStore } from './shift-store'
 import type { Failed, Store } from './store'
@@ -22,14 +22,16 @@ import { unlockStore } from './unlock-store'
 // Gives money back for goods of a bill of this very device while it has no server, and sends that later (test/scenarios/BIL-03.md, from S97 on, and OFF-01.md, from S423 on). The customer has the money
 // at once, so it refuses whatever this device does not know for sure. return-store.ts is for when there is a server. Nothing here goes into a log: the reason may say something about health.
 
-/** The server takes no more at once, nor longer lists. */
-const [atOnce, mostLines, mostWays, longestReason] = [8, 1000, 10, 200]
+/** The server takes no longer ones. */
+const [mostLines, mostWays, longestReason] = [1000, 10, 200]
+/** How often it looks whether a bill or a return keeps others back while the server is there, and after how many times those go without it. That is longer than bill-send.ts waits before it tries once more. */
+const [look, looks] = [60_000, 6]
 /** In satang, where the shop does not round. As smallestCoin of internal/modules/sale/returns.go. */
 const smallestCoin = 25
 
 /** maySell: whether what comes back of this lot may be sold again. pharmacist: only when a pharmacist who may dispense gives it back. */
 export interface LotHere { lotId: number; expiresOn: string | null; soldQty: number; returnedQty: number; leftQty: number; maySell: 'yes' | 'pharmacist' | 'no' }
-/** As BillReturnable, by what this device knows. lots: empty when it does not know from which. returnedNoLotQty: what came back and nobody said of which lot. */
+/** As BillReturnable, by what this device knows. lots: empty when it does not know from which. returnedNoLotQty: what came back and is of none of lots. */
 export interface LineHere extends Pick<BillReturnable, 'line'> { qtyBase: number; netSatang: number; returnedNoLotQty: number; leftQty: number; lots: LotHere[] }
 /** What a page shows before somebody gives anything back. */
 export interface ReturnableHere { bill: KeptBill; paidSatang: number; cashStepSatang: number; lines: LineHere[]; returns: { amountSatang: number }[] }
@@ -40,9 +42,9 @@ export interface ToReturnHere {
   asks: { reason: string; amountSatang: number; isVoid: boolean; lines: BillReturnLine[]; payments: BillReturnedPayment[] }
 }
 /** needs_server: it is not a bill of this device, or came back with the server before, so only the server knows what is left. server_there: ask that one. look_first: nobody knows yet what became of a return that may be of this bill.
- *  amount_unknown: nobody can tell from the bill what it comes to. amount_changed: amountSatang is what is right, before its cash is raised. other: this id has another return. */
+ *  amount_unknown: nobody can tell from the bill what it comes to. amount_changed: amountSatang is what is right, before its cash is raised. other: this id has another return, or one that was paid otherwise, and was is what is kept of it. */
 type Because = 'needs_server' | 'server_there' | 'look_first' | 'amount_unknown' | 'amount_changed' | 'too_many' | 'not_whole' | 'may_not_sell' | 'no_right' | 'locked' | 'other_till' | 'number_unknown' | 'other' | 'wrong'
-type Refused = { is: 'refused'; because: Because; line?: number; amountSatang?: number }
+type Refused = { is: 'refused'; because: Because; line?: number; amountSatang?: number; was?: { amountSatang: number; cashSatang: number; lines: Gave['lines'] } }
 /** Only returned is a return: the money may be given now, amountSatang of it. With anything else give none. */
 export type ReturnedHere = { is: 'returned'; amountSatang: number; isAgain: boolean } | Refused | Failed
 const refused = (because: Because, more: Omit<Refused, 'is' | 'because'> = {}): Refused => ({ is: 'refused', because, ...more })
@@ -58,9 +60,25 @@ function pricesOf({ total, rounding = 0, payments, cash, lines }: BillContent) {
 const isRight = ({ staffId, at, asks: { reason, amountSatang, lines, payments } }: ToReturnHere) =>
   isWhole(staffId, 1) && isTime(at) && isWhole([...reason.trim()].length, 1, longestReason) && isWhole(lines.length, 1, mostLines) && lines.every((l) => isWhole(l.line, 1) && isWhole(l.qty, 1)) &&
   new Set(lines.map((l) => `${l.line} ${l.lotId} ${l.condition}`)).size === lines.length && payments.length <= mostWays && payments.every((p) => isWhole(p.amountSatang, 1)) && sumOf(payments.map((p) => p.amountSatang)) === amountSatang
+const cashIn = (payments: readonly BillReturnedPayment[]) => sumOf(payments.map((p) => (p.method === 'cash' ? p.amountSatang : 0)))
+/** Those of a lot first, or the server would take what is of no lot from it before. */
+const inOrderOfLots = (lines: readonly BillReturnLine[]) => lines.toSorted((a, b) => Number(a.lotId === null) - Number(b.lotId === null))
 /** Of what somebody pressed before, or something else with its id. */
-const isSameReturn = ({ gave }: ShiftRow, { bill, asks }: ToReturnHere) => gave?.bill === bill && gave.amountSatang === asks.amountSatang && gave.isVoid === asks.isVoid &&
-  gave.lines.length === asks.lines.length && gave.lines.every((g, i) => { const l = asks.lines[i]!; return g.line === l.line && g.qty === l.qty && (l.lotId === null || g.lotId === l.lotId) })
+const isSameReturn = ({ gave, amountSatang }: ShiftRow, { bill, asks }: ToReturnHere) => gave?.bill === bill && gave.amountSatang === asks.amountSatang && amountSatang === cashIn(asks.payments) && gave.isVoid === asks.isVoid &&
+  gave.lines.length === asks.lines.length && inOrderOfLots(asks.lines).every((l, i) => { const g = gave.lines[i]!; return g.line === l.line && g.qty === l.qty && g.condition === l.condition && (l.lotId === null || g.lotId === l.lotId) })
+/** What is left of each lot of a line, as takeOfflineReturn of internal/modules/sale/offline_return.go counts it, by test/cases/return-lots.json: what is of no lot is of the first ones that have some. */
+function lotsLeft(sold: readonly { lot: number; qty: number }[], back: readonly { lotId: number | null; qty: number }[]) {
+  const left = new Map(sold.toSorted((a, b) => a.lot - b.lot).map((p) => [p.lot, p.qty]))
+  for (const { lotId, qty } of back) {
+    let rest = qty
+    for (const lot of lotId === null ? [...left.keys()] : [lotId]) { const [some, had] = [Math.min(rest, left.get(lot) ?? 0), left.get(lot) ?? 0]; left.set(lot, had - some); rest -= some }
+  }
+  return left
+}
+/** Also when it only says that it does not know who asks. */
+export const isServerThere = () => askServer(getGetMeUrl(), { cache: 'no-store', signal: AbortSignal.timeout(forAnswer) }).then(({ status }) => status > 0 && status < 500)
+
+const body = (returns: string[]) => ({ clock: thaiTime(Date.now()), returns })
 
 export function returnHereStore(opened: Store) {
   const { db, inOne, watch } = opened
@@ -75,26 +93,28 @@ export function returnHereStore(opened: Store) {
     if (!isBill(bill) || !isSameHere(bill, here) || !isOf(bill, here.epoch) || bill.why === 'other') return refused('needs_server')
     if (damaged.some((r) => !['open', 'cut', 'count', 'cash_in', 'cash_out', 'close', 'unused'].includes(r.kind))) return refused('needs_server')
     if (rows.some((r) => r.back?.no?.startsWith(`RF-${bill.no}-`))) return refused('needs_server')
-    if (rows.some((r) => isUnknown(r) && (r.epoch !== bill.epoch || (bill.serverId === undefined ? bill.state !== 'waiting' : r.back?.billId === bill.serverId)))) return refused('look_first')
+    if (rows.some((r) => isUnknown(r) && (r.back?.billNo ?? bill.no) === bill.no)) return refused('look_first')
     const [prices, info] = [pricesOf(bill.content), await sale.get(formKey)]
     const step = info?.settings.cashRounding
     if (!prices || step === undefined) return refused('amount_unknown')
     const before = rows.flatMap((r) => (r.gave?.bill === id ? [r.gave] : []))
-    const back = (line: number, lotId?: number | null) => sumOf(before.flatMap((g) => g.lines.flatMap((l) => (l.line === line && (lotId === undefined || l.lotId === lotId) ? [l.qty] : []))))
+    const backOf = (line: number) => before.flatMap((g) => g.lines.filter((l) => l.line === line))
     // After a restore the server may have given the number to another lot.
     const isKnown = (bill.soldWith?.epoch ?? null) === here.epoch
     const ids = [...new Set(bill.content.lines.flatMap(({ picked }) => picked?.map((p) => p.lot) ?? []))]
     const [now, goods] = [await lots.bulkGet(ids), await products.bulkGet(bill.content.lines.map((l) => l.product))]
     const lines = bill.content.lines.map(({ picked, qty, factor }, i): LineHere => {
       const [line, qtyBase, its] = [i + 1, qty * factor, goods[i]?.product]
-      const leftQty = qtyBase - back(line)
+      const back = sumOf(backOf(line).map((l) => l.qty))
+      const leftQty = qtyBase - back
       const known = isKnown && picked && sumOf(picked.map((p) => p.qty)) === qtyBase && new Set(picked.map((p) => p.lot)).size === picked.length ? picked : []
+      const rest = lotsLeft(known, backOf(line))
       const ofLots = known.map(({ lot: lotId, qty: soldQty }): LotHere => {
-        const [lot, returnedQty] = [now.find((each) => each?.id === lotId), back(line, lotId)]
+        const [lot, returnedQty] = [now.find((each) => each?.id === lotId), soldQty - rest.get(lotId)!]
         const isGood = lot && (lot.expiresOn === null || lot.expiresOn >= thaiDay(at)) && !lot.quarantined && !lot.toDestroy
-        return { lotId, expiresOn: lot?.expiresOn ?? null, soldQty, returnedQty, leftQty: Math.min(leftQty, soldQty - returnedQty), maySell: !isGood ? 'no' : its && !mayBeDrug(its as ProductToSell) ? 'yes' : 'pharmacist' }
+        return { lotId, expiresOn: lot?.expiresOn ?? null, soldQty, returnedQty, leftQty: soldQty - returnedQty, maySell: !isGood ? 'no' : its && !mayBeDrug(its as ProductToSell) ? 'yes' : 'pharmacist' }
       })
-      return { line, qtyBase, netSatang: prices.nets[i]!, returnedNoLotQty: back(line) - sumOf(ofLots.map((l) => l.returnedQty)), leftQty, lots: ofLots }
+      return { line, qtyBase, netSatang: prices.nets[i]!, returnedNoLotQty: back - sumOf(ofLots.map((l) => l.returnedQty)), leftQty, lots: ofLots }
     })
     return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before }
   }
@@ -102,14 +122,14 @@ export function returnHereStore(opened: Store) {
   const keep = (its: ToReturnHere, rights: readonly string[]) => inOne('rw', all, async (): Promise<ReturnedHere> => {
     const { till, id, staffId, at, isOpen, asks: { reason, amountSatang, isVoid, lines: asked, payments } } = its
     const [here, was] = [await hereNow(db), await shifts.get(id)]
-    if (was) return isSameReturn(was, its) ? { is: 'returned', amountSatang, isAgain: true } : refused('other')
+    if (was) return isSameReturn(was, its) ? { is: 'returned', amountSatang, isAgain: true } : refused('other', was.gave && { was: { amountSatang: was.gave.amountSatang, cashSatang: was.amountSatang ?? 0, lines: was.gave.lines } })
     if (!here || !isSame(here, till)) return refused('other_till')
     const kept = await rowsOf(db, here)
     const { rows } = kept
     const data = await returnable(here, kept, its.bill, at)
     if ('is' in data) return data
     const lines: BillReturnLine[] = []
-    for (const { line, lotId: said, qty, condition } of asked) {
+    for (const { line, lotId: said, qty, condition } of inOrderOfLots(asked)) {
       const of = data.lines[line - 1]
       if (!of) return refused('wrong', { line })
       const lot = said === null && of.lots.length === 1 ? of.lots[0] : of.lots.find((l) => l.lotId === said)
@@ -122,7 +142,7 @@ export function returnHereStore(opened: Store) {
     if (isVoid && sumOf(lines.map((l) => l.qty)) !== sumOf(data.lines.map((l) => l.leftQty))) return refused('not_whole')
     const worth = comesTo(data, lines)
     if (worth === null) return refused('amount_unknown')
-    const [cash, up] = [sumOf(payments.map((p) => (p.method === 'cash' ? p.amountSatang : 0))), amountSatang - worth]
+    const [cash, up] = [cashIn(payments), amountSatang - worth]
     const before = [{ method: 'cash' as const, channel: null, amountSatang: cash - up }, { method: 'transfer' as const, channel: null, amountSatang: amountSatang - cash }]
     if (up && (up < 0 || cash < up || inCoins(before, data).up !== up)) return refused('amount_changed', { amountSatang: worth })
 
@@ -139,7 +159,7 @@ export function returnHereStore(opened: Store) {
     const { setAt, ...device } = here
     const { id: billEventId, no: billNo } = data.bill
     const text = JSON.stringify({ eventId: id, billEventId, billNo, ...next, at: thaiTime(at), staffId, epoch: here.epoch, setAt: new Date(setAt).toISOString(), reason: reason.trim(), amountSatang, isVoid, lines, payments })
-    await addRow(db, rows, { ...device, ...next, id, shiftId: open.shiftId, at, staffId, kind: 'return', amountSatang: cash, text, gave: { bill: its.bill, amountSatang, isVoid, lines: lines.map(({ line, lotId, qty }) => ({ line, lotId, qty })) } })
+    await addRow(db, rows, { ...device, ...next, id, shiftId: open.shiftId, at, staffId, kind: 'return', amountSatang: cash, text, gave: { bill: its.bill, no: billNo, amountSatang, isVoid, lines } })
     await join(db, open)
     await keepNumber(numbers, here, { ...last, ...next })
     return { is: 'returned', amountSatang, isAgain: false }
@@ -147,6 +167,24 @@ export function returnHereStore(opened: Store) {
 
   const events = eventsFirst(opened, new AbortController().signal, forAnswer)
   const { answered } = shiftStore(opened)
+  const unlocks = unlockStore(opened)
+
+  /** What keeps others back now, and what they waited for long enough. */
+  let holds: string[] = []
+  const passed = new Set<string>()
+  // A return waits until the server that is there now has its bill, or this device has not, and for the bills before it. The first one goes first. One that is damaged goes too, as that server keeps it for people.
+  const toSend = () => inOne('r', all, async () => {
+    const here = await hereNow(db)
+    if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
+    const going = goingOf(await rowsOf(db, here), here).filter((r) => r.kind === 'return')
+    if (!going.length) { holds = []; return [] }
+    const sold = new Map((await bills.bulkGet(going.flatMap((r) => (typeof r.gave?.bill === 'string' ? [r.gave.bill] : [])))).map((b) => [b?.id, b]))
+    const waiting = (await bills.where('state').anyOf(['waiting', 'again']).toArray()).filter((b) => isBill(b) && isSameHere(b, here) && isOf(b, here.epoch) && !passed.has(b.id))
+    const isHeld = (r: ShiftRow) => waiting.some((b) => inOrder(b, r) < 0)
+    const ready = going.filter((r) => { const b = sold.get(r.gave?.bill); return !isHeld(r) && (!b || !isBill(b) || (isOf(b, here.epoch) && (b.state === 'sent' || b.state === 'settled' || isOnServer(b)))) }).toSorted((a, b) => Number(passed.has(a.id)) - Number(passed.has(b.id)))
+    holds = going.some(isHeld) ? waiting.toSorted(inOrder).map((b) => b.id) : ready.length > 1 && !passed.has(ready[0]!.id) ? [ready[0]!.id] : []
+    return ready.map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
+  })
 
   return {
     /** What can come back of a bill of this device. at: now, by the clock that bills are sold by. */
@@ -158,33 +196,40 @@ export function returnHereStore(opened: Store) {
       if ('is' in was) return was
       // What is kept already is only told again.
       if (was.row) return keep(its, [])
-      const { status } = await askServer(getGetMeUrl(), { cache: 'no-store', signal: AbortSignal.timeout(forAnswer) })
-      if (status > 0 && status < 500) return refused('server_there')
-      const who = await unlockStore(opened).now(its.staffId)
+      if (await isServerThere()) return refused('server_there')
+      const who = await unlocks.now(its.staffId)
       return who.is === 'open' && who.person.rights.includes('refund') ? keep(its, who.person.rights) : refused('no_right')
     },
 
-    // For event-send.ts. A return waits until the server that is there now has its bill, or this device has not. One that is damaged goes too, as that server keeps it for people.
-    toSend: () => inOne('r', all, async () => {
-      const here = await hereNow(db)
-      if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
-      const going = goingOf(await rowsOf(db, here), here).filter((r) => r.kind === 'return')
-      const sold = await bills.bulkGet(going.map((r) => r.gave?.bill ?? ''))
-      return going.filter((_, i) => { const b = sold[i]; return !b || !isBill(b) || (isOf(b, here.epoch) && (b.state === 'sent' || b.state === 'settled' || isOnServer(b))) }).map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
-    }),
+    /** For event-first.ts, which sends the events before them by itself. */
+    events: { toSend, answered, body, watchEvents: () => () => {} },
+    // For event-send.ts.
+    toSend,
     give: async (some: { id: string; series: string; seq: number; text: string; epoch: string }[], signal: AbortSignal): Promise<Left> => {
       const left: string[] = []
-      for (let i = 0; i < some.length; i += atOnce) {
-        const these = some.slice(i, i + atOnce)
+      for (let i = 0; i < some.length; i += mostReturns) {
+        const these = some.slice(i, i + mostReturns)
         const trouble = await events.before({ ...these.toSorted(inOrder).at(-1)!, content: { approvals: [] } })
         if (trouble) return trouble === 'server_error' ? 'busy' : 'later'
-        const its = await give(getSendOfflineReturnsUrl(), { answered, body: (returns) => ({ clock: thaiTime(Date.now()), returns }) }, these, signal)
+        const its = await give(getSendOfflineReturnsUrl(), { answered, body }, these, signal)
         if (typeof its === 'string') return its
         left.push(...its)
       }
       return left
     },
     answered,
-    watchEvents: (tell: () => void) => watch(['shifts', 'bills', 'series', 'sale', 'server'], tell),
+    watchEvents: (tell: () => void) => {
+      const stop = watch(['shifts', 'bills', 'series', 'sale', 'server'], tell)
+      let held = { by: '', times: 0 }
+      const looking = setInterval(() => void (async () => {
+        const [by = ''] = holds
+        // While the server is away nothing gets through, and that says nothing of what is first.
+        held = by && (await isServerThere()) ? { by, times: held.by === by ? held.times + 1 : 0 } : { by: '', times: 0 }
+        if (held.times < looks) return
+        for (const id of holds) passed.add(id)
+        tell()
+      })(), look)
+      return () => { clearInterval(looking); stop() }
+    },
   }
 }

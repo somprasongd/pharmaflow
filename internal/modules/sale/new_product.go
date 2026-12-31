@@ -28,6 +28,7 @@ var errTaken = errors.New("another product has the barcode")
 // added is a bill with the products that somebody added while they sold it.
 type added struct {
 	Bill                      // its lines name the products that were made
+	main  Bill                // the same, see asMain
 	sent  Bill                // as the device sent it, which is what somebody approved
 	units []catalog.Unit      // of all products
 	since map[int64]time.Time // for each unit of a new product from when on the server knows it
@@ -39,7 +40,7 @@ type added struct {
 // addProducts makes the products of b, or finds those that came with another bill of the device. units: of the products that the server had. What cannot be
 // made is in asks, and is no error. Locks: the products in the order of their barcodes, so that two devices never wait for each other.
 func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []catalog.Unit, now time.Time, others []int64, by proof) (added, error) {
-	out := added{Bill: b, sent: b, units: units, since: map[int64]time.Time{}}
+	out := added{Bill: b, main: b, sent: b, units: units, since: map[int64]time.Time{}}
 	ids, isNamed := make([]pgtype.UUID, len(b.Lines)), make([]bool, len(b.Lines))
 	hasNew := len(b.NewProducts) > 0
 	for i, l := range b.Lines {

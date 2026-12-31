@@ -194,7 +194,7 @@ func numbersOf(line map[string]string) []labelapi.OwnNumber {
 
 // toChange is a product, the key of what is in it now and what the shop wrote for it, which nobody else changes before the transaction ends.
 func (s *Service) toChange(ctx context.Context, tx *db.Tx, product int64) (its catalog.ToLabel, drugKey string, own []labelapi.OwnLabel, err error) {
-	its, err = s.goods.WhatToLabel(ctx, tx, product)
+	its, err = s.goods.WhatToChange(ctx, tx, product)
 	if err != nil {
 		return its, "", nil, err
 	} else if err := labeldb.New(tx).LockOwn(ctx, product); err != nil {

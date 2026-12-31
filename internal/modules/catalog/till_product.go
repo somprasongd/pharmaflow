@@ -75,7 +75,11 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 		if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
 			out.Whys = append(out.Whys, TillDiffers)
 		}
-		if in.Drug == nil && first.ClassSaid != nil || in.Drug != nil && !in.Drug.is(first.Kind, first.LegalClass) {
+		isOther := in.Drug != nil && !in.Drug.is(first.Kind, first.LegalClass)
+		if first.MainID != nil { // it counts as the main one: sold as a drug nothing was left out when that is none
+			isOther = (first.MainKind == nil || *first.MainKind == drugKind) && (in.Drug == nil || !in.Drug.is(first.MainKind, first.MainClass))
+		}
+		if isOther || in.Drug == nil && first.ClassSaid != nil {
 			out.Whys = append(out.Whys, TillClassDiffers)
 		}
 		if first.NamedLikeDrug {

@@ -132,7 +132,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 			return err
 		}
 		q := catalogdb.New(tx)
-		if err := q.LockProduct(ctx, product); err != nil {
+		if err := lockProduct(ctx, tx, product); err != nil {
 			return err
 		}
 		now, err := q.ProductVersion(ctx, product)
@@ -276,10 +276,11 @@ type Unit struct {
 	IsRetired   bool
 	Replaces    *int64 // the unit with another factor that it came in place of
 	NeedsExpiry bool   // somebody has to look when nobody knows when a lot of the product expires
+	Main        *Main  // of the product. Nil: it is itself
 }
 
 // KeepUnits is UnitsOf for who counts in one. Nobody changes a unit until the transaction ends, so who counts in it and who
-// changes it come one after the other.
+// changes it, or merges the product, come one after the other.
 func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) ([]Unit, error) {
 	if err := catalogdb.New(tx).KeepProducts(ctx, products); err != nil {
 		return nil, err
@@ -291,7 +292,11 @@ func KeepUnits(ctx context.Context, tx *db.Tx, products []int64) ([]Unit, error)
 func UnitsOf(ctx context.Context, r db.Reader, products []int64) (all []Unit, err error) {
 	rows, err := catalogdb.New(r).ListUnitsOf(ctx, products)
 	for _, u := range rows {
-		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired, u.ReplacesID, u.NeedsExpiry})
+		one := Unit{ID: u.ID, Product: u.ProductID, Name: u.Name, Factor: u.Factor, Base: u.BaseUnit, IsRetired: u.IsRetired, Replaces: u.ReplacesID, NeedsExpiry: u.NeedsExpiry}
+		if u.IntoID != nil {
+			one.Main = &Main{*u.IntoID, *u.IntoUnitID, *u.IntoFactor}
+		}
+		all = append(all, one)
 	}
 	return all, err
 }
