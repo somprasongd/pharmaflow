@@ -21,6 +21,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { labels: 'key' },
   // Products that somebody added while they sold (new-product.ts).
   { added: 'id' },
+  // The same, so that no page from before somebody could say the class of a drug sells those as no drug.
+  { added: 'id' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

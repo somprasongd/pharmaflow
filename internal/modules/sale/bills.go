@@ -288,10 +288,7 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.Bi
 					barcodes[i] = *text(its.Barcode)
 				}
 			}
-			isOther := slices.ContainsFunc(*reasons, func(c saleapi.BillQueueReason) bool {
-				return c.Why == NewClassDiffers && c.Line != nil && *c.Line == l.Position
-			})
-			if l.ProductID != nil && (isOther || i < len(said.Lines) && said.hasClass(i)) {
+			if l.ProductID != nil && (l.IsOtherClass || i < len(said.Lines) && said.hasClass(i)) {
 				compared[i] = *l.ProductID
 			}
 		}

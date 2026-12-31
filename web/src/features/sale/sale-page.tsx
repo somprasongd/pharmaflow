@@ -1,6 +1,7 @@
 import { LayoutGrid, Pause, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
 import type { CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
@@ -238,8 +239,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       const unit = product?.units.find((each) => each.id === unitId)
       return product && unit ? [{ product, unit, because: product.cannotSellBecause.filter(isRefused) }] : []
     })
-    return places?.length ? [{ key, quantity, places, name: added!.name }] : []
+    return places?.length ? [{ key, quantity, places, name: added!.name, isStated: !!added!.drug }] : []
   })
+  /** Those that are sold as the drug that somebody stated, while the shop has them as something else. */
+  const statedDrugs = [...new Set(cart.lines.map(({ productId }) => productId))].flatMap((id) => { const added = around.products.get(id)?.added; const inShop = added?.plain.flatMap((each) => around.products.get(each)?.tradeName ?? []); return inShop?.length ? [{ id, name: added!.name, inShop }] : [] })
   const [isShowingKeys, setShowingKeys] = useState(false)
   /** The line that the keys are for, and what to say of the last key. Only as long as nothing else is said of the bill, or somebody would take out another one than they think, and as the keys are those that it names.
    *  of: what was found in the bill, when the words are of that. They go with it. */
@@ -326,7 +329,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
     {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
   </>
-  const quick = useMemo(() => quickOf(set.products), [set.products])
+  const quick = useMemo(() => { const shown = new Set(shownOf(around.products).map(({ id }) => id)); return quickOf(set.products).filter((id) => !around.products.has(id) || shown.has(id)) }, [set.products, around.products])
   const [isFolded, fold] = useFolded()
   const folding = quick.length > 0 && <Button size="sm" variant="outline" aria-label="ปุ่มขายบ่อย" aria-expanded={!isFolded} onMouseDown={(event) => event.preventDefault()} onClick={() => fold(!isFolded)}><LayoutGrid className="size-4" /><span className="max-sm:hidden">ขายบ่อย</span></Button>
   function pressQuick(id: number) {
@@ -352,9 +355,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
-        {troubles.length + doubts.length + likeDrugs.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">
-          {likeDrugs.map(({ key, quantity, places, name }) => <TroubleNotice key={`drug ${key}`} instead trouble={{ kind: 'block', title: `${name} ขายเป็นของทั่วไปต่อไม่ได้`, text: `Barcode เดียวกับ ${places.map(({ product }) => nameInSale(product)).join(' · ')} ซึ่งเป็นยาหรือยังไม่รู้ประเภท ${sale.mayBeSold ? soldAs(name, bills.isUnsure(cart.id)) : 'เทียบกับกล่องในมือ'}`, ...(!sale.mayBeSold && { choices: { code: '', places, quantity } }) }} onPick={(_, place, count) => { keepFocus(); sale.swap(key, place, count) }} />)}
+        {troubles.length + doubts.length + likeDrugs.length + statedDrugs.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">
+          {likeDrugs.map(({ key, quantity, places, name, isStated }) => <TroubleNotice key={`drug ${key}`} instead trouble={{ kind: 'block', title: `${name} ${isStated ? 'ยังขายไม่ได้' : 'ขายเป็นของทั่วไปต่อไม่ได้'}`, text: `Barcode เดียวกับ ${places.map(({ product }) => nameInSale(product)).join(' · ')} ซึ่งเป็นยาหรือยังไม่รู้ประเภท ${sale.mayBeSold ? soldAs(name, bills.isUnsure(cart.id)) : 'เทียบกับกล่องในมือ'}`, ...(!sale.mayBeSold && { choices: { code: '', places, quantity } }) }} onPick={(_, place, count) => { keepFocus(); sale.swap(key, place, count) }} />)}
           {troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} onNew={mayCreate ? (its) => openNew({ name: '', ...its, trouble: trouble.id }) : undefined} />)}
+          {statedDrugs.map(({ id, name, inShop }) => <Notice key={`stated ${id}`} kind="warn" title={`ร้านมี ${inShop.join(' · ')} เป็นของทั่วไป`}>Barcode เดียวกับ {name} ที่ระบุว่าเป็นยา บิลนี้ขายเป็นยา ให้เภสัชกรดูที่ สินค้า &gt; รายการสินค้า</Notice>)}
           {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-sm:px-2 max-sm:pt-2 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
@@ -389,7 +393,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </ParkedDialog>
       )}
       {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
-      {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
+      {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} checkPin={props.checkPin} staters={props.pins?.classify} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
       {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PictureDialog>}
       {asking && !asking.labels && !asking.create && !asking.picture && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}

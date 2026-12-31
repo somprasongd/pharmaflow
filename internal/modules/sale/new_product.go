@@ -58,9 +58,7 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 		}
 	}
 	all, products := slices.Clone(b.NewProducts), []int64{}
-	slices.SortStableFunc(all, func(a, b NewProduct) int {
-		return cmp.Or(strings.Compare(*cmp.Or(a.Barcode, new("")), *cmp.Or(b.Barcode, new(""))), strings.Compare(a.ID, b.ID))
-	})
+	slices.SortStableFunc(all, byBarcode)
 	for _, p := range all {
 		id, isFirst := idOf(p.ID), true
 		var made catalog.AddedFromTill
@@ -167,14 +165,19 @@ func whoClassed(ctx context.Context, r db.Reader, b Bill, said NewProduct, p cat
 	return "", nil
 }
 
-// newOf is what the bill says of the product of a line, when that is a new one.
-func (b Bill) newOf(line int) *NewProduct {
+// byBarcode is the order in which addProducts makes them. Of two with the same ID the first one counts.
+func byBarcode(a, b NewProduct) int {
+	return cmp.Or(strings.Compare(*cmp.Or(a.Barcode, new("")), *cmp.Or(b.Barcode, new(""))), strings.Compare(a.ID, b.ID))
+}
+
+// newOf is what the bill says of the product of a line, when that is a new one: of two with its ID the one that addProducts takes.
+func (b Bill) newOf(line int) (its *NewProduct) {
 	if id := idOf(b.Lines[line].NewProduct); id.Valid {
 		for i, p := range b.NewProducts {
-			if idOf(p.ID) == id {
-				return &b.NewProducts[i]
+			if idOf(p.ID) == id && (its == nil || byBarcode(p, *its) < 0) {
+				its = &b.NewProducts[i]
 			}
 		}
 	}
-	return nil
+	return its
 }

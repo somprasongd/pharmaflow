@@ -1,7 +1,8 @@
 import type { BillInList, BillLine, BillLot, BillPayment, BillPayMethod } from '@/api/api.gen.schemas'
 import { withDigits } from '@/ui/answers'
-import { formatDate, isReady } from '@/ui/dates'
+import { formatDate, formatDateTime, isReady } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
+import { kinds, legalClasses, type Options } from '@/ui/product-words'
 import { called, satang } from '@/ui/said'
 import { isNumber } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
@@ -50,6 +51,16 @@ const lotOf = ({ lotNo, expiresOn, isCorrected, qty }: BillLot) => `Lot ${called
 export function lotsOf({ lots, qtyBase }: BillLine) {
   const left = qtyBase === null ? null : qtyBase - lots.reduce((n, { qty }) => n + qty, 0)
   return [...lots.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : [])]
+}
+const wordIn = (options: Options, code: string | undefined) => options.find(([each]) => each === code)?.[1] ?? (called(code ?? null) || UNKNOWN)
+/** What somebody said at the till that the product is, and what it is now, to compare (test/scenarios/POS-03.md, S112). What it is now only for who sees why a bill waits. */
+export function classWords({ classSaid: said, check }: BillLine) {
+  const { kindNow: kind, legalClassNow, hasBarcode } = check ?? {}
+  const now = kind === undefined ? UNKNOWN : [wordIn(kinds, kind), ...(kind === 'drug' ? [wordIn(legalClasses, legalClassNow)] : [])].join(' · ')
+  return [
+    ...(said ? [`ระบุที่หน้าขายว่าเป็น ${wordIn(legalClasses, said.legalClass)} โดย ${called(said.saidBy) || UNKNOWN} เมื่อ ${formatDateTime(said.saidAt)}`] : []),
+    ...(check && (said || kind !== undefined) ? [`${hasBarcode ? 'สินค้าที่มีบาร์โค้ดนี้' : 'สินค้านี้'}ตอนนี้เป็น ${now}`] : []),
+  ]
 }
 /** In satang as text, with up to 6 decimals. All of them are told. */
 export function costOf(text: string | null | undefined) {

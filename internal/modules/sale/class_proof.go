@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -67,29 +68,42 @@ func (b Bill) linesByClassPIN() (all []int32) {
 	return all
 }
 
-// tidyProofs writes newProducts of a bill anew when any has a proof, or a name twice, which could hide one. Of a proof only what a ClassProof holds is
-// left, and its content only when it isSealed. isOther: it did.
+// noText stands where a text was that nobody expects. No field is a truth value, so what could not be read before cannot be read now.
+var noText = json.RawMessage("false")
+
+// tidyProofs writes newProducts of a bill anew when any has a proof, a name twice, which could hide one, or a text that is in no field of a NewProduct:
+// that may be one of a proof. Of a proof only what a ClassProof holds is left, and its content only when it isSealed. isOther: it did.
 func tidyProofs(said json.RawMessage) (out json.RawMessage, isOther bool) {
-	var products []map[string]json.RawMessage
-	if json.Unmarshal(said, &products) != nil { // no bill can be read with it
-		return said, false
+	var all []json.RawMessage
+	if json.Unmarshal(said, &all) != nil {
+		return withoutText(said, false)
 	}
 	isOther = !hasEachOnce(json.NewDecoder(bytes.NewReader(said)))
-	for _, p := range products {
+	for i, text := range all {
+		var p map[string]json.RawMessage
+		if json.Unmarshal(text, &p) != nil {
+			all[i], isOther = withoutText(text, isOther)
+			continue
+		}
 		for name, drug := range p {
 			var fields map[string]json.RawMessage
-			if !strings.EqualFold(name, "drug") || json.Unmarshal(drug, &fields) != nil { // as json.Unmarshal finds it
+			if !strings.EqualFold(name, "drug") { // as json.Unmarshal finds it
+				p[name], isOther = tidyField(name, drug, isOther, "id", "name", "unit", "barcode", "at")
+				continue
+			} else if json.Unmarshal(drug, &fields) != nil {
+				p[name], isOther = withoutText(drug, isOther)
 				continue
 			}
 			for field, text := range fields {
 				if !strings.EqualFold(field, "proof") {
+					fields[field], isOther = tidyField(field, text, isOther, "class", "at")
 					continue
 				}
 				var proof ClassProof
 				var its NewProduct
 				isWhole := says(text, &proof)
-				all, _ := json.Marshal(p)
-				if _ = json.Unmarshal(all, &its); its.Drug != nil { // what is wrong in it leaves the rest
+				whole, _ := json.Marshal(p)
+				if _ = json.Unmarshal(whole, &its); its.Drug != nil { // what is wrong in it leaves the rest
 					its.Drug.Proof = &proof
 				}
 				if !isWhole || !its.isSealed() {
@@ -99,14 +113,35 @@ func tidyProofs(said json.RawMessage) (out json.RawMessage, isOther bool) {
 					proof.Event = ""
 				}
 				fields[field], _ = json.Marshal(proof)
-				p[name], _ = json.Marshal(fields)
 				isOther = true
 			}
+			if fields != nil {
+				p[name], _ = json.Marshal(fields)
+			}
+		}
+		if p != nil {
+			all[i], _ = json.Marshal(p)
 		}
 	}
 	if isOther {
-		out, _ = json.Marshal(products) // of what was read, which cannot fail
+		out, _ = json.Marshal(all) // of what was read, which cannot fail
 		return out, true
 	}
 	return said, false
+}
+
+// tidyField leaves out an object, a list, and a text in a field that is none of texts.
+func tidyField(name string, its json.RawMessage, isOther bool, texts ...string) (json.RawMessage, bool) {
+	if its[0] == '"' && slices.ContainsFunc(texts, func(each string) bool { return strings.EqualFold(each, name) }) {
+		return its, isOther
+	}
+	return withoutText(its, isOther)
+}
+
+// withoutText is its, or noText when there is any text in it, which also the name of a field is.
+func withoutText(its json.RawMessage, isOther bool) (json.RawMessage, bool) {
+	if bytes.ContainsRune(its, '"') {
+		return noText, true
+	}
+	return its, isOther
 }
