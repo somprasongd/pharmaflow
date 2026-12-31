@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { ProductDrugs } from '@/api/api.gen.schemas'
 import type { BillContent, KeptBill } from '@/local/bill'
 import type { billStore } from '@/local/bill-store'
 import { drugSet, made } from '@/local/drug-sample'
@@ -11,6 +12,7 @@ import { asProduct } from '@/local/added-products'
 import { isAdded, uuidOf, type NewProduct } from '@/local/new-product'
 import { openBills } from '@/local/open-bill'
 import { keepSaleData, type Held } from '@/local/sale-pull'
+import type { AskedDrugs } from '@/local/drug-store'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, lot, people, price, setOf, staffName, thing } from '@/samples/sale'
@@ -38,18 +40,22 @@ vi.mock('@/local/bill-store', async (original) => {
 const till = { shopId: 1, deviceId: 1 }
 const [codeA, codeB, codeC, codeD] = ['2000000000022', '2000000000039', '2000000000046', '2000000000053'] as const
 const names = { 1: 'Demo Alpha (สมมติ)', 2: 'Demo Beta (สมมติ)' }
-const server: { products: ReturnType<typeof thing>[]; isUp: boolean; hasDrugs: boolean; sets: number } = { products: [], isUp: true, hasDrugs: true, sets: 1 }
+const server: { products: ReturnType<typeof thing>[]; isUp: boolean; hasDrugs: boolean; sets: number; drugs: ProductDrugs[] } = { products: [], isUp: true, hasDrugs: true, sets: 1, drugs: [] }
 const answer = () => ({ ...setOf(server.products, server.products.map(({ id }) => lot(id, id))), serverTime: Date.now(), productCount: server.products.length, lotCount: server.products.length })
+const drugsNow = () => {
+  const { data, ...its } = drugSet({ deviceId: 1, version: `v${server.sets}` })
+  return { ...its, data: { ...data!, products: [...data!.products.filter(({ id }) => !server.drugs.some((each) => each.id === id)), ...server.drugs], ingredients: [...data!.ingredients, made(99, { nameEn: 'Fakecillin' })] } }
+}
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(server, { products: [thing(1, names[1]), thing(2, names[2], { cannotSellBecause: ['suspended'] })], isUp: true, hasDrugs: true, sets: 1 })
+  Object.assign(server, { products: [thing(1, names[1]), thing(2, names[2], { cannotSellBecause: ['suspended'] })], isUp: true, hasDrugs: true, sets: 1, drugs: [] })
   crash.isLost = false
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('fetch', (async (url: string) => {
     if (!server.isUp) throw new TypeError('net')
-    const drugs = drugSet({ deviceId: 1 })
+    const drugs = drugsNow()
     return url === '/api/sale-set' ? new Response(JSON.stringify(answer())) : url === '/api/bill-series' ? new Response(JSON.stringify({ ...till, series: 'A', isLast: true }))
-      : url.startsWith('/api/sale-set/drugs') && server.hasDrugs ? new Response(JSON.stringify({ ...drugs, data: { ...drugs.data, ingredients: [...drugs.data!.ingredients, made(99, { nameEn: 'Fakecillin' })] } })) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
+      : url.startsWith('/api/sale-set/drugs') && server.hasDrugs ? new Response(JSON.stringify(drugs)) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
   }) as typeof fetch)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
 })
@@ -107,6 +113,8 @@ async function newer(products: typeof server.products) {
   server.sets++
   const store = saleStore(database().opened)
   const before = time()
+  // First, as the page reads both once the set is another one.
+  if (server.drugs.length) expect(await store.drugs.take(drugsNow(), (await store.drugs.asking()) as AskedDrugs)).toEqual({ is: 'saved' })
   expect(await store.take({ ...answer(), serverTime: Date.now() + server.sets * 60_000, position: server.sets }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
   // The page has it once it says another time.
   await shows(() => expect(time()).not.toBe(before))
@@ -585,6 +593,54 @@ test.each(['this device', 'the shop'])('POS-03/S145 a bill with the number of %s
   })
   page = await open()
   await shows(() => expect([lines(), text().includes('ไม่ได้กลับมา')]).toEqual([[[names[1], '1']], false]))
+})
+
+const asA = (product: Partial<ReturnType<typeof thing>['product']>, id = 20) => { const its = thing(id, id === 20 ? 'Demo Same (สมมติ)' : names[1]); return { ...its, product: { ...its.product, ...product } } }
+const general = { kind: 'drug', legalClass: 'general', hasIngredient: true } as const
+/** 20 is the same as 1 from now on, and the data of drugs do not have it any more. */
+const merge = (product: Parameters<typeof asA>[0], of: Partial<ProductDrugs> = {}) => { server.drugs = [{ ...allIn(1), ...of }]; return newer([{ ...asA(product, 1), replaces: [{ productId: 20, unitId: 10, factor: 1 }] }]) }
+const allIn = (id: number): ProductDrugs => ({ id, ingredientsKnown: 'complete', ingredientIds: [1], area: 'systemic', isChecked: true })
+const shown = () => find('[data-line]').textContent
+
+const unsaid = (kind: 'herbal' | 'supplement') => ({ kind, hasIngredient: null })
+test.each([['is being paid', true], ['has no known end', false]].flatMap(([what, isPaying]) => [
+  { what, isPaying, of: 'a drug', was: general, is: general }, { what, isPaying, of: 'a herbal', was: unsaid('herbal'), is: unsaid('herbal') }, { what, isPaying, of: 'a supplement', was: unsaid('supplement'), is: unsaid('supplement') }, { what, isPaying, of: 'a thing that is a drug now', was: {}, is: general },
+]))('POS-03/S210 POS-03/S212 a bill with $of that $what keeps the name that was seen, and the page stands still', async ({ isPaying, was, is }) => {
+  server.products = [thing(1, names[1]), asA(was)]
+  server.drugs = [allIn(20)]
+  await open()
+  await newer(server.products)
+  await scan(codeOf(20))
+  const [name, isSold] = [shown().slice(0, 30), 'kind' in was]
+  if (isPaying) { await press('F4'); await shows(() => expect(dialog()).toContain('เงินสด')) } else await isLost()
+  await merge(is, is === general ? {} : { ingredientsKnown: 'unknown', ingredientIds: [] })
+  if (!isPaying) expect([name.startsWith('Demo Same (สมมติ) 500 mg'), shown().slice(0, 30), shown().includes('ความแรง')]).toEqual([true, name, false])
+  for (const key of isPaying ? ['Enter'] : isSold ? ['F4', 'Enter'] : ['F4']) await press(key)
+  await shows(() => expect(dialog()).toContain(isSold ? 'เริ่มบิลใหม่' : 'อาจเป็นยา'))
+  const sold = (await database().bills()).map(({ content }) => content.lines.map(({ product, name: its }) => [product, its.replace(' 500 mg', '')]))
+  expect(sold).toEqual(isPaying && !isSold ? [] : [[[20, 'Demo Same (สมมติ)']]])
+})
+
+test.each([['its ingredients are known', {}, null], ['nobody knows all that is in it', { ingredientsKnown: 'partial' }, 'รอเภสัชกร'], ['nobody knows what is in it', { ingredientsKnown: 'unknown', ingredientIds: [] }, 'รอเภสัชกร']] as const)('POS-03/S211 an allergy to a drug of a bill that may have been sold is still warned of, or stops it, once it is the same as another one and %s', async (_, of, says) => {
+  server.products = [thing(1, names[1]), asA(general)]
+  server.drugs = [allIn(20)]
+  await open()
+  await newer(server.products)
+  await scan(codeOf(20))
+  await isLost()
+  await press('a', { alt: true, code: 'KeyA' })
+  const group = [...document.querySelectorAll<HTMLElement>('[role=radiogroup]')].find((each) => document.getElementById(each.getAttribute('aria-labelledby')!)?.textContent === 'แพ้ยา')!
+  await click([...group.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === 'มี')!)
+  await choose(find<HTMLInputElement>('[role=dialog] [role=combobox]'), 'หัวข้อสมมติ')
+  await pass(120)
+  await click(find('[role=dialog] [role=option]'))
+  await press('Escape')
+  const isWarned = () => text().includes('· พบคำเตือน ·')
+  expect(isWarned()).toBe(true)
+  await merge(general, of as Partial<ProductDrugs>)
+  if (!says) return expect([isWarned(), shown().startsWith('Demo Same')]).toEqual([true, true])
+  await press('F4')
+  await shows(() => expect(dialog()).toContain(says))
 })
 
 test.each([['this device', 'is being paid'], ['the shop', 'is being paid'], ['this device', 'has no known end'], ['the shop', 'has no known end']])('POS-03/S147 a bill with the number of %s that %s stays as it is, and is sold once', async (whose, what) => {

@@ -101,20 +101,26 @@ function settle(now: State, its: Now): State {
 
 const oldUnit = { kind: 'warn' as const, title: 'จำนวนในบิลยังเป็นของหน่วยเดิม นับใหม่ก่อนขาย' }
 /** With the main product in place of each that is the same as it. Whoever sells is told once of another name or unit, of lines that became one, and of what does not hold any more. */
-function turnMain(now: State, around: Now, mains: Mains): State {
-  const { cart, turned, cleared } = withMain(now.cart, around, mains)
+const tooMuch = 'ยังรับเงินไม่ได้ เพราะจำนวนมากเกินไปเมื่อนับเป็นหน่วยของร้าน'
+function turnMain(before: State, around: Now, mains: Mains): State {
+  const { cart, turned, cleared, tooMany } = withMain(before.cart, around, mains)
+  const [old, over] = [before.troubles.find(({ title }) => title === tooMuch), tooMany.map(({ productId, unitId, quantity }) => {
+    const [unit, main] = [before.cart.seen.find((s) => s.productId === productId)!.units.find(({ id }) => id === unitId)!, mainIn(mains, productId)!]
+    return `${before.names.get(productId) ?? `สินค้าเลข ${productId}`} ${quantity.toLocaleString('en-US')} ${unit.name} เท่ากับ ${(quantity * unit.factor).toLocaleString('en-US')} ${around.products.get(main.product)!.units.find(({ id }) => id === main.unit)!.name}`
+  }).join(' · ')]
+  const text = over && `${over} · บรรทัดหนึ่งขายได้ไม่เกิน 9,999 ลดจำนวน แล้วขายที่เหลือในบิลอื่น`
+  const left = (old?.text ?? '') === text ? before : { ...before, troubles: before.troubles.filter((each) => each !== old) }
+  const now = text && left !== before ? tell(left, { kind: 'block', title: tooMuch, text }) : left
   if (cart === now.cart) return now
-  const words = turned.map(({ from, to, into, isCounted }) => {
+  const words = turned.map(({ from, to, into }) => {
     const [seen, its] = [now.cart.seen.find((s) => s.productId === from.productId), around.products.get(to.productId)!]
     const names = [now.names.get(from.productId) ?? `สินค้าเลข ${from.productId}`, nameInSale(its)]
     const units = [seen, its].map((each, i) => each?.units.find(({ id }) => id === [from, to][i]!.unitId)?.name ?? '')
-    const [before, after] = names.map((name, i) => (units[0] === units[1] ? name : `${name} ${[from, to][i]!.quantity.toLocaleString('en-US')} ${units[i]}`))
-    return { isCounted, text: before === after && into === null ? '' : `${before} เป็น ${after}${into === null ? '' : ' รวมกับบรรทัดที่มีอยู่'}` }
+    const [was, is] = names.map((name, i) => (units[0] === units[1] ? name : `${name} ${[from, to][i]!.quantity.toLocaleString('en-US')} ${units[i]}`))
+    return was === is && into === null ? [] : [`${was} เป็น ${is}${into === null ? '' : ' รวมกับบรรทัดที่มีอยู่'}`]
   })
-  const textOf = (isCounted: boolean) => [...new Set(words.flatMap((its) => (its.isCounted === isCounted && its.text ? [its.text] : [])))].join(' · ')
-  const [told, uncounted] = [textOf(true), textOf(false)]
-  const its = told ? tell({ ...now, cart }, { kind: 'warn', title: 'สินค้าในบิลเป็นตัวเดียวกับสินค้าของร้าน', text: told }) : { ...now, cart }
-  const next = uncounted ? tell(its, { ...oldUnit, text: uncounted }) : its
+  const told = [...new Set(words.flat())].join(' · ')
+  const next = told ? tell({ ...now, cart }, { kind: 'warn', title: 'สินค้าในบิลเป็นตัวเดียวกับสินค้าของร้าน', text: told }) : { ...now, cart }
   return cleared.length ? tell(next, { kind: 'warn', title: clearedWords(cleared), text: [[...new Set(cleared.flatMap(({ key }) => turned.flatMap(({ from, to }) => (from.key === key ? [nameInSale(around.products.get(to.productId)!)] : []))))].join(' · '), wasWords(cleared)].filter(Boolean).join(' · ') }) : next
 }
 
@@ -246,15 +252,16 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
   /** The main one, when it was found to be the same while its button was still there. */
   const productOf = (id: number) => around.products.get(id) ?? around.products.get(mainIn(mains, id)?.product ?? 0)
+  const unitFor = (id: number) => (around.products.has(id) ? undefined : mainIn(mains, id)?.unit)
   /** A quick button. before: what stood in the search. A quantity that waits there is for this one, as for a scan. */
   function press(id: number, before: string) {
     const entry = readEntry(before)
     if (entry.is === 'wrong_quantity') return take(entry)
     const isCount = entry.is === 'words' && !entry.words
     const [quantity, note] = isCount ? [entry.quantity, ''] : [1, unusedNote(before.trim())]
-    const [product, main] = [productOf(id), around.products.has(id) ? undefined : mainIn(mains, id)]
+    const product = productOf(id)
     if (!product) return warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameOf(id)}`, text: ['เครื่องนี้อ่านข้อมูลของสินค้านี้ไม่ได้', note].filter(Boolean).join(' · ') })
-    put({ product, unit: product.units.find((each) => each.id === main?.unit) ?? unitOf(product, 1), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
+    put({ product, unit: unitOf(product, 1, unitFor(id)), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
   }
   /** Of a number that is on several, as they are now: that may be other than when it was scanned. */
   function choose(code: string, { product, unit }: Place, quantity: number) {
@@ -285,13 +292,14 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
 
   /** What a quick button says: the unit that a press puts in, whatever the quantity, at the price that its line gets then. */
-  function quickOffer(product: SaleProduct, count: number) {
-    const unit = offerOf(product, 1)?.unit
+  function quickOffer(id: number, count: number) {
+    const product = productOf(id)
+    const unit = product && offerOf(product, 1, unitFor(id))?.unit
     return unit && offerOf(product, (plainOf(cart, product.id, unit.id)?.quantity ?? 0) + count, unit.id)
   }
 
   /** Without a unit the cart refuses it, and says so. */
-  const unitOf = (product: SaleProduct, quantity: number) => offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
+  const unitOf = (product: SaleProduct, quantity: number, unitId?: number) => offerOf(product, quantity, unitId)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
   /** What it said is not so any more. still: the text of what is. */
