@@ -5250,6 +5250,35 @@ export interface ProductLabels {
   ended: OwnLabel[];
 }
 
+/**
+ * What it is about. usage: how much or how often, and nobody says which
+ */
+export type LabelPhrasePart = typeof LabelPhrasePart[keyof typeof LabelPhrasePart];
+
+
+export const LabelPhrasePart = {
+  indication: 'indication',
+  usage: 'usage',
+  time: 'time',
+  warning: 'warning',
+  storage: 'storage',
+} as const;
+
+export interface LabelPhrase {
+  /** To say it in OwnLine */
+  code: string;
+  /** What it is about. usage: how much or how often, and nobody says which */
+  part: LabelPhrasePart;
+  /** With {n} or another mark where a number goes */
+  text: string;
+  /** Such as n, each once and in the order of the text */
+  marks: string[];
+}
+
+export interface LabelPhrases {
+  phrases: LabelPhrase[];
+}
+
 export interface OwnLabelWritten {
   /**
      * Null: a new label

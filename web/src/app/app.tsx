@@ -49,12 +49,15 @@ type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: numbe
 /** The label as the page to sell on prints it. What is only known at a sale is left to write by hand. */
 const labelPreview: LabelPreviewer = ({ size, onFit, ...on }) => <LabelPreview on={{ ...on, day: '', taker: '', quantity: '', pharmacist: '' }} size={size} onFit={onFit} />
 
+/** What finds the drug whose label somebody copies. */
+const drugFinder: ProductFinder = (onPick) => <SearchPick label="ค้นยาที่จะคัดลอกฉลาก" name="products" ask={findProducts} keyOf={({ id }) => id} textOf={productWords} onPick={onPick} />
+
 /** What the details of a product show of its labels. Only the work on labels opens the list with the ids of products (products in internal/server/pending.go). */
 const labelsFor = (rights: ReadonlySet<Right>, search = '') => {
   const asked = new URLSearchParams(search)
   // Those that a till added are opened for what the till sent, and not for their labels.
   const ids = asked.get('fromTill') === 'true' ? [] : asked.getAll('ids')
-  return (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} renderPreview={labelPreview} isAsked={ids.includes(`${productId}`)} />
+  return (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} renderPreview={labelPreview} finder={drugFinder} isAsked={ids.includes(`${productId}`)} />
 }
 
 /** What a receipt opens to correct a lot. */

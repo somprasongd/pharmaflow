@@ -175,7 +175,7 @@ func (c choices) written(product int64) (used []labelapi.DrugLabel, isOld bool) 
 		one := labelapi.DrugLabel{Code: ofShop + strconv.FormatInt(l.Id, 10), Release: v.Number, IsChecked: true, Name: v.Text.Name, Audience: v.Text.Audience, MinAgeMonths: v.Text.MinAgeMonths, MaxAgeMonths: v.Text.MaxAgeMonths,
 			DoseSource: labelapi.Prescriber, Lines: []labelapi.LabelLine{}, Sources: []labelapi.LabelSource{}}
 		for _, n := range v.Text.Lines {
-			one.HasDose = one.HasDose || n.Field == labelapi.Dose
+			one.HasDose = one.HasDose || n.Field == labelapi.LabelLineFieldDose
 			one.Lines = append(one.Lines, labelapi.LabelLine{Field: n.Field, Text: n.Text})
 		}
 		used = append(used, one)
