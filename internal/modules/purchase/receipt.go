@@ -625,6 +625,9 @@ func missing(r receipt, units []catalog.Unit) (wrong []problem.Field) {
 	}
 	sum, all := int64(0), true
 	for i, l := range r.details.Lines {
+		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.ProductId && u.Main != nil }) {
+			wrong = append(wrong, lineField(i, "productId", "สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว เลือกตัวหลักแทน"))
+		}
 		if l.UnitId == nil {
 			wrong = append(wrong, lineField(i, "unitId", "เลือกหน่วย"))
 		}

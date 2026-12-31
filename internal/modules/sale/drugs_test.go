@@ -132,6 +132,27 @@ func saidOf(data saleapi.DrugData, topic saleapi.AllergyTopic, product int64) st
 	return "nothing found"
 }
 
+func TestDrugSetOfOneThatIsAnotherByNow(t *testing.T) {
+	s := withDrugs(t)
+	s.run(t, `update catalog.product set has_ingredient = true, ingredients_complete = true, dosage_form = 'tablet', route = 'oral' where id = 1; delete from catalog.product_ingredient where product_id = 1;
+		insert into catalog.product_ingredient (organization_id, product_id, position, substance_name, ingredient_id) select 1, 1, 1, 'x', id from drugref.ingredient where code = 'ING-90001'`)
+	first := s.drugSet(t, till, nil)
+	of := func(id int64) string {
+		for _, p := range s.drugSet(t, till, nil).Data.Products {
+			if p.Id == id {
+				p.Id = 0
+				return plain(t, p)
+			}
+		}
+		return "none"
+	}
+	s.run(t, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, 10, 1, id, factor, 1 from catalog.product_unit where product_id = 1 and is_base")
+	equal(t, "POS-03/S215 what is in the main one, which the shop does not sell", of(10)+of(1),
+		fmt.Sprintf(`{"area":"systemic","id":0,"ingredientIds":[%s],"ingredientsKnown":"complete","isChecked":false}none`, s.rows(t, "select id from drugref.ingredient where code = 'ING-90001'")))
+	s.run(t, splitAll)
+	equal(t, "POS-03/S215 split: every byte as before", plain(t, s.drugSet(t, till, nil)), plain(t, first))
+}
+
 func TestDrugSetVersion(t *testing.T) {
 	s := withDrugs(t)
 	first := s.drugSet(t, till, nil)

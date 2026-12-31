@@ -1028,6 +1028,52 @@ paths:
           description: Kept, also when the same person sent the same before and nobody changed the product since. 409 already_confirmed when somebody else was first, and changed when the product, its barcode or the price is not what was sent
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/merge:
+    post:
+      tags: [catalog]
+      operationId: mergeProduct
+      x-permission: edit-products
+      summary: Say that a product from a till is the same thing as another product of the group. It counts as that one until somebody splits them
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductMerge" }
+      responses:
+        "200":
+          description: Merged, also when it was already into the same unit. Its barcode is confirmed when confirmTillProduct could do that
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductMerged" }
+        "409":
+          description: >-
+            changed or merged: read both again. not_from_till, had_lots, is_main (split what is merged into it first), main_merged, same_product and
+            main_cannot_be_sold are about the two. main_not_ready comes with shops, and barcode_on_unit with at
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRefused" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/split:
+    post:
+      tags: [catalog]
+      operationId: splitProduct
+      x-permission: edit-products
+      summary: Say that a product is not the same thing as the one that it was merged into. Bills that came meanwhile stay with that one
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductSplit" }
+      responses:
+        "204":
+          description: It is itself again, also when somebody split them before
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/merged:
     get:
       tags: [sale]
@@ -2784,7 +2830,7 @@ components:
       type: object
       required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions, patientTopics]
       properties:
-        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
+        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one" }
         ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
         allergyTopics: { type: array, items: { $ref: "#/components/schemas/AllergyTopic" } }
         knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
@@ -4660,6 +4706,33 @@ components:
         barcode: { type: string, maxLength: 30, description: "toConfirm as the page shows it. Not there: only the product" }
         barcodeOnly: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the page said that the product itself was looked at before" }
         priceSatang: { type: integer, format: int64, description: "The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right" }
+    ProductMerge:
+      type: object
+      required: [version, intoId, intoVersion, unitId]
+      properties:
+        version: { type: integer, format: int32, description: Of Product }
+        intoId: { type: integer, format: int64, description: The main product }
+        intoVersion: { type: integer, format: int32, description: Of the main product }
+        unitId: { type: integer, format: int64, description: "The unit of the main product that is as much as one base unit of this one. A person chooses it" }
+    ProductMerged:
+      type: object
+      required: [isNowDrug]
+      properties:
+        isNowDrug: { type: boolean, description: "true: nothing said that it is a drug, and it counts as one now. Say so" }
+    MergeRefused:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        shops: { type: array, items: { type: string }, x-go-type-skip-optional-pointer: true, description: "The names of the shops that sell this product but not that unit of the main one, or have no retail price for it. Only those that the person may enter" }
+        isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: also a shop that the person may not enter" }
+        at: { $ref: "#/components/schemas/BarcodePlace" }
+    ProductSplit:
+      type: object
+      required: [mergeId]
+      properties:
+        mergeId: { type: integer, format: int64, description: Of MergedProduct }
     MergedProducts:
       type: object
       required: [products]
@@ -4667,7 +4740,7 @@ components:
         products: { type: array, items: { $ref: "#/components/schemas/MergedProduct" } }
     MergedProduct:
       type: object
-      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, billsWithMainSinceMerge]
+      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, needsClassifier, billsWithMainSinceMerge]
       properties:
         mergeId: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
@@ -4677,6 +4750,7 @@ components:
         factor: { type: integer, format: int32, description: Of that unit }
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "Who did. Null: somebody of another shop, whose name is not said here" }
+        needsClassifier: { type: boolean, description: "true: only who may classify drugs can split them" }
         billsWithMainSinceMerge: { type: integer, format: int64, description: "All bills of this shop with the main product that came since the merge, whichever of the two the seller chose" }
     PictureSaved:
       type: object

@@ -322,7 +322,7 @@ func TestStorageIsNotTheDatabase(t *testing.T) {
 		code string
 	}{{unstored, "files_unavailable"}, {inside, "files_unavailable"}, {fmt.Errorf("a logo: %w", files.ErrBusy), "files_busy"}} {
 		what = c.err
-		res, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+		res, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), fiber.TestConfig{Timeout: time.Minute, FailOnTimeout: true})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -267,6 +267,10 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			} else if moved {
 				return errUnitMoved
+			} else if merged, err := q.IsMain(ctx, catalogdb.IsMainParams{ID: id}); err != nil {
+				return err
+			} else if merged {
+				return errBaseUnitMerged
 			} else if err := mayRenameBase(ctx, q, id, d.BaseUnit); err != nil {
 				return err
 			}

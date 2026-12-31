@@ -622,13 +622,7 @@ test.each([['is being paid', true], ['has no known end', false]].flatMap(([what,
   expect(sold).toEqual(isPaying && !isSold ? [] : [[[20, 'Demo Same (สมมติ)']]])
 })
 
-test.each([['its ingredients are known', {}, null], ['nobody knows all that is in it', { ingredientsKnown: 'partial' }, 'รอเภสัชกร'], ['nobody knows what is in it', { ingredientsKnown: 'unknown', ingredientIds: [] }, 'รอเภสัชกร']] as const)('POS-03/S211 an allergy to a drug of a bill that may have been sold is still warned of, or stops it, once it is the same as another one and %s', async (_, of, says) => {
-  server.products = [thing(1, names[1]), asA(general)]
-  server.drugs = [allIn(20)]
-  await open()
-  await newer(server.products)
-  await scan(codeOf(20))
-  await isLost()
+const isAllergic = async () => {
   await press('a', { alt: true, code: 'KeyA' })
   const group = [...document.querySelectorAll<HTMLElement>('[role=radiogroup]')].find((each) => document.getElementById(each.getAttribute('aria-labelledby')!)?.textContent === 'แพ้ยา')!
   await click([...group.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === 'มี')!)
@@ -636,11 +630,51 @@ test.each([['its ingredients are known', {}, null], ['nobody knows all that is i
   await pass(120)
   await click(find('[role=dialog] [role=option]'))
   await press('Escape')
+}
+test.each([['its ingredients are known', {}, null], ['nobody knows all that is in it', { ingredientsKnown: 'partial' }, 'รอเภสัชกร'], ['nobody knows what is in it', { ingredientsKnown: 'unknown', ingredientIds: [] }, 'รอเภสัชกร']] as const)('POS-03/S211 an allergy to a drug of a bill that may have been sold is still warned of, or stops it, once it is the same as another one and %s', async (_, of, says) => {
+  server.products = [thing(1, names[1]), asA(general)]
+  server.drugs = [allIn(20)]
+  await open()
+  await newer(server.products)
+  await scan(codeOf(20))
+  await isLost()
+  await isAllergic()
   expect(text()).toContain('· พบคำเตือน ·')
   await merge(general, of as Partial<ProductDrugs>)
   if (!says) return expect([text().includes('· พบคำเตือน ·'), shown().startsWith('Demo Same')]).toEqual([true, true])
   await press('F4')
   await shows(() => expect(dialog()).toContain(says))
+})
+
+test.each([['merged', false], ['merged', true], ['split', false], ['split', true]])('POS-03/S216 a drug that is %s between the two answers is still warned of, also when it may have been sold: %s', async (how, mayBeSold) => {
+  const [two, one] = [[asA(general, 1), asA(general)], [{ ...asA(general, 1), replaces: [{ productId: 20, unitId: 10, factor: 1 }] }]]
+  const [before, after] = how === 'merged' ? [two, one] : [one, two]
+  server.drugs = [allIn(1), allIn(20)]
+  await open()
+  await newer(before)
+  await scan(codeOf(how === 'merged' ? 20 : 1))
+  if (mayBeSold) await isLost()
+  await isAllergic()
+  // First only what is known of drugs is new, and then the set too.
+  for (const products of [before, after]) {
+    server.drugs = [allIn(1), { ...allIn(20), area: null }]
+    await newer(products)
+    expect(text()).toContain('· พบคำเตือน ·')
+  }
+})
+
+test('POS-03/S216 a thing without any drug in it is paid on, whatever is known of the main one', async () => {
+  server.products = [thing(1, names[1]), asA({ hasIngredient: null })]
+  server.drugs = [{ ...allIn(20), ...noneIn }]
+  await open()
+  await newer(server.products)
+  await scan(codeOf(20))
+  await press('F4')
+  await shows(() => expect(dialog()).toContain('เงินสด'))
+  server.drugs = [1, 20].map((id) => ({ ...allIn(id), ingredientsKnown: 'none', ingredientIds: [] }))
+  await newer([{ ...thing(1, names[1]), replaces: [{ productId: 20, unitId: 10, factor: 1 }] }])
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
 })
 
 test.each([['this device', 'is being paid'], ['the shop', 'is being paid'], ['this device', 'has no known end'], ['the shop', 'has no known end']])('POS-03/S147 a bill with the number of %s that %s stays as it is, and is sold once', async (whose, what) => {

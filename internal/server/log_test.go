@@ -116,9 +116,12 @@ func request(t *testing.T, method, body string) *http.Request {
 	return req
 }
 
+// patient waits for an answer also when this computer has much else to do.
+var patient = fiber.TestConfig{Timeout: time.Minute, FailOnTimeout: true}
+
 func send(t *testing.T, app *fiber.App, req *http.Request) (int, http.Header, string) {
 	t.Helper()
-	res, err := app.Test(req)
+	res, err := app.Test(req, patient)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,8 @@ type Service struct {
 	drugs *drugref.Service
 	moved Moved
 	other DrugChanged // nil: nobody has to know
+
+	hadLots Moved // as Merging says
 }
 
 // Moved reports whether anything of a product was ever in stock. The module of the stock knows, and this one may not call
@@ -26,14 +28,16 @@ type Service struct {
 type Moved func(ctx context.Context, r db.Reader, product int64) (bool, error)
 
 func New(d *db.DB, drugs *drugref.Service, moved Moved) *Service {
-	return &Service{d, drugs, moved, nil}
+	return &Service{db: d, drugs: drugs, moved: moved}
 }
 
 // DrugChanged is told, in the transaction that saves it, that what is in a product, its form, its route or its strength is another now, or a name or its registration number when not every ingredient and strength is known.
 type DrugChanged func(ctx context.Context, tx *db.Tx, product int64) error
 
 // Telling is the service that also tells that, for a module that this one may not call.
-func (s *Service) Telling(other DrugChanged) *Service { return &Service{s.db, s.drugs, s.moved, other} }
+func (s *Service) Telling(other DrugChanged) *Service {
+	return &Service{s.db, s.drugs, s.moved, other, s.hadLots}
+}
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{
@@ -43,6 +47,8 @@ var Sentences = map[string]string{
 	productChecked:     "ยืนยันชนิด ประเภทยา และตัวยาของสินค้า",
 	productLooked:      "ดูสินค้าที่เพิ่มจากหน้าขายแล้ว ไม่ได้แก้อะไร",
 	productRight:       "ยืนยันสินค้าที่เพิ่มจากหน้าขาย พร้อมบาร์โค้ด",
+	productMerged:      "รวมสินค้าที่เพิ่มจากหน้าขายเข้ากับสินค้าของร้าน",
+	productSplit:       "แยกสินค้าที่รวมไว้",
 	productPutInShop:   "เปิดขายสินค้าในสาขา",
 	productShopChanged: "แก้ที่เก็บ จุดสั่งซื้อ หรือปุ่มขายบ่อยของสินค้า",
 	productSuspended:   "ระงับขายสินค้า",
@@ -71,6 +77,8 @@ const (
 	productChecked     = "product.checked"
 	productLooked      = "product.looked_at"
 	productRight       = "product.from_till_confirmed"
+	productMerged      = "product.merged"
+	productSplit       = "product.split"
 	productPutInShop   = "product.put_in_shop"
 	productShopChanged = "product.shop_changed"
 	productSuspended   = "product.suspended"
