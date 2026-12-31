@@ -4831,6 +4831,18 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+/**
+ * What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
+ */
+export interface GoodsReceiptSoldBefore {
+  /** All that was sold there is known to come from lots now, the last of it from this receipt */
+  closed: number;
+  /** Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale */
+  stillOpen: number;
+  /** Of stillOpen: some of it was taken from this receipt */
+  partly: number;
+}
+
 export interface GoodsReceiptUnkept {
   productId: number;
   /**
@@ -4883,6 +4895,8 @@ export interface GoodsReceipt {
   details: GoodsReceiptDetails;
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
+  /** Not there: it is not confirmed, or voided, or nothing of these products waited */
+  soldBefore?: GoodsReceiptSoldBefore;
   /** As in GoodsReceiptConfirmed */
   unkept?: GoodsReceiptUnkept[];
   voided?: GoodsReceiptVoiding;
@@ -4961,6 +4975,8 @@ export interface GoodsReceiptShortLine {
   lotNo: string | null;
   /** In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets */
   missing: number;
+  /** Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing */
+  soldBefore?: number;
   unit: GoodsReceiptUnit;
 }
 
@@ -4987,6 +5003,8 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
+  /** Sent again, or read later, it says the same. Not there: nothing of these products waited */
+  soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
 }

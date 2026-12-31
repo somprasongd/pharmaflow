@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ReactNode } from 'react'
-import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine, GoodsReceiptLot } from '@/api/api.gen.schemas'
+import type { GoodsReceipt, GoodsReceiptChecked, GoodsReceiptLine, GoodsReceiptLot, GoodsReceiptSoldBefore } from '@/api/api.gen.schemas'
 import { getListProductsToReceiveQueryKey, listProductsToReceive } from '@/api/catalog'
 import { getGetGoodsReceiptQueryKey, getGetSupplierQueryKey, getGoodsReceipt, getSupplier } from '@/api/purchase'
 import { inTime, loaded } from '@/ui/answers'
@@ -70,7 +70,7 @@ type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | nul
 
 /** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. Of a confirmed one only the lots. */
 export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lotEditor?: LotEditor }) {
-  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept } = receipt
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept, soldBefore } = receipt
   const [open, setOpen] = useState<{ lotId: number; name: string }>()
   const [said, setSaid] = useState<string>()
   const place = useRef<HTMLParagraphElement>(null)
@@ -97,6 +97,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       {isDraft && <Warnings of={warnings} />}
       <PriceResults receipt={receipt} nameOf={nameOf} />
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
+      {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
       {status === 'confirmed' && !!unkept?.length && (
         <Notice kind="warn" title={`กักต่อไม่ได้ ${unkept.length} รายการ`}>
           <p>เคยแยกไว้ในใบก่อนแก้ แต่ใบนี้มีสินค้านั้นไม่พอ หรือไม่มีบรรทัดที่อาจเป็น Lot นั้น</p>
@@ -113,6 +114,19 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       ))}
       {open && lotEditor?.({ ...open, onClose: (what) => { setOpen(undefined); setSaid(what) } })}
     </>
+  )
+}
+
+const lines = (n: number) => `${n.toLocaleString('en-US')} รายการ`
+/** What this receipt did for goods that were sold before they came in, as it was then. */
+function SoldBefore({ of: { closed, stillOpen, partly } }: { of: GoodsReceiptSoldBefore }) {
+  const took = `ตอนรับเข้า ตัดของที่ขายไปก่อนแล้ว ${lines(closed)} ยอดในสต็อกจึงน้อยกว่าที่รับ`
+  if (stillOpen === 0) return <p>{took}</p>
+  return (
+    <Notice kind="unknown" title={`ตอนรับเข้า ของที่ขายไปก่อนยังค้าง ${lines(stillOpen)}`}>
+      <p>ของในใบไม่พอ หรือบอกไม่ได้แน่ว่าของที่ขายไปมาจากใบนี้{partly > 0 && ` · ในนี้ตัดจากใบนี้ได้บางส่วน ${lines(partly)}`}</p>
+      {closed > 0 && <p>{took}</p>}
+    </Notice>
   )
 }
 

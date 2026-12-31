@@ -5884,6 +5884,9 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptLot" }
           x-go-type-skip-optional-pointer: true
           description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
+        soldBefore:
+          allOf: [{ $ref: "#/components/schemas/GoodsReceiptSoldBefore" }]
+          description: "Not there: it is not confirmed, or voided, or nothing of these products waited"
         unkept:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
@@ -5983,6 +5986,7 @@ components:
         productId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "Of the lot now. Null: not known" }
         missing: { type: integer, format: int32, description: "In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets" }
+        soldBefore: { type: integer, format: int32, description: "Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing" }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
     GoodsReceiptLot:
       type: object
@@ -6012,11 +6016,22 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
           x-go-type-skip-optional-pointer: true
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
+        soldBefore:
+          allOf: [{ $ref: "#/components/schemas/GoodsReceiptSoldBefore" }]
+          description: "Sent again, or read later, it says the same. Not there: nothing of these products waited"
         unkept:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
           x-go-type-skip-optional-pointer: true
           description: "Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing"
+    GoodsReceiptSoldBefore:
+      type: object
+      description: "What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills"
+      required: [closed, stillOpen, partly]
+      properties:
+        closed: { type: integer, format: int64, description: "All that was sold there is known to come from lots now, the last of it from this receipt" }
+        stillOpen: { type: integer, format: int64, description: "Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale" }
+        partly: { type: integer, format: int64, description: "Of stillOpen: some of it was taken from this receipt" }
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]

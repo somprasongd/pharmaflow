@@ -225,6 +225,9 @@ type GoodsReceipt struct {
 	// Replaces The voided receipt that this one came in place of, or the one that came in place of this one. Not there: none, or it was discarded
 	Replaces *GoodsReceiptLink `json:"replaces,omitempty"`
 
+	// SoldBefore Not there: it is not confirmed, or voided, or nothing of these products waited
+	SoldBefore *GoodsReceiptSoldBefore `json:"soldBefore,omitempty"`
+
 	// StalePrices Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none
 	StalePrices []GoodsReceiptStalePrice `json:"stalePrices,omitempty"`
 
@@ -332,6 +335,9 @@ type GoodsReceiptConfirmed struct {
 	// PriceOutcomes What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none
 	PriceOutcomes []GoodsReceiptPriceOutcome `json:"priceOutcomes,omitempty"`
 	ReceiptNo     string                     `json:"receiptNo"`
+
+	// SoldBefore Sent again, or read later, it says the same. Not there: nothing of these products waited
+	SoldBefore *GoodsReceiptSoldBefore `json:"soldBefore,omitempty"`
 
 	// Unkept Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing
 	Unkept []GoodsReceiptUnkept `json:"unkept,omitempty"`
@@ -512,9 +518,24 @@ type GoodsReceiptShortLine struct {
 	LotNo *string `json:"lotNo"`
 
 	// Missing In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets
-	Missing   int32            `json:"missing"`
-	ProductId int64            `json:"productId"`
-	Unit      GoodsReceiptUnit `json:"unit"`
+	Missing   int32 `json:"missing"`
+	ProductId int64 `json:"productId"`
+
+	// SoldBefore Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing
+	SoldBefore *int32           `json:"soldBefore,omitempty"`
+	Unit       GoodsReceiptUnit `json:"unit"`
+}
+
+// GoodsReceiptSoldBefore What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
+type GoodsReceiptSoldBefore struct {
+	// Closed All that was sold there is known to come from lots now, the last of it from this receipt
+	Closed int64 `json:"closed"`
+
+	// Partly Of stillOpen: some of it was taken from this receipt
+	Partly int64 `json:"partly"`
+
+	// StillOpen Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale
+	StillOpen int64 `json:"stillOpen"`
 }
 
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one

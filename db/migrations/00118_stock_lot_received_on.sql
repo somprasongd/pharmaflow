@@ -1,0 +1,13 @@
+-- +goose Up
+-- The day on which goods came into the shop, as their receipt says. It may be typed days later, so created_at does not tell. Goods that came in after a sale were not what was sold (BUY-04/S20).
+alter table stock.lot add column received_on date -- null: not known, as for every lot from before. Then it is the Thai day of created_at
+  constraint lot_received_in_christian_year check (received_on >= '2000-01-01' and received_on < '2400-01-01');
+
+-- What waits for a lot of a product is read whenever some of it comes in.
+create index backorder_of_product on stock.backorder (shop_id, product_id);
+-- And what a receipt filled, whenever somebody opens it.
+create index movement_that_filled on stock.stock_movement (shop_id, filled_by) where filled_by is not null;
+
+-- +goose Down
+drop index stock.backorder_of_product, stock.movement_that_filled;
+alter table stock.lot drop column received_on;
