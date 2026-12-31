@@ -139,6 +139,7 @@ function Added({ its: { canMerge, productId, mergedInto: main, nextWhys, makesOt
       {makesOther && <strong>ข้อมูลที่เครื่องส่งมาไม่ตรงกับบรรทัดนี้ สินค้าที่จะรวมคือ {called(makesOther.tradeName)} หน่วย {called(makesOther.unitName)} ราคา {satang(makesOther.priceSatang)} บาท ดูให้แน่ก่อนรวม</strong>}
       {nextWhys.includes('new_product_differs') && <span>บิลถัดไปที่บอกชื่อ หน่วย หรือราคาเหมือนบิลนี้ยังเข้าคิวตรวจ เพราะไม่ตรงกับที่เครื่องบอกครั้งแรก</span>}
       {nextWhys.includes('new_class_differs') && <span>บิลถัดไปที่ขายไม่ตรงกับประเภทยาของตัวนั้นยังเข้าคิวตรวจ จนกว่าเครื่องจะได้ข้อมูลใหม่</span>}
+      {nextWhys.includes('new_barcode_of_drug') && <span>บาร์โค้ดที่เครื่องส่งเป็นของยาในร้าน หรือของที่อาจเป็นยา บิลถัดไปจึงยังเข้าคิวตรวจจนกว่าจะรวม</span>}
       {nextWhys.includes('new_class_unproven') && <span>ยังไม่มีเภสัชกรยืนยันประเภทยา บิลถัดไปจึงอาจยังเข้าคิวตรวจ</span>}
       <span>บรรทัดนี้ไม่ได้ตัดสต็อก และไม่ตัดย้อนหลัง ให้ปรับยอดเอง แล้วปิดบิลนี้ที่คิวตรวจบิล</span>
       {known ? onProduct && <Button variant="outline" size="sm" onClick={() => onProduct(known)}>เปิดดู{main ? ` ${called(main.tradeName)}` : 'สินค้านี้'}</Button> : canMerge && onAsk && <Button variant="outline" size="sm" onClick={onAsk}>เป็นสินค้าเดียวกับ…</Button>}

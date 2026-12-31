@@ -128,12 +128,12 @@ test.each([
   expect([says().includes(words), not.test(says()), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
 })
 
-test('POS-03/S204 POS-03/S205 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
-  lines = [line(1, { canMerge: false, nextWhys: [] }), line(2, { canMerge: false, nextWhys: ['new_class_differs'], productId: 4 }), line(3, { ...into, nextWhys: ['new_class_no_right', 'new_class_unproven'] })]
+test('POS-03/S204 POS-03/S205 POS-03/S235 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
+  lines = [line(1, { canMerge: false, nextWhys: [] }), line(2, { canMerge: false, nextWhys: ['new_class_differs', 'new_barcode_of_drug'], productId: 4 }), line(3, { ...into, nextWhys: ['new_class_no_right', 'new_class_unproven'] })]
   await open()
   expect([rows()[0]!.textContent.includes('ให้เพิ่มสินค้าเองที่หน้าสินค้า'), rows()[1]!.textContent.includes('ให้รวมที่หน้าสินค้า'), button(ask)]).toEqual([true, true, undefined])
   const tells = (words: string) => rows().map((row) => row.textContent.includes(words))
-  expect([tells('ขายไม่ตรงกับประเภทยา'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, false, true]])
+  expect([tells('ขายไม่ตรงกับประเภทยา'), tells('บาร์โค้ดที่เครื่องส่งเป็นของยา'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, true, false], [false, false, true]])
   await push('เปิดดูสินค้านี้')
   expect([location.pathname, says().startsWith('Made-up main case')]).toEqual(['/catalog/products', true])
 })
