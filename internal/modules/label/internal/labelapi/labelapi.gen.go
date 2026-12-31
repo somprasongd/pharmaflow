@@ -269,6 +269,12 @@ type LabelDoseSource string
 type LabelLine struct {
 	Field LabelLineField `json:"field"`
 
+	// Numbers One for each mark. There when phrase is
+	Numbers *[]OwnNumber `json:"numbers,omitempty"`
+
+	// Phrase The code of the phrase of the central data that it is, to say it again in OwnLine. Not there: words of the label itself, or the answer is not that of listProductLabels
+	Phrase *string `json:"phrase,omitempty"`
+
 	// Text With its numbers
 	Text string `json:"text"`
 }

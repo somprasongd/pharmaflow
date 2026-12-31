@@ -9,6 +9,7 @@ import { ProductsPage, type ProductStock } from '@/features/catalog/products-pag
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
 import { ProductLabels } from '@/features/label/product-labels'
+import type { LabelPreviewer } from '@/features/label/write-label'
 import { SystemStatus } from '@/features/ops/system-status'
 import { DutyPage, DutyToday } from '@/features/org/duty-page'
 import { SettingsPage } from '@/features/org/settings-page'
@@ -26,6 +27,7 @@ import { HeldPage } from '@/features/stock/held-page'
 import { LotsPage, type ProductFinder } from '@/features/stock/lots-page'
 import { productIn } from '@/features/stock/lot-words'
 import { BalanceInDetails, BalanceInRow, BalancesProblem } from '@/features/stock/product-balance'
+import { LabelPreview } from '@/features/sale/label-paper'
 import { nameKey } from '@/features/stock/product-lots'
 import type { LotEditor } from '@/features/purchase/receipt-view'
 import type { EditorProps } from '@/features/purchase/receipt-editor'
@@ -44,12 +46,15 @@ import { Shell } from './shell'
 /** person: their menu, for the bar. server: whether it is there, and whether it knows this person. */
 type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling; server?: Server; onLock?: () => void }
 
+/** The label as the page to sell on prints it. What is only known at a sale is left to write by hand. */
+const labelPreview: LabelPreviewer = ({ size, onFit, ...on }) => <LabelPreview on={{ ...on, day: '', taker: '', quantity: '', pharmacist: '' }} size={size} onFit={onFit} />
+
 /** What the details of a product show of its labels. Only the work on labels opens the list with the ids of products (products in internal/server/pending.go). */
 const labelsFor = (rights: ReadonlySet<Right>, search = '') => {
   const asked = new URLSearchParams(search)
   // Those that a till added are opened for what the till sent, and not for their labels.
   const ids = asked.get('fromTill') === 'true' ? [] : asked.getAll('ids')
-  return (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} isAsked={ids.includes(`${productId}`)} />
+  return (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} renderPreview={labelPreview} isAsked={ids.includes(`${productId}`)} />
 }
 
 /** What a receipt opens to correct a lot. */

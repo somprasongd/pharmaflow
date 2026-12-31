@@ -39,7 +39,7 @@ func (s *Service) forDevice(ctx context.Context, who db.Actor, haveTexts, havePr
 		}
 		texts := make([]labelapi.DrugLabel, 0, len(all))
 		for _, l := range all {
-			texts = append(texts, shown(l))
+			texts = append(texts, shown(l, false))
 		}
 		products, own, err := s.ofProducts(ctx, r)
 		if err != nil {
