@@ -516,3 +516,97 @@ test('POS-03/S42 POS-03/S44 new products go with the data of a device that was r
   expect([await added.count(), (await bills())[0]!.content.newProducts]).toEqual([0, bill.content.newProducts])
   expect(bill.content.newProducts?.map(({ name }) => name)).toEqual(['ของสมมติ ก', 'กล่องสมมติ'])
 })
+
+/** Of the server: the first product of the shop is the same thing as this one from now on, and has its barcode. */
+const mainOf = (its: { id: number; tillId?: string | undefined }, code: string, more: Partial<(typeof server.products)[number]> = {}) => {
+  const [first] = server.products
+  const units = first!.units.map((unit, i) => (i ? { ...unit, barcodes: [...unit.barcodes, { barcode: code, isConfirmed: true }] } : unit))
+  // As much as a box of it.
+  return [{ ...first!, units, replaces: [{ productId: its.id, tillId: its.tillId, unitId: 11, factor: 10 }], ...more }, ...server.products.slice(1).filter(({ id }) => id !== its.id)]
+}
+const notice = 'สินค้าในบิลเป็นตัวเดียวกับสินค้าของร้าน'
+const accept = async () => { await press('F4'); await pass(750); await click(button('รับทราบ')!); await pass(750); await press('Escape') }
+
+test('POS-03/S140 POS-03/S142 POS-03/S150 the product that was added here is sold as the main one, also after the page was closed, in another tab and without the net, until it is another product again', async () => {
+  const page = await open()
+  await create(codeA, 'ของสมมติ ก')
+  const [its] = await database().added.toArray() as NewProduct[]
+  const before = server.products
+  const real = ofServer(its!, 17, 1_500)
+  await newer(mainOf(real, codeA))
+  await shows(() => expect([lines(), text().split(notice).length]).toEqual([[[names[1], '1']], 2]))
+  expect(text()).toContain(`${notice}ของสมมติ ก 1 ชิ้น เป็น ${names[1]} 500 mg 1 กล่อง`)
+  await accept()
+  // Another set with nothing new for it, and the page once more.
+  await newer(server.products)
+  await page.close()
+  server.isUp = false
+  const day = ourDay()
+  day.tell(true)
+  const again = await open({ day })
+  expect([lines(), total(), text().includes('ข้อมูลเปลี่ยนระหว่างขาย'), text().includes(notice)]).toEqual([[[names[1], '1']], '400.00', false, false])
+  await scan(codeA)
+  expect([lines(), total()]).toEqual([[[names[1], '2']], '800.00'])
+  await seek('ของสมมติ ก')
+  await shows(() => expect(text()).toContain('ไม่มี "ของสมมติ ก" ในสินค้าของร้าน'))
+  await seek('')
+  await pay()
+  expect((await database().bills())[0]!.content).toMatchObject({ total: 80_000, lines: [{ product: 1, unit: 11, factor: 10, qty: 2 }] })
+  await scan(codeA)
+  await again.close()
+  server.isUp = true
+  await open()
+  await newer([...before, real])
+  expect(lines()).toEqual([[names[1], '1']])
+  await scan(codeA)
+  expect(lines()).toEqual([[names[1], '1'], ['ของสมมติ ก', '1']])
+})
+
+test.each(['this device', 'the shop'])('POS-03/S145 a bill with the number of %s that was put aside, or that a closed page left, comes back as the main one, with every line', async (whose) => {
+  let page = await open()
+  await create(codeA, 'ของสมมติ ก')
+  const real = ofServer((await database().added.toArray() as NewProduct[])[0]!, 17, 40_000)
+  if (whose === 'the shop') { await newer([...server.products, real]); await accept() }
+  await scan(codeOf(1))
+  await click(button('พักบิล')!)
+  await shows(() => expect(total()).toBe('0.00'))
+  await newer(mainOf(real, codeA))
+  await click(button('ที่พัก')!)
+  await shows(() => expect(button('เรียกกลับ')).toBeTruthy())
+  await click(button('เรียกกลับ')!)
+  await shows(() => expect([lines(), total()]).toEqual([[[names[1], '1'], [names[1], '1']], '445.00']))
+  // As a page leaves it that closed before the new set came.
+  await page.close()
+  const store = database().opened
+  await store.db.table('carts').toCollection().modify((row: { cart: { lines: { productId: number; unitId: number }[]; seen: { productId: number; units: { id: number }[] }[] } }) => {
+    const [id, unit] = [17, 170]
+    row.cart.lines = [{ ...row.cart.lines[0]!, productId: id, unitId: unit }]
+    row.cart.seen = [{ ...row.cart.seen[0]!, productId: id, units: [{ ...row.cart.seen[0]!.units[0]!, id: unit }] }]
+  })
+  page = await open()
+  await shows(() => expect([lines(), text().includes('ไม่ได้กลับมา')]).toEqual([[[names[1], '1']], false]))
+})
+
+test.each([['this device', 'is being paid'], ['the shop', 'is being paid'], ['this device', 'has no known end'], ['the shop', 'has no known end']])('POS-03/S147 a bill with the number of %s that %s stays as it is, and is sold once', async (whose, what) => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  const its = (await database().added.toArray() as NewProduct[])[0]!
+  const real = ofServer(its, 17, 1_500)
+  // It has lots then, and the set that has the main one instead of it has none of them.
+  if (whose === 'the shop') await newer([...server.products, real])
+  if (what === 'is being paid') { await press('F4'); await shows(() => expect(dialog()).toContain('รับเงิน')) } else await isLost()
+  await newer(mainOf(real, codeA))
+  if (what === 'is being paid') await press('Enter')
+  else {
+    expect([lines(), total(), text().includes('ข้อมูลเปลี่ยนระหว่างขาย'), text().includes(notice)]).toEqual([[['ของสมมติ ก', '1']], '15.00', false, false])
+    await scan(codeA)
+    await shows(() => expect([lines(), text().includes('ของนี้อาจขายไปแล้ว')]).toEqual([[['ของสมมติ ก', '1']], true]))
+    for (const key of ['F4', 'Enter']) await press(key)
+  }
+  await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+  const bills = await database().bills()
+  expect(bills.map(({ content }) => [content.total, content.lines.map(({ product, newProduct, name, qty, picked }) => [product, newProduct, picked, name, qty])])).toEqual([[1_500, [[...(whose === 'the shop' ? [17, undefined, [{ lot: 17, qty: 1 }]] : [0, uuidOf(its.id), null]), 'ของสมมติ ก', 1]]]])
+  await press('Enter')
+  await scan(codeA)
+  await shows(() => expect(total()).toBe('400.00'))
+})

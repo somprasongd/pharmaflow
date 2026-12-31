@@ -72,8 +72,8 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   return [...products, ...right.map((row) => {
     // Somebody said what it is, so neither its barcode nor another shop says anything else.
     const main = mainIn(mains, row.id)
-    const its = main && products.filter(isObject).find(({ id }) => id === main.product)?.product
-    if (main && its) return asProduct(row, main, [], isPlain(its) || isOfClass(its, row.drug?.class ?? null) ? [] : [main])
+    const inShop = main && products.filter(isObject).find(({ id }) => id === main.product)?.product
+    if (main && inShop) return asProduct(row, main, [], isPlain(inShop) || isOfClass(inShop, row.drug?.class ?? null) ? [] : [main])
     const keys = [uuidOf(row.id), ...(row.barcode === null ? [] : [keyOf(row.barcode)])]
     // What the server made of this one is what the shop says that it is. Another product is not, and takes no class away.
     const made = row.drug && products.find(({ tillId }) => tillId === uuidOf(row.id))?.id

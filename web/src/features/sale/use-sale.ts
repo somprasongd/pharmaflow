@@ -175,7 +175,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   // Not while some of it may have been sold as the new product: it would look like another sale, and nobody would be told.
   const mayBeSold = useSyncExternalStore(bills.watch, () => bills.mayBeSold(cart.id))
   const mayTurnReal = !payment && !mayBeSold
-  const around = useMemo((): Now => { const products = mayTurnReal ? fresh.products : standIns(cart, names, fresh.products, mains); return products === fresh.products ? fresh : { ...fresh, products: products as Now['products'] } }, [fresh, mayTurnReal, cart, names, mains])
+  const around = useMemo((): Now => (mayTurnReal ? fresh : standIns(cart, names, fresh, mains)), [fresh, mayTurnReal, cart, names, mains])
   useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? turnReal(turnMain(now, around, mains), around) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mains, mayTurnReal])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))

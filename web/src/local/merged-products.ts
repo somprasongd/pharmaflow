@@ -1,5 +1,6 @@
 import { isPlain, isOfClass, mainIn, type Mains } from './added-products'
 import { isQuantity, lookAt, productFields, topicNames, unitOf, type Around, type Cart, type CartLine, type Cleared, type Seen } from './cart'
+import type { LotInShop } from '@pharmaflow/rules'
 import type { ProductOnDay } from './sale-data'
 
 // A cart with products that somebody said are the same things as others of the shop (test/scenarios/POS-03.md, from S140 on).
@@ -17,7 +18,7 @@ function asMain(from: Seen, now: Seen, unitId: number, sold: number): Seen {
   const held = unit.prices.filter((p) => p.startsAt <= from.at).toSorted((a, b) => a.startsAt - b.startsAt).map((p, i) => ({ ...p, startsAt: i }))
   // A price for so many together stays, and one for each is for each of the smaller unit.
   const prices = unit.factor === 1 ? held : held.map((p) => (p.isTotal && p.minQty > 1 ? { ...p, minQty: p.minQty * unit.factor } : { ...p, minQty: p.minQty > 1 ? p.minQty * unit.factor : 1, satang: p.satang && Math.max(1, Math.round(p.satang / unit.factor)) }))
-  // Between two that are surely no drugs nothing but these makes another gate.
+  // Between two that are surely no drugs only these are told: the gates ask by themselves for all else.
   const { isInfantFormula, isForSale } = from.product
   const product = isPlain(from.product) && isPlain(now.product) ? { ...now.product, isInfantFormula: now.product.isInfantFormula ? isInfantFormula : now.product.isInfantFormula, isForSale } : { ...from.product, baseUnit: now.product.baseUnit }
   return { ...from, productId: now.productId, product, units: [{ ...its, prices }] }
@@ -59,8 +60,9 @@ export function withMain(cart: Cart, around: Around, mains: Mains): { cart: Cart
   return { cart: next, turned, cleared }
 }
 
-/** For a bill that may have been sold, or is being paid, and so stays as it is: what the set does not have any more, as it was seen. Nobody finds these. One that is a drug by now is not sold as something else. */
-export function standIns(cart: Cart, names: ReadonlyMap<number, string>, products: ReadonlyMap<number, ProductOnDay>, mains: Mains): ReadonlyMap<number, ProductOnDay> {
+/** For a bill that may have been sold, or is being paid, and so stays as it is: what the set does not have any more, as it was seen, with its lots. Nobody finds these. One that is a drug by now is not sold as something else. */
+export function standIns<Its extends { products: ReadonlyMap<number, ProductOnDay>; lots: readonly LotInShop[] }>(cart: Cart, names: ReadonlyMap<number, string>, day: Its, mains: Mains): Its {
+  const { products, lots } = day
   const all = mains.size ? cart.seen.flatMap(({ productId: id, product, units }): ProductOnDay[] => {
     const main = products.has(id) ? undefined : products.get(mainIn(mains, id)?.product ?? 0)
     if (!main) return []
@@ -70,5 +72,7 @@ export function standIns(cart: Cart, names: ReadonlyMap<number, string>, product
       cannotSellBecause: isDrugNow ? ['named_like_drug'] : [], product: { ...product, namedLikeDrug: product.namedLikeDrug || isDrugNow }, units: units.map((u) => ({ ...u, barcodes: [] })),
     }]
   }) : []
-  return all.length ? new Map([...products, ...all.map((its) => [its.id, its] as const)]) : products
+  if (!all.length) return day
+  const its = new Map(all.map((each) => [each.id, each]))
+  return { ...day, products: new Map([...products, ...its]), lots: [...lots, ...cart.seen.flatMap((s) => (its.has(s.productId) ? s.lots : []))] }
 }
