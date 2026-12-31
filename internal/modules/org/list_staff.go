@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -103,6 +104,16 @@ func DeviceNames(ctx context.Context, r db.Reader) (map[int64]string, error) {
 type Device struct {
 	Name, Code string
 	IsRevoked  bool // nothing comes from it any more
+}
+
+// SeenDevices is when each device of the shop of r was last signed in, or somebody last worked on it with the server.
+func SeenDevices(ctx context.Context, r db.Reader) (map[int64]time.Time, error) {
+	rows, err := orgdb.New(r).ReadRegister(ctx, 0)
+	at := map[int64]time.Time{}
+	for _, one := range rows {
+		at[one.ID] = one.SeenAt.Time
+	}
+	return at, err
 }
 
 // Devices are those of DeviceNames.

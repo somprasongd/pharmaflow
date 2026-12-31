@@ -226,3 +226,40 @@ func TestWhoSavesAPlan(t *testing.T) {
 	}
 	equal(t, "PAY-08/S8 plans", dbtest.Rows(t, pool, "select count(*)::text from cash.cutoff_plan"), "0")
 }
+
+func TestTheFirstTimeSince(t *testing.T) {
+	on := func(when string) time.Time {
+		at, err := time.Parse("2006-01-02 15:04:05-07", when+"+07")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	const saturday, all = 1 << 5, 127
+	six, night := Time{Minute: 1080, days: all, Since: on("2026-01-01 00:00:00")}, Time{Minute: 5, days: saturday, Since: on("2026-01-01 00:00:00")}
+	late := six
+	late.Since = on("2026-08-03 18:00:01")
+	for _, one := range []struct{ name, mode, since, now, want string }{
+		{"the time itself, now", "cut", "2026-08-01 17:59:59", "2026-08-01 18:00:00", "2026-08-01 18:00:00"},
+		{"not yet", "cut", "2026-08-01 17:00:00", "2026-08-01 17:59:59", ""},
+		{"it was then", "cut", "2026-08-01 18:00:00", "2026-08-02 17:00:00", ""},
+		{"the first of several", "cut", "2026-08-01 18:00:00", "2026-08-05 09:00:00", "2026-08-02 18:00:00"},
+		{"just after midnight, on that day of the week only", "cut", "2026-07-31 18:30:00", "2026-08-01 09:00:00", "2026-08-01 00:05:00"},
+		{"two on one day", "cut", "2026-07-31 18:30:00", "2026-08-01 19:00:00", "2026-08-01 00:05:00"},
+		{"only to remind", "remind", "2026-08-01 17:00:00", "2026-08-05 09:00:00", ""},
+	} {
+		for _, times := range [][]Time{{six, night}, {night, six}} {
+			got := ""
+			if at := (&Cutoffs{Mode: one.mode, Times: times}).First(on(one.since).UTC(), on(one.now).UTC()); at != nil {
+				got = at.Format(time.DateTime)
+			}
+			equal(t, "PAY-08/S113 "+one.name, got, one.want)
+		}
+	}
+	if at := (&Cutoffs{Mode: "cut", Times: []Time{late}}).First(time.Time{}.AddDate(2025, 0, 0), on("2026-08-05 09:00:00")); at == nil || !at.Equal(on("2026-08-04 18:00:00")) {
+		t.Errorf("PAY-08/S113 a time that was saved later: %s", at)
+	}
+	if at := (*Cutoffs)(nil).First(on("2026-08-01 17:00:00"), on("2026-08-05 09:00:00")); at != nil {
+		t.Errorf("PAY-08/S111 a shop without times: %s", at)
+	}
+}
