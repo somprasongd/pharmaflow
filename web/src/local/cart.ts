@@ -35,9 +35,13 @@ export interface CartLine {
   newLotExpiresOn: string | null
   /** The product of this device that it is or may be (withWas in added-products.ts). */
   was?: number
+  /** What so many of the unit came to on the screen when its product became the same as another one. isOther: that was another amount than from then on. */
+  saw?: { unitId: number; quantity: number; satang: number | null; isOther: boolean } | undefined
 }
 
 export const topicNames = ['drugBulkPrice', 'drugItemDiscount', 'drugBillDiscount'] as const
+/** What whoever sells saw a line come to. Null: nobody knows. seen: when nothing was noted of it. */
+export const sawOf = ({ saw, unitId, quantity }: CartLine, seen: number | null) => (!saw ? seen : saw.unitId === unitId && saw.quantity === quantity ? saw.satang : saw.isOther ? null : seen)
 /** What the device knew about a product when it was put in, or when somebody last accepted what changed. */
 export interface Seen {
   productId: number

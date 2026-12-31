@@ -106,7 +106,7 @@ test('POS-03/S143 the lots that somebody picked of the other one are not those o
 test('POS-03/S144 of a price that changed for either one whoever sells is told, whichever they saw first', () => {
   const dear = thing(1, 'Demo Alpha (สมมติ)', {}, [price(5_000)])
   const cheap = { ...old, units: [{ ...old.units[0]!, prices: [price(4_000)] }] }
-  for (const [was, other, is] of [[main, old, dear], [main, cheap, main], [dear, old, dear], [dear, cheap, main]] as const) {
+  for (const [was, other, is] of [[main, old, dear], [main, cheap, main], [dear, old, dear]] as const) {
     const cart = put(around([was, other]), [1, 10, 1], [20, 200, 1])
     const there = around([merged(is)])
     expect(changes(turn(cart, there).cart, there)).toEqual([['price', null]])
@@ -208,7 +208,7 @@ test('POS-03/S213 when all of it comes to another amount whoever sells accepts t
   const later = { ...thing(1, 'Demo Alpha (สมมติ)', {}, [price(4_500), price(5_000, { startsAt: now + 1_000_000 })]) }
   for (const [was, other, is, lines, from, to] of [
     [main, box, main, [[20, 200, 1], [20, 201, 1]], 58_000, 58_500], [main, { ...old, units: [box.units[0]!] }, later, [[1, 10, 1], [20, 200, 1]], 8_500, 9_000], [one, round, one, [[20, 201, 1]], 4_900, 5_000],
-    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [as(main, herbal), as(box, herbal), as(main, herbal), [[20, 200, 1], [20, 201, 1]], 57_993, 58_500],
+    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [as(main, herbal), as(box, herbal), as(main, herbal), [[20, 200, 1], [20, 201, 1]], 58_000, 58_500],
   ] as [ProductInShop, ProductInShop, ProductInShop, [number, number, number][], number, number][]) {
     const there = around([merged(is)])
     const { cart } = turn(put(around([was, other]), ...lines), there)
@@ -220,6 +220,28 @@ test('POS-03/S213 when all of it comes to another amount whoever sells accepts t
   const even = { ...box, units: [{ ...box.units[0]!, prices: [price(4_500)] }, box.units[1]!] }
   const there = around([merged()])
   expect(changes(turn(put(around([main, even]), [20, 200, 1], [20, 201, 1]), there).cart, there)).toEqual([])
+})
+
+const cost = (its: ProductInShop, ...prices: ProductInShop['units'][number]['prices']) => ({ ...its, units: [{ ...its.units[0]!, prices }] })
+const said = (cart: Cart, there: Around) => checkCart(cart, there).changes.flatMap((c) => (c.what === 'price' ? [[c.from.totalSatang, c.to.totalSatang, c.isUnsure === true]] : []))
+test('POS-03/S218 what it was is what was on the screen, and nothing else is said to have been', () => {
+  for (const [mine, other, from, to] of [[4_500, 4_000, 8_500, 9_000], [1_276, 723, 1_999, 2_552]] as const) {
+    const there = around([merged(cost(main, price(mine)))])
+    const { cart } = turn(put(around([cost(main, price(mine)), cost(old, price(other))]), [1, 10, 1], [20, 200, 1]), there)
+    expect([said(cart, there), readCart(cart).wrong]).toEqual([[[from, to, false]], null])
+    // Nobody saw what three of them would have come to.
+    const more = setQuantity(cart, there, cart.lines[0]!.key, 3).cart
+    expect([said(more, there), said(setQuantity(more, there, cart.lines[0]!.key, 2).cart, there)]).toEqual([[[null, mine * 3, true]], [[from, to, false]]])
+    expect(changes(setQuantity(acceptChanges(cart, there, checkCart(cart, there).changes).cart, there, cart.lines[0]!.key, 3).cart, there)).toEqual([])
+  }
+  // Three together cost as much as they did apart, and any number of them is nothing to accept.
+  const together = cost(main, price(6_000), price(18_000, { minQty: 3, isTotal: true }))
+  // One seen at 50 and one at 40, which are 45 each now, are 90 as before.
+  for (const [mine, other, is, count] of [[together, cost(old, price(6_000)), together, 2], [cost(main, price(5_000)), cost(old, price(4_000)), main, 1]] as const) {
+    const there = around([merged(is)])
+    const { cart } = turn(put(around([mine, other]), [1, 10, count], [20, 200, 1]), there)
+    expect([said(cart, there), said(setQuantity(cart, there, cart.lines[0]!.key, 4).cart, there)]).toEqual([[], []])
+  }
 })
 
 test('POS-03/S150 once it is another product again it is found, and the cart stays with the main one', () => {
