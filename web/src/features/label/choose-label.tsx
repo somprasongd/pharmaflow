@@ -2,13 +2,13 @@ import { useState } from 'react'
 import type { ChoiceStopped, DrugLabel, FieldProblem, LabelAudience, LabelChoice, MadeChoice, OwnLabel, ProductLabels } from '@/api/api.gen.schemas'
 import { fieldWords, isOfShop, mayBeForAdults, whoFor } from '@/local/label-words'
 import { Button } from '@/ui/button'
-import { plainText } from '@/ui/answers'
+import { plainText, tooLong } from '@/ui/answers'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { Lacks, Texts, tooLong } from './texts'
+import { Lacks, Texts } from './texts'
 
 export const people: Record<LabelAudience, string> = { any: 'ทุกคน', adult: 'ผู้ใหญ่', child: 'เด็ก' }
 const stoppedWords: Record<ChoiceStopped, string> = {

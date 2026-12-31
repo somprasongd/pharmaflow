@@ -5503,6 +5503,8 @@ export interface LabelSet {
      * @nullable
      */
   products: LabelsOfProduct[] | null;
+  /** What somebody can put in the field for warnings as they print, as in GET /api/label-phrases and only for that field. Always here, as it is small */
+  toTick: LabelPhrases;
 }
 
 /**
