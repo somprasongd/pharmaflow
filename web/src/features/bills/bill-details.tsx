@@ -16,6 +16,7 @@ import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { BillLabels } from './bill-labels'
+import { BillReasons } from './bill-reasons'
 import { classWords, costNotes, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
@@ -24,10 +25,10 @@ export type SameAs = (asked: { billId: number; line: BillLine; /** The line as i
 /** What there is to do with what a device added. sameAs: not there for who may not. */
 export type OfProducts = { sameAs?: SameAs | undefined; onProduct?: ((id: number) => void) | undefined }
 
-type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
+type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; /** Why a pharmacist went past a gate about the health of the patient. */ seesHealth: boolean; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
 
 /** All of one bill, to look at, and to return goods of it. */
-export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
+export function BillDetails({ id, rights, seesHealth, onQueue, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetBillQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBill(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -77,6 +78,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
             {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
               : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}
           </Part>}
+          {data && code !== 'not_found' && data.hasGateReasons !== undefined && <BillReasons bill={id} has={data.hasGateReasons} seesHealth={seesHealth} rights={rights} />}
           {/* Anew after a return, which a label has to say. */}
           {data && code !== 'not_found' && (back.data || back.error) && <BillLabels key={back.data?.returns.length} of={{ bill: id, no: data.bill.no }} rights={`${rights} ${!!printer}`} printer={printer} />}
         </div>

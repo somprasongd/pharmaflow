@@ -79,7 +79,7 @@ function Reason({ label, value, reasons, isResting, isBusy, onChange, onDone }: 
         {reasons.map((words) => <Button key={words} size="sm" variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={isResting || isBusy} aria-pressed={words === value} onClick={() => put(words)}>{words}</Button>)}
       </div>}
       <TextField
-        label={label} hint="พิมพ์เสร็จกด Enter แล้วใส่ PIN" error={hadDigits ? 'ช่องนี้ไม่รับเลขติดกัน 6 ตัวขึ้นไป ใส่ PIN ที่แป้นตัวเลข' : undefined}
+        label={label} hint="ห้ามใส่ชื่อลูกค้า เพราะบันทึกแล้วลบไม่ได้ · พิมพ์เสร็จกด Enter แล้วใส่ PIN" error={hadDigits ? 'ช่องนี้ไม่รับเลขติดกัน 6 ตัวขึ้นไป ใส่ PIN ที่แป้นตัวเลข' : undefined}
         autoComplete="off" maxLength={200} readOnly={isBusy} value={value} onChange={put} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && isReason(value)) onDone() }}
       />
     </div>

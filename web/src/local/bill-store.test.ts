@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
-import { mostApprovals, toSend, type Proven } from './approval'
+import { mostApprovals, reasonsToSend, toSend, type Proven } from './approval'
 import { approveAs, toApprove } from './approve'
+import type { KeptBill } from './bill'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, removeLine, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
@@ -489,6 +490,49 @@ test('OFF-01/S284 an approval that is lost by the time of the payment is not in 
   const { proof: _, ...bare } = approval
   const lost = { ...approval, seal: { ...approval.seal, money: 'another' } }
   expect(await page.bills.sell({ ...it, approvals: [lost, bare as Proven] })).toMatchObject({ is: 'sold', bill: { content: { approvals: [] } } })
+})
+test('BIL-01/S272 BIL-01/S273 why somebody went past gate 6 or 7 waits next to the bill and not in it, and goes once the server has it, and no page of before sends that bill', async () => {
+  const page = await ready()
+  const { it, approval } = await approvedBill(page)
+  const [reason, event] = ['เหตุผลสมมติ', approval.proof.event]
+  const past: Proven = { ...approval, gates: [4, 6, 7, 15], reason }
+  const is = await page.bills.sell({ ...it, approvals: [past] })
+  const want = [{ event, gates: [6, 7], code: null, text: reason }]
+  if (is.is !== 'sold') throw new Error(is.is)
+  expect([is.bill.reasons, (await list(page)).bills[0]!.reasons, JSON.stringify(is.bill.content).includes(reason)]).toEqual([want, want, false])
+  const { seal } = past
+  expect(reasonsToSend([past], seal, [{ code: 'made_up', words: reason }])).toEqual([{ event, gates: [6, 7], code: 'made_up', text: null }])
+  const lost = { ...seal, answers: 'another' }
+  for (const [what, all, now] of [['no reason', [approval], seal], ['another gate', [{ ...past, gates: [4, 15] }], seal], ['lost since', [past], lost]] as const) expect(reasonsToSend(all, now), what).toEqual([])
+  for (const why of ['not_kept', 'server_error'] as const) {
+    await page.bills.mark(here, uuid(1), 'stuck', noon, { why })
+    expect((await list(page)).bills[0]!.reasons, why).toEqual(want)
+  }
+  const row = (await page.db.table('bills').get(uuid(1))) as object
+  for (const [state, why] of [['sent'], ['settled'], ['stuck', 'kept'], ['stuck', 'other']] as const) {
+    await page.db.table('bills').put(row)
+    expect(await page.bills.mark(here, uuid(1), state, noon, why && { why })).toEqual({ is: 'marked' })
+    expect(await page.dump(), `${state} ${why}`).not.toMatch(/เหตุผลสมมติ|"reasons"/)
+  }
+  const old = openStore({ name: page.name, versions: versions.slice(0, 16) }) // of before there were reasons
+  expect(await old.inOne('r', [old.db.table('bills')], () => old.db.table('bills').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
+})
+test('BIL-01/S276 once this browser is of another shop, device or installation, or of none, the reasons go and the bills stay', async () => {
+  const others = { revoked: async (page: Page) => page.sale.belongTo(null), device: async (page: Page) => page.take({ deviceId: 8 }), shop: async (page: Page) => page.take({ shopId: 2 }), installed: async (page: Page) => page.take({ epoch: 'b', installation: uuid(92) }) }
+  for (const [what, leave] of Object.entries(others)) {
+    const page = open()
+    await page.take({ installation: uuid(91) })
+    await page.give('A')
+    const { it, approval } = await approvedBill(page)
+    expect(await page.bills.sell({ ...it, approvals: [{ ...approval, gates: [6], reason: 'เหตุผลสมมติ' }] })).toMatchObject({ is: 'sold' })
+    const row = async () => (await page.db.table('bills').get(uuid(1))) as KeptBill
+    const before = await row()
+    await page.bills.mark(here, uuid(1), 'stuck', noon, { why: 'server_error' })
+    await page.take({ installation: uuid(91), epoch: 'a2' }) // the same device, after the server was put back
+    expect([before.reasons?.length, (await row()).reasons], what).toEqual([1, before.reasons])
+    await leave(page)
+    expect([(await page.dump()).includes('เหตุผลสมมติ'), (await row()).content], what).toEqual([false, before.content])
+  }
 })
 test('OFF-01/S285 with more approvals than the server reads the last ones go, and the bill is sold', async () => {
   const page = await ready()

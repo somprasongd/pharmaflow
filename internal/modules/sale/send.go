@@ -57,13 +57,14 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 	}
 	at, isMoment := moment(time.RFC3339, clock)
 	isClockOther := clock != "" && (!isMoment || time.Since(at).Abs() > fastClock)
+	body, reasons := takeReasons(body)
 	body = tidy(body)
 	b, why := understand(body)
 	if row.Event.Scan(event) != nil {
 		row.Event, why = pgtype.UUID{}, EventWrong
 	}
 	if why == "" || why == UnknownFields {
-		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body)
+		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body, reasons)
 		_, isBusy := errors.AsType[*db.Unavailable](err)
 		if err == nil || isBusy || errors.Is(err, errNotKept) || ctx.Err() != nil {
 			return out, err
@@ -84,12 +85,15 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		if err != nil {
 			return err
 		}
+		if err := keepReasons(ctx, tx, row.Event, reasons, b.Approvals, others, false); err != nil {
+			return err
+		}
 		return keep(ctx, tx, row, others)
 	})
 }
 
 // add records a bill that could be read.
-func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool, why string, body []byte) (out Sent, err error) {
+func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool, why string, body []byte, reasons []reason) (out Sent, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = log.Caught(r)
@@ -161,6 +165,9 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 			if why != "" {
 				row.Why, row.Body = &why, body
 			}
+		}
+		if err := keepReasons(ctx, tx, row.Event, reasons, b.Approvals, did.others, did.isNew); err != nil {
+			return err
 		}
 		return keep(ctx, tx, row, did.others)
 	})

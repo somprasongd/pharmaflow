@@ -1,7 +1,7 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { Proof } from '@/local/approval'
+import { readyReasons, type Proof } from '@/local/approval'
 import { changedBy, contentOf, gatesOfDrugs, noLosses, openOf, waiting, type Approved, type Approver, type Losses } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
@@ -15,7 +15,7 @@ import { usePaused } from '@/ui/use-paused'
 import { CoverageFold, foldLook } from './gate-coverage'
 import { byGroup, countsOf, coverageIn, inHandOf, isLight, isOfTaker, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
-import { readyReasons, type Group } from './gate-words'
+import type { Group } from './gate-words'
 
 type GatePanelProps = Names & {
   /** Who is at this device now. */
@@ -79,9 +79,10 @@ const Behind = ({ lines, isOfPatient, isOpen, busy, onOpen }: { lines: readonly 
 /** In milliseconds. Longer than two presses that somebody meant as one: who confirms a bill stands for it. */
 const rest = 700
 const none: readonly Approver[] = []
+const ready = readyReasons.map(({ words }) => words)
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, noDuty, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onAsk, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, noDuty, checkPin, whyNobody, reasons = ready, productName, staffName, onAccept, onAsk, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
