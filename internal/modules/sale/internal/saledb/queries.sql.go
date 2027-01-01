@@ -398,6 +398,39 @@ func (q *Queries) AddPrintedLabel(ctx context.Context, arg AddPrintedLabelParams
 	return err
 }
 
+const addReason = `-- name: AddReason :exec
+insert into sale.sale_reason (bill_event_id, pin_event_id, gates, staff_id, code, words, is_late)
+select $1, $2, $3::integer[], $4, $5, $6,
+  not $7::boolean and exists (select from sale.sale s where s.shop_id = $8::bigint and s.event_id = $1)
+where (select count(*) from sale.sale_reason r where r.shop_id = $8::bigint and r.bill_event_id = $1) < 30 on conflict do nothing
+`
+
+type AddReasonParams struct {
+	Bill  pgtype.UUID
+	Pin   pgtype.UUID
+	Gates []int32
+	Staff *int64
+	Code  *string
+	Words *string
+	IsNew bool
+	Shop  int64
+}
+
+// The first one of each approval of a bill stays. is_new: the bill is made in this transaction. Nobody can fill the disk with those of one bill.
+func (q *Queries) AddReason(ctx context.Context, arg AddReasonParams) error {
+	_, err := q.db.Exec(ctx, addReason,
+		arg.Bill,
+		arg.Pin,
+		arg.Gates,
+		arg.Staff,
+		arg.Code,
+		arg.Words,
+		arg.IsNew,
+		arg.Shop,
+	)
+	return err
+}
+
 const addReturn = `-- name: AddReturn :one
 insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq, content, happened_at, returned_by, used_by, is_unproven)
 select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, coalesce($12::bigint[], '{}'), $13
@@ -1693,6 +1726,22 @@ func (q *Queries) FindReturn(ctx context.Context, arg FindReturnParams) (FindRet
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const hasReasons = `-- name: HasReasons :one
+select exists (select from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id where s.shop_id = $1::bigint and s.id = $2)
+`
+
+type HasReasonsParams struct {
+	Shop int64
+	Sale int64
+}
+
+func (q *Queries) HasReasons(ctx context.Context, arg HasReasonsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasReasons, arg.Shop, arg.Sale)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const heardOfShifts = `-- name: HeardOfShifts :many
@@ -3087,6 +3136,51 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 			&i.Why,
 			&i.Lines,
 			&i.OfBill,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reasonsOfBill = `-- name: ReasonsOfBill :many
+select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id
+where s.shop_id = $1::bigint and s.id = $2 order by r.id
+`
+
+type ReasonsOfBillParams struct {
+	Shop int64
+	Sale int64
+}
+
+type ReasonsOfBillRow struct {
+	Gates   []int32
+	StaffID *int64
+	Code    *string
+	Words   *string
+	IsLate  bool
+}
+
+// Only for reasonsOf, which first asks who may see them.
+func (q *Queries) ReasonsOfBill(ctx context.Context, arg ReasonsOfBillParams) ([]ReasonsOfBillRow, error) {
+	rows, err := q.db.Query(ctx, reasonsOfBill, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReasonsOfBillRow
+	for rows.Next() {
+		var i ReasonsOfBillRow
+		if err := rows.Scan(
+			&i.Gates,
+			&i.StaffID,
+			&i.Code,
+			&i.Words,
+			&i.IsLate,
 		); err != nil {
 			return nil, err
 		}

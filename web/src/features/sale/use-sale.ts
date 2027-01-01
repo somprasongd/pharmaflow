@@ -323,7 +323,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** shown: what the panel shows, and only that is what the PIN is for. */
   const checkPin = input.checkPin && ((staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal): Promise<PinAnswer> =>
     input.checkPin!(staffId, pin, toApprove(cart, forBill(present()), staffId, shown, approvals), signal))
-  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. proof: of that PIN, for the bill. */
+  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never log it, nor keep it with the cart. proof: of that PIN, for the bill. */
   function approve(staffId: number, shown: CheckedCart, reason: string, proof: Proof | null): Approved {
     const its = present()
     const did = approveAs(cart, forBill(its), staffId, shown, proof, approvals, reason)

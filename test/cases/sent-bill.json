@@ -15,6 +15,11 @@
   "newProductLine": { "product": 0, "name": "ของสมมติ ก", "unit": 0, "unitName": "ชิ้น", "factor": 1, "qty": 2, "from": "retail", "normal": 3000, "override": null, "overrideBy": null, "total": 3000, "discount": null, "picked": null, "onBox": null, "newProduct": "00000000-0000-4000-8000-000000000101" },
   "billEvent": "00000000-0000-4000-8000-000000000001",
   "approvals": [{"event": "00000000-0000-4000-8000-000000000002", "staff": 1, "gates": [15], "content": "{\"billEvent\":\"00000000-0000-4000-8000-000000000001\",\"staff\":1,\"gates\":[15],\"seller\":1,\"lines\":[{\"product\":1,\"unit\":1,\"factor\":1,\"qty\":2,\"override\":null,\"overrideBy\":null}],\"discount\":{\"satang\":100,\"share\":null,\"by\":1},\"total\":1900}"}],
+  "aboutReasons": "reasons ไปข้าง ๆ บิลเมื่อมีคนข้ามด่าน 6 หรือ 7 ไม่เป็นส่วนของบิล เซิร์ฟเวอร์แยกออกก่อนเก็บบิล เพราะเป็นข้อมูลสุขภาพ · event คือ event ของ approvals ตัวนั้น · gates คือด่าน 6 หรือ 7 ที่ยังใช้ได้ · เหตุผลสำเร็จรูปส่ง code และ text เป็น null · พิมพ์เองส่ง text และ code เป็น null · ไม่มีใครข้าม ไม่มีช่องนี้ · ตัวอย่างนี้ไม่ใช่ของบิลข้างล่าง",
+  "reasons": [
+    { "event": "00000000-0000-4000-8000-000000000002", "gates": [6, 7], "code": null, "text": "เหตุผลสมมติที่พิมพ์เอง" },
+    { "event": "00000000-0000-4000-8000-000000000003", "gates": [7], "code": "made_up", "text": null }
+  ],
   "contentHashes": ["19da33616ffcb4163478777e442f441c2b5803248d104a66bb7f7efcf10f233d"],
   "bill": {
     "no": "RX-2569-12-A-000001", "soldAt": "2026-12-01T10:15:00+07:00", "seller": 1, "rulesVersion": 4,
