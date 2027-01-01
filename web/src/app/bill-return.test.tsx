@@ -31,7 +31,7 @@ const pay = (method: string | null, amountSatang: number | null, channel: string
 const of = (paidSatang: number, lines: BillReturnable[], more: Partial<BillReturns> = {}): BillReturns => ({ why: null, paidSatang, leftSatang: paidSatang, cashStepSatang: 25, lines, returns: [], ...more })
 const before = (amountSatang: number, method: 'cash' | 'transfer' = 'cash', channel: string | null = null): BillReturns['returns'][number] => ({ returnId: 1, no: 'RF-สมมติ-0', at: '2026-12-01T01:00:00Z', staffId: 2, staffName: 'สมมติ สอง', deviceId: 1, deviceName: 'เครื่องสมมติ', isVoid: false, amountSatang, reason: 'เหตุสมมติ', lines: [{ line: 1, lotId: 1, qty: 15, condition: 'unchecked', amountSatang }], payments: [{ method, channel, amountSatang }] })
 
-let details: Pick<BillDetails, 'lines' | 'payments'>
+let details: Pick<BillDetails, 'lines' | 'payments' | 'costs' | 'costParts'>
 let back: BillReturns | null
 let asked: { key: string; body: BillReturnRequest }[]
 /** Null: nothing answers. */
@@ -504,6 +504,18 @@ test('BUY-04/S8 BIL-03/S132 what never had a lot is chosen like a lot, and is mo
   await shows('คืนแล้ว')
   expect(asked.map(({ body }) => body.lines)).toEqual([[{ line: 1, lotId: 0, qty: 2, condition: 'unsellable' }]])
 })
+const costs = () => [...document.querySelectorAll('[role=dialog] tbody tr')].map((row) => [...row.querySelectorAll('td')].at(-1)?.textContent.replace('ทุนทั้งบรรทัด', ''))
+test('BUY-04/S30 after a return the costs on the page are those of after it', async () => {
+  details = { ...details, costs: [null], costParts: [{ laterQty: 0, returnedQty: 0 }] }
+  await open()
+  expect(costs()).toEqual(['ไม่ทราบ'])
+  says = (body) => { details = { ...details, costs: ['0'], costParts: [{ laterQty: 0, returnedQty: 10 }] }; return recorded(body) }
+  await begin()
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await shows('คืนแล้ว ให้เงินลูกค้า 20.00 บาท')
+  await until(async () => { await pass(1); expect(costs()).toEqual(['0.00ไม่รวม 10 หน่วยฐานที่คืนก่อนรับเข้า']) })
+})
+
 test('BUY-04/S71 it warns that the lot that the seller named is kept apart, and stops nothing', async () => {
   for (const isHeld of [true, false]) for (const what of ['คืนสินค้า', 'ยกเลิกทั้งบิล']) {
     back = of(2000, [can(1, 10, 2000, [{ ...never(10), isHeld }], { lacksQty: 10 })])
