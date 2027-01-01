@@ -5367,6 +5367,55 @@ export interface GoodsReceiptPage {
   next?: number;
 }
 
+export interface CustomerAdd {
+  /** Whoever adds the customer makes it, once. Sent again with the same key there is still one file */
+  key: string;
+  /** Up to 200 characters. Nothing about allergies or diseases */
+  name: string;
+  /**
+     * 9 to 15 digits, with or without what people write between them. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface CustomerSearch {
+  /** Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone */
+  q: string;
+}
+
+export interface CustomerInList {
+  key: string;
+  name: string;
+  /**
+     * The last 4 digits. Null: not known
+     * @nullable
+     */
+  phoneEnd: string | null;
+}
+
+export interface CustomersFound {
+  customers: CustomerInList[];
+  /** true: there are more than these. Ask for more letters */
+  isMore: boolean;
+}
+
+export interface Customer {
+  key: string;
+  name: string;
+  /**
+     * Only digits. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+  addedAt: string;
+  /**
+     * The name of who added it. Null: not known
+     * @nullable
+     */
+  addedBy: string | null;
+}
+
 /**
  * Null: not known. The tax number is only in Supplier
  */
