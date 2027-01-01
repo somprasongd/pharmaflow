@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -24,10 +25,12 @@ type Sold struct {
 
 type SoldLot struct {
 	Lot       int64
-	Qty       int32
+	Qty       int32   // in the base unit of the line
 	Expires   *string // the last day, as it is now. nil: not known
 	IsExpired bool    // now, by the Thai day. A day that nobody knows is not over
 	IsHeld    bool    // of Lacks: some of a lot that the seller named is kept apart now
+	Product   int64   // of the lot: another one than that of the line when that one counted as it. 0: no lot
+	Factor    int32   // so many of the lot are one of Qty
 }
 
 // SoldBy gives that for each of these lines of bills. One that took nothing and lacks nothing has no entry.
@@ -36,7 +39,7 @@ func SoldBy(ctx context.Context, r db.Reader, refs []string) (map[string]Sold, e
 	all := map[string]Sold{}
 	for _, row := range rows {
 		one := all[row.Ref]
-		if is := (SoldLot{row.LotID, row.Qty, known(row.Expires), row.IsExpired, row.IsHeld}); is.Lot == 0 {
+		if is := (SoldLot{row.LotID, row.Qty, known(row.Expires), row.IsExpired, row.IsHeld, row.ProductID, row.Factor}); is.Lot == 0 {
 			one.Lacks, one.Dropped = is, row.Dropped
 		} else {
 			one.Lots = append(one.Lots, is)
@@ -51,10 +54,20 @@ type Fill struct {
 	Backorder int64
 	By        string // the line of the document that fills it, such as purchase.goods_receipt_line:17. It must be the same when it is sent again
 	Lot       int64
-	Qty       int32
+	Qty       int32 // of what waits
 }
 
-// FillBackorder takes some or all of what a backorder still lacks from a lot of that product, as another movement of the
+// mainOf is what a product counts as now, and how many of that one are one of it: itself, unless it was merged.
+func mainOf(product int64, units []catalog.Unit) (main int64, factor int32) {
+	for _, u := range units {
+		if u.Product == product && u.Main != nil {
+			return u.Main.Product, u.Main.Factor
+		}
+	}
+	return product, 1
+}
+
+// FillBackorder takes some or all of what a backorder still lacks from a lot of that product, or of the one that it counts as, as another movement of the
 // same line of the bill. With an error nothing was moved. Who fills several in one transaction calls Lock for all of their
 // products first, so that two of them never wait for each other.
 func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLot, error) {
@@ -69,7 +82,12 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 		return TakenLot{}, ErrNoBackorder
 	}
 	b := rows[0]
-	if err := Lock(ctx, tx, []int64{b.ProductID}); err != nil {
+	units, err := catalog.KeepUnits(ctx, tx, []int64{b.ProductID})
+	if err != nil {
+		return TakenLot{}, err
+	}
+	main, factor := mainOf(b.ProductID, units)
+	if err := Lock(ctx, tx, []int64{b.ProductID, main}); err != nil {
 		return TakenLot{}, err
 	}
 	if rows, err = q.ReadBackorder(ctx, one); err != nil {
@@ -86,19 +104,19 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 	if f.Qty > rows[0].Open {
 		return TakenLot{}, ErrFilled
 	}
-	lots, err := q.LotsToTake(ctx, stockdb.LotsToTakeParams{Shop: one.Shop, Products: []int64{b.ProductID}, Named: []int64{f.Lot}, SoldAt: b.SoldAt})
+	lots, err := q.LotsToTake(ctx, stockdb.LotsToTakeParams{Shop: one.Shop, Products: []int64{main}, Named: []int64{f.Lot}, SoldAt: b.SoldAt})
 	if err != nil {
 		return TakenLot{}, err
 	}
 	i := slices.IndexFunc(lots, func(l stockdb.LotsToTakeRow) bool { return l.ID == f.Lot })
 	if i < 0 {
 		return TakenLot{}, ErrNoLot
-	} else if missing := f.Qty - lots[i].Sellable; missing > 0 {
+	} else if missing := f.Qty - lots[i].Sellable/factor; missing > 0 {
 		return TakenLot{}, &ShortError{[]Short{{f.By, missing}}}
 	}
 	look := known(lots[i].Look)
 	return TakenLot{f.Lot, f.Qty, known(lots[i].UnitCost), Look(lots[i].Look)},
-		q.AddSale(ctx, stockdb.AddSaleParams{Lot: f.Lot, Qty: f.Qty, Ref: b.Ref, InHand: true, Look: look, Backorder: &f.Backorder, FilledBy: &f.By, By: by(tx)})
+		q.AddSale(ctx, stockdb.AddSaleParams{Lot: f.Lot, Qty: f.Qty, Factor: factor, Ref: b.Ref, InHand: true, Look: look, Backorder: &f.Backorder, FilledBy: &f.By, By: by(tx)})
 }
 
 // Unfilled is goods that came back of a line of a bill and never had a lot, so none moves.

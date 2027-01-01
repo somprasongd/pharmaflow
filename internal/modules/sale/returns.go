@@ -61,6 +61,14 @@ type returnableLot struct {
 	back int32
 }
 
+// ofLot is what the line took of a lot.
+func (l returnableLine) ofLot(lot int64) (its stock.SoldLot) {
+	if i := slices.IndexFunc(l.lots, func(one returnableLot) bool { return one.Lot == lot }); i >= 0 {
+		its = l.lots[i].SoldLot
+	}
+	return its
+}
+
 // part is some of one lot that comes back to a line.
 type part struct {
 	line      int   // in returnable.lines

@@ -111,6 +111,9 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 			if err := addEnds(ctx, r, ask, &out); err != nil {
 				return err
 			}
+			if err := addChosen(ctx, r, ask, &out); err != nil {
+				return err
+			}
 		}
 		return nameEach(ctx, r, names)
 	})
@@ -143,6 +146,21 @@ func addEnds(ctx context.Context, r db.Reader, ask saledb.ListReviewsParams, out
 	out.BackorderEnds = &saleapi.OwnerListEnds{Count: count, Latest: make([]saleapi.BackorderEnd, len(ends))}
 	for i, one := range ends {
 		out.BackorderEnds.Latest[i] = saleapi.BackorderEnd(one)
+	}
+	return err
+}
+
+// addChosen tells who said that goods were of a lot although the program had something against it, as that it was over when they were sold.
+func addChosen(ctx context.Context, r db.Reader, ask saledb.ListReviewsParams, out *saleapi.OwnerListPage) error {
+	all, count, err := stock.ChosenBetween(ctx, r, ask.Since.Time, ask.Until.Time, ask.OnlyOf)
+	out.LotChoices = &saleapi.OwnerListLotChoices{Count: count, Latest: make([]saleapi.LotChoice, len(all))}
+	for i, one := range all {
+		unfit := make([]saleapi.LotUnfit, len(one.Unfit))
+		for n, why := range one.Unfit {
+			unfit[n] = saleapi.LotUnfit(why)
+		}
+		out.LotChoices.Latest[i] = saleapi.LotChoice{Id: one.ID, At: one.At, StaffId: one.Staff, StaffName: one.StaffName, ProductId: one.Product, TradeName: one.TradeName, StrengthText: one.Strength, BaseUnit: one.BaseUnit,
+			SoldAt: one.SoldAt, BoxExpiresOn: one.OnBox, LotNo: one.LotNo, ReceivedOn: one.ReceivedOn, RecordedOn: one.RecordedOn, Qty: one.Qty, UndoneQty: one.Undone, Unfit: unfit}
 	}
 	return err
 }

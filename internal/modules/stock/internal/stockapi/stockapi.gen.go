@@ -199,7 +199,10 @@ type Backorder struct {
 	// BoxExpiresOn The last day on the box as the seller typed it, such as 2026-12-31. Null: they did not
 	BoxExpiresOn *string `json:"boxExpiresOn"`
 	Id           int64   `json:"id"`
-	ProductId    int64   `json:"productId"`
+
+	// Main Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself
+	Main      *BackorderMain `json:"main,omitempty"`
+	ProductId int64          `json:"productId"`
 
 	// Qty What still waits, in the base unit
 	Qty          int32     `json:"qty"`
@@ -207,7 +210,7 @@ type Backorder struct {
 	StrengthText *string   `json:"strengthText"`
 	TradeName    string    `json:"tradeName"`
 
-	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 	Why BackorderWhy `json:"why"`
 }
 
@@ -221,7 +224,7 @@ type BackorderBill struct {
 
 // BackorderConflict defines model for BackorderConflict.
 type BackorderConflict struct {
-	// Available Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone
+	// Available Of backorder_filled, fill_undone and end_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone
 	Available *int32 `json:"available,omitempty"`
 
 	// Code As in Problem
@@ -244,7 +247,7 @@ type BackorderConflict struct {
 type BackorderCount struct {
 	Count int32 `json:"count"`
 
-	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 	Why BackorderWhy `json:"why"`
 }
 
@@ -340,12 +343,15 @@ type BackorderFill struct {
 	// IsExpired Now
 	IsExpired bool `json:"isExpired"`
 
-	// IsMerged The product counts as another one now: when this is undone, nobody can choose another lot for it
+	// IsMerged The product counts as another one now than the lot is of: when this is undone, it waits for a lot of that one
 	IsMerged bool `json:"isMerged"`
 
 	// LotNo Null: not known
-	LotNo     *string `json:"lotNo"`
-	ProductId int64   `json:"productId"`
+	LotNo *string `json:"lotNo"`
+
+	// Main Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself
+	Main      *BackorderMain `json:"main,omitempty"`
+	ProductId int64          `json:"productId"`
 
 	// Qty What was filled then, in the base unit
 	Qty int32 `json:"qty"`
@@ -435,7 +441,7 @@ type BackorderLot struct {
 	// LotNo Null: not known
 	LotNo *string `json:"lotNo"`
 
-	// Qty What can be sold of it now, in the base unit
+	// Qty What can be sold of it now, in the base unit of the backorder. A lot with less than one of those is not there
 	Qty int32 `json:"qty"`
 
 	// ReceivedOn As its receipt says. Null: not known, and then received_after_sale goes by recordedOn
@@ -452,6 +458,16 @@ type BackorderLot struct {
 type BackorderLots struct {
 	Backorder Backorder      `json:"backorder"`
 	Lots      []BackorderLot `json:"lots"`
+}
+
+// BackorderMain Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself
+type BackorderMain struct {
+	BaseUnit string `json:"baseUnit"`
+
+	// Qty As much as the other qty, in this base unit
+	Qty          int64   `json:"qty"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
 }
 
 // BackorderPage defines model for BackorderPage.
@@ -480,7 +496,7 @@ type BackorderUndoRequest struct {
 	To LotPart `json:"to"`
 }
 
-// BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+// BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 type BackorderWhy string
 
 // CostOfLot defines model for CostOfLot.

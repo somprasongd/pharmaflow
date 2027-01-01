@@ -155,7 +155,7 @@ test('BUY-04/S43 how many there are of a reason is not told as none while nobody
 
 const [pick, receive, heldPage, lotsPage] = ['เลือก Lot', 'ไปหน้ารับเข้า', 'ไปหน้าของที่กัก', 'ไปหน้า Lot ที่ไม่ทราบวันหมดอายุ']
 test.each<[string, string, string[]]>([
-  ['merged', 'สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว', []],
+  ['merged', 'ตัวหลักยังไม่มีของเหลือในระบบ', []],
   ['not_received', 'ในระบบไม่มีของสินค้านี้เหลือ', [receive]],
   ['only_held', 'ที่เหลืออยู่ถูกกักหรือรอทำลาย', [receive, heldPage]],
   ['undone_by_hand', 'คนถอนออกจาก Lot ที่มีแล้ว', [pick, receive]],
@@ -532,9 +532,25 @@ test.each<[string, Partial<BackorderFill>, object, string, string, string]>([
   expect(sent[2]).toEqual(sent[1])
 })
 
-test('BUY-04/S92 of goods that count as others now it says before the press that no other lot can be chosen', async () => {
+test('BUY-04/S92 of goods that count as others now it says before the press that only a lot of the main one can be chosen', async () => {
   fills[''] = { fills: [{ ...filled, isMerged: true }] }
   await openClosed()
   await push(taken[1])
-  expect([dialog()!.includes('ถอนแล้วยังเลือก Lot ใหม่ให้ไม่ได้'), dialog()!.includes('คนเลือกเองได้'), !!button('ถอน 1,200 เม็ด')]).toEqual([true, false, true])
+  expect([dialog()!.includes('ถอนแล้วต้องใช้ Lot ของตัวหลัก'), dialog()!.includes('คนเลือกเองได้'), !!button('ถอน 1,200 เม็ด')]).toEqual([true, false, true])
+})
+
+const mainOne = { tradeName: 'Made-up main', strengthText: null, baseUnit: 'ซอง', qty: 12000 }
+test('BUY-04/S51 what is merged says both names and both amounts, where it waits and where a lot is chosen', async () => {
+  pages[''] = { backorders: [{ ...one, main: mainOne }] }
+  lots = ok({ backorder: { ...one, main: mainOne }, lots: [lot] })
+  await open()
+  for (const said of ['Made-up A', 'นับเป็น', 'Made-up main', '12,000 ซอง']) expect(find('main li').textContent).toContain(said)
+  await push('เลือก Lot')
+  for (const said of ['Made-up A', 'Made-up main', '12,000 ซอง']) expect(dialog()).toContain(said)
+})
+
+test('BUY-04/S51 what was filled says what it took from the lot of the main one', async () => {
+  fills[''] = { fills: [{ ...filled, main: { ...mainOne, qty: 14400 } }] }
+  await openClosed()
+  for (const said of ['Made-up A', '1,200 เม็ด', 'ตัดจาก', 'Made-up main', '14,400 ซอง']) expect(main()).toContain(said)
 })

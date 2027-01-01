@@ -100,7 +100,7 @@ func (s *Service) broughtIn(ctx context.Context, r db.Reader, refs []string) (b 
 		return b, err
 	}
 	for _, u := range b.filled {
-		left[moved{lot: u.lot, status: Sellable}] += u.qty
+		left[moved{lot: u.lot, status: Sellable}] += u.qty * u.factor
 	}
 	b.back = map[string][]moved{}
 	for _, ref := range refs {

@@ -42,48 +42,54 @@ func (s *Service) Naming(bills Bills) *Service {
 type waitingOne struct {
 	stockdb.WaitingForRow
 	why  stockapi.BackorderWhy
-	fits int32 // so many would be filled now, if all that was sold before it came first
-	lots []stockdb.LotsHereRow
+	fits int32                 // so many would be filled now, if all that was sold before it came first
+	lots []stockdb.LotsHereRow // with how many of what waits are in each
 }
 
 // waitingNow gives all that waits of these products, what was sold first in front. It reads as often for one as for a thousand.
 func waitingNow(ctx context.Context, r db.Reader, products []int64) ([]waitingOne, error) {
-	q, shop := stockdb.New(r), r.Actor().Shop
-	waiting, err := q.WaitingFor(ctx, stockdb.WaitingForParams{Shop: shop, Products: products})
-	if err != nil || len(waiting) == 0 {
-		return nil, err
-	}
 	units, err := catalog.UnitsOf(ctx, r, products)
 	if err != nil {
 		return nil, err
 	}
-	here, err := q.LotsHere(ctx, stockdb.LotsHereParams{Shop: shop, Products: products})
+	own, merged, mains := []int64{}, []catalog.Merged{}, []int64{}
+	for _, product := range products {
+		main, factor := mainOf(product, units)
+		if mains = append(mains, main); main == product {
+			own = append(own, product)
+		} else {
+			merged = append(merged, catalog.Merged{Product: product, Into: main, Factor: factor})
+		}
+	}
+	waiting, err := waitingFor(ctx, r, own, merged)
+	if err != nil || len(waiting) == 0 {
+		return nil, err
+	}
+	here, err := stockdb.New(r).LotsHere(ctx, stockdb.LotsHereParams{Shop: r.Actor().Shop, Products: mains})
 	if err != nil {
 		return nil, err
 	}
-	isMerged, lots, toShare, given := map[int64]bool{}, map[int64][]stockdb.LotsHereRow{}, []stockdb.LotsToFillRow{}, map[int64]int32{}
-	for _, u := range units {
-		isMerged[u.Product] = u.Main != nil
-	}
+	lots, toShare, given := map[int64][]stockdb.LotsHereRow{}, []stockdb.LotsToFillRow{}, map[int64]int32{}
 	for _, l := range here {
-		if lots[l.ProductID] = append(lots[l.ProductID], l); !isMerged[l.ProductID] {
-			toShare = append(toShare, toFill(l))
-		}
+		lots[l.ProductID], toShare = append(lots[l.ProductID], l), append(toShare, toFill(l))
 	}
-	share(waiting, toShare, fits, func(backorder, _ int64, qty int32) { given[backorder] += qty })
+	share(waiting, toShare, fits, func(b stockdb.WaitingForRow, _ int64, qty int32) { given[b.ID] += qty })
 	all := make([]waitingOne, len(waiting))
 	for i, b := range waiting {
 		one := waitingOne{WaitingForRow: b, fits: given[b.ID], why: stockapi.BackorderWhyMerged}
-		if !isMerged[b.ProductID] {
+		if isHere := len(lots[b.ProductID]) > 0; isHere || b.ProductID == b.OwnID {
 			one.lots = slices.DeleteFunc(slices.Clone(lots[b.ProductID]), func(l stockdb.LotsHereRow) bool { return l.Qty == 0 })
-			one.why = whyWaiting(one, len(lots[b.ProductID]) > 0)
+			for n := range one.lots {
+				one.lots[n].Qty = canFill(b, one.lots[n].ID, one.lots[n].Qty)
+			}
+			one.why = whyWaiting(one, isHere)
 		}
 		all[i] = one
 	}
 	return all, nil
 }
 
-// whyWaiting is for goods that are not merged. Each reason leaves the lots that it is not true of, so the lot that comes furthest says what stands in the way. isHere: also when nothing may be sold.
+// whyWaiting is not for goods that are merged when nothing of the main product is here. Each reason leaves the lots that it is not true of, so the lot that comes furthest says what stands in the way. isHere: also when nothing may be sold.
 func whyWaiting(b waitingOne, isHere bool) stockapi.BackorderWhy {
 	if len(b.lots) == 0 && isHere {
 		return stockapi.BackorderWhyOnlyHeld
@@ -111,7 +117,7 @@ func toFill(l stockdb.LotsHereRow) stockdb.LotsToFillRow {
 func (s *Service) told(ctx context.Context, r db.Reader, all []waitingOne) ([]stockapi.Backorder, error) {
 	products, refs, bills := []int64{}, []string{}, map[string]Bill{}
 	for _, b := range all {
-		products, refs = append(products, b.ProductID), append(refs, b.Ref)
+		products, refs = append(products, b.OwnID, b.ProductID), append(refs, b.Ref)
 	}
 	shelf, err := catalog.OnShelf(ctx, r, products)
 	if err != nil {
@@ -124,16 +130,26 @@ func (s *Service) told(ctx context.Context, r db.Reader, all []waitingOne) ([]st
 	}
 	out := make([]stockapi.Backorder, len(all))
 	for i, b := range all {
-		product, ok := shelf[b.ProductID]
+		product, ok := shelf[b.OwnID]
 		if !ok { // one that is left out would look as if nothing waited
-			return nil, fmt.Errorf("stock: nobody knows product %d of backorder %d", b.ProductID, b.ID)
+			return nil, fmt.Errorf("stock: nobody knows product %d of backorder %d", b.OwnID, b.ID)
 		}
-		out[i] = stockapi.Backorder{Id: b.ID, ProductId: b.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, Qty: b.Qty, SoldAt: b.SoldAt.Time, BoxExpiresOn: known(b.OnBox), Why: b.why}
+		out[i] = stockapi.Backorder{Id: b.ID, ProductId: b.OwnID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, Qty: b.Qty, SoldAt: b.SoldAt.Time, BoxExpiresOn: known(b.OnBox), Why: b.why}
+		out[i].Main = asMain(b.OwnID, b.ProductID, shelf, b.Qty, b.Factor)
 		if bill, is := bills[b.Ref]; is {
 			out[i].Bill = &stockapi.BackorderBill{BillId: bill.ID, BillNo: bill.No}
 		}
 	}
 	return out, nil
+}
+
+// asMain says how much qty of a product is of the one that its lots are of. Nil: it is the same one.
+func asMain(own, main int64, shelf map[int64]catalog.Shelved, qty, factor int32) *stockapi.BackorderMain {
+	its, is := shelf[main]
+	if own == main || !is {
+		return nil
+	}
+	return &stockapi.BackorderMain{TradeName: its.TradeName, StrengthText: its.Strength, BaseUnit: its.BaseUnit, Qty: int64(qty) * int64(factor)}
 }
 
 // backorders reads one page. A page is named after the last one before it and when that was sold, so it goes on from there also when that one was filled since.
@@ -249,6 +265,9 @@ func (s *Service) backorderLots(ctx context.Context, who db.Actor, id int64) (ou
 		}
 		out.Backorder = all[0]
 		for _, l := range b.lots {
+			if l.Qty == 0 { // less than one of what waits
+				continue
+			}
 			out.Lots = append(out.Lots, stockapi.BackorderLot{LotId: l.ID, LotNo: known(l.LotNo), ExpiresOn: known(l.Expires), IsExpired: l.IsExpired, ReceivedOn: known(l.SaidReceivedOn), RecordedOn: l.RecordedOn, Qty: l.Qty, Unfit: unfitOf(b, l)})
 		}
 		return nil
@@ -274,7 +293,7 @@ func refuses(code, message string) *notFilled {
 	return &notFilled{stockapi.BackorderConflict{Code: code, Message: message}}
 }
 
-// fillByHand fills a backorder from the lot that somebody chose. Locks: the caller, the product in the catalog, its lots, and then the lot.
+// fillByHand fills a backorder from the lot that somebody chose. Locks: the caller, the product in the catalog, its stock and that of the one that it counts as, and then the lot.
 func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event [16]byte, in stockapi.BackorderFillRequest) (out stockapi.BackorderFilled, err error) {
 	key, seen := pgtype.UUID{Bytes: event, Valid: true}, []string{}
 	wrong := []problem.Field{}
@@ -297,10 +316,12 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 		} else if len(wrong) > 0 {
 			return problem.Wrong(wrong...)
 		}
-		if _, err := catalog.KeepUnits(ctx, tx, products); err != nil { // nobody merges it now
+		units, err := catalog.KeepUnits(ctx, tx, products) // nobody merges or splits it now
+		if err != nil {
 			return err
 		}
-		if err := Lock(ctx, tx, products); err != nil {
+		main, _ := mainOf(products[0], units)
+		if err := Lock(ctx, tx, []int64{products[0], main}); err != nil {
 			return err
 		}
 		q := stockdb.New(tx)
@@ -313,7 +334,7 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 				no.Available = &was.Waits
 				return no
 			}
-			out, err = s.filledByHand(ctx, tx, products, was.ID, was.CreatedAt.Time)
+			out, err = s.filledByHand(ctx, tx, in.LotId, was.ID, was.CreatedAt.Time)
 			return err
 		} else if !db.NoRow(err) {
 			return err
@@ -335,16 +356,20 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 		if _, err = s.FillBackorder(ctx, tx, Fill{Backorder: id, By: fillRef(added.ID), Lot: in.LotId, Qty: in.Qty}); err != nil {
 			return err
 		}
-		out, err = s.filledByHand(ctx, tx, products, added.ID, added.CreatedAt.Time)
+		out, err = s.filledByHand(ctx, tx, in.LotId, added.ID, added.CreatedAt.Time)
 		return err
 	})
 	return out, err
 }
 
 // filledByHand is the answer to who chose a lot, also when they ask again.
-func (s *Service) filledByHand(ctx context.Context, tx *db.Tx, products []int64, fill int64, at time.Time) (stockapi.BackorderFilled, error) {
-	apart, err := ToKeepApart(ctx, tx, products, []string{fillRef(fill)}, s.sources)
-	return stockapi.BackorderFilled{FillId: fill, At: at, ToKeepApart: apart[products[0]]}, err
+func (s *Service) filledByHand(ctx context.Context, tx *db.Tx, lot, fill int64, at time.Time) (stockapi.BackorderFilled, error) {
+	of, err := stockdb.New(tx).ProductsOfLots(ctx, stockdb.ProductsOfLotsParams{Shop: tx.Actor().Shop, Lots: []int64{lot}})
+	if err != nil || len(of) == 0 {
+		return stockapi.BackorderFilled{}, err
+	}
+	apart, err := ToKeepApart(ctx, tx, []int64{of[0].ProductID}, []string{fillRef(fill)}, s.sources)
+	return stockapi.BackorderFilled{FillId: fill, At: at, ToKeepApart: apart[of[0].ProductID]}, err
 }
 
 // mayFill says how it is now when that is not what somebody saw. seen: what they accept, sorted.
