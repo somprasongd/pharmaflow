@@ -504,6 +504,16 @@ test('BUY-04/S8 BIL-03/S132 what never had a lot is chosen like a lot, and is mo
   await shows('คืนแล้ว')
   expect(asked.map(({ body }) => body.lines)).toEqual([[{ line: 1, lotId: 0, qty: 2, condition: 'unsellable' }]])
 })
+test('BUY-04/S71 it warns that the lot that the seller named is kept apart, and stops nothing', async () => {
+  for (const isHeld of [true, false]) for (const what of ['คืนสินค้า', 'ยกเลิกทั้งบิล']) {
+    back = of(2000, [can(1, 10, 2000, [{ ...never(10), isHeld }], { lacksQty: 10 })])
+    const close = await open()
+    await begin(what)
+    if (what === 'คืนสินค้า') await choose(field('จำนวนที่คืน (แผง)'), '1')
+    expect([text().includes('ล็อตที่คนขายบอกมีของถูกกักหรือรอทำลายอยู่'), text().includes('ขายต่อได้')]).toEqual([isHeld, true])
+    await close()
+  }
+})
 test('BIL-03/S130 what the seller said is over cannot be sold again, alone or with all of the bill, and it says the day', async () => {
   back = of(2000, [can(1, 10, 2000, [over(10)], { lacksQty: 10 })])
   const close = await open()

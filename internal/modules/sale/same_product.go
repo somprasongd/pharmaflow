@@ -46,7 +46,7 @@ func (s *Service) tellUnmade(ctx context.Context, r db.Reader, device int64, b B
 		if err != nil {
 			return err
 		} else if its == nil {
-			if out.CanMerge, err = s.products.CanMake(ctx, r, in); err != nil {
+			if out.CanMerge, out.IsBarcodeOfDrug, err = s.products.CanMake(ctx, r, in); err != nil {
 				return err
 			}
 			if l := b.Lines[i]; out.CanMerge && (l.Name != in.Name || l.UnitName != in.Unit || l.Normal != nil && *l.Normal != int64(l.Qty)*in.Satang) {

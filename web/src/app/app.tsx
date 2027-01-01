@@ -2,9 +2,11 @@ import { Construction, Lock } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { BillQueue } from '@/features/bills/bill-queue'
+import type { SameAs } from '@/features/bills/bill-details'
 import { BillsPage } from '@/features/bills/bills-page'
 import { OwnerList } from '@/features/bills/owner-list'
 import { AddProducts } from '@/features/catalog/add-products'
+import { MergeFromBill } from '@/features/catalog/merge-from-bill'
 import { ProductsPage, type ProductStock } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
@@ -71,6 +73,9 @@ const finderFor = (label: string): ProductFinder => (onPick) => (
 const lotFinder = finderFor('ยิง Barcode หรือค้นสินค้า เพื่อดูทุก Lot ที่ยังมีของ')
 const mainFinder = finderFor('ยิง Barcode หรือค้นชื่อสินค้าที่มีอยู่')
 
+/** What a bill opens to say which product something is that a device added. */
+const sameFor = (rights: ReadonlySet<Right>, onOpen: (productId: number, isHere: boolean) => void): SameAs => (asked) => <MergeFromBill {...asked} finder={mainFinder} find={findProducts} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} onOpen={onOpen} />
+
 export function App(props: AppProps) {
   const [path, search] = [usePath(), useSearch()]
   const sale = pageAt('/sale')
@@ -122,6 +127,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   }, [page])
   const note = isOwn && !server.isAway ? 'หน้าอื่นนอกจากขายเปิดได้เมื่อใส่ PIN กับเซิร์ฟเวอร์' : server?.isAway ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตอนนี้ใช้ได้เฉพาะหน้าขาย' : undefined
   const toBill = mayOpen(rights, pageAt('/sale/bills')!) ? (id: number) => navigate(`/sale/bills?bill=${id}`) : undefined
+  const toProduct = mayOpen(rights, pageAt('/catalog/products')!) ? (id: number, isHere = true) => navigate(`/catalog/products?ids=${id}&open=${id}${isHere ? '' : '&status=not_in_shop'}`) : undefined
   const client = useQueryClient()
   /** From which product somebody went to its lots. What they searched is kept only here, and goes with the lock: it may be a name. */
   const [left, setLeft] = useState<{ product: ProductToSell; typed: string; address: string }>()
@@ -145,10 +151,10 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     }
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
-    if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} maySell={rights.has('sell')} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} />
+    if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} maySell={rights.has('sell')} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} onProduct={toProduct} sameAs={toProduct && rights.has('edit-products') ? sameFor(rights, toProduct) : undefined} />
     if (page?.path === '/sale/owner-list') return <OwnerList title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} rights={[...rights].join(' ')} onQueue={() => navigate('/sale/bill-queue')} onShift={mayOpen(rights, pageAt('/sale/shifts')!) ? (id) => navigate(`/sale/shifts?shift=${id}`) : undefined} />
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
-    if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
+    if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} onBill={toBill} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} finder={mainFinder} renderLabels={labelsFor(rights, search)} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />

@@ -133,11 +133,18 @@ func (r receipt) refs() (refs []string) {
 func shortLines(ctx context.Context, r db.Reader, one receipt, short []stock.Short) ([]purchaseapi.GoodsReceiptShortLine, error) {
 	all, refs := []purchaseapi.GoodsReceiptShortLine{}, one.refs()
 	lots, err := stock.LotsOf(ctx, r, refs)
+	if err != nil || len(short) == 0 {
+		return all, err
+	}
+	before, err := stock.SoldBefore(ctx, r, refs)
 	for _, lacks := range short {
 		i := slices.Index(refs, lacks.Ref)
 		l := one.lines[i]
 		all = append(all, purchaseapi.GoodsReceiptShortLine{Line: i, ProductId: l.ProductID, LotNo: lots[lacks.Ref].LotNo, Missing: lacks.Missing,
 			Unit: purchaseapi.GoodsReceiptUnit{UnitId: *l.UnitID, UnitName: *l.UnitName, UnitFactor: *l.UnitFactor, BaseUnit: *l.BaseUnit}})
+		if qty := before[lacks.Ref]; qty > 0 {
+			all[len(all)-1].SoldBefore = &qty
+		}
 	}
 	return all, err
 }
