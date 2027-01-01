@@ -108,24 +108,73 @@ type Unfilled struct {
 	Apart int32 // of Qty: nobody has checked it, or it may not be sold
 }
 
+// UnfilledOf is unfilled goods that came back as of a lot. They are what the seller named that lot for, and then what they named none for. What waits for another lot still waits.
+type UnfilledOf struct {
+	Unfilled
+	Lot int64
+}
+
+// Waiting is what still waits of a line of a bill, in the order in which goods without a lot are taken from it.
+type Waiting []stockdb.OpenBackordersRow
+
+// StillWaits gives that for each of these lines of bills.
+func StillWaits(ctx context.Context, r db.Reader, refs []string) (map[string]Waiting, error) {
+	rows, err := stockdb.New(r).OpenBackorders(ctx, stockdb.OpenBackordersParams{Shop: r.Actor().Shop, Refs: refs})
+	all := map[string]Waiting{}
+	for _, row := range rows {
+		all[row.Ref] = append(all[row.Ref], row)
+	}
+	return all, err
+}
+
+// For is how many of it the seller named this lot for.
+func (w Waiting) For(lot int64) (qty int32) {
+	for _, one := range w {
+		if one.Claimed == lot {
+			qty += one.Qty
+		}
+	}
+	return qty
+}
+
+// Drop takes up to qty from it, as UnfilledOf says of a lot. Lot 0: of any. It gives how many that were.
+func (w Waiting) Drop(lot int64, qty int32) int32 {
+	return w.drop(lot, qty, func(int64, int32) {})
+}
+
+func (w Waiting) drop(lot int64, qty int32, each func(backorder int64, some int32)) (all int32) {
+	for _, claimed := range []int64{lot, 0} {
+		for i := range w {
+			if some := min(qty-all, w[i].Qty); some > 0 && (lot == 0 || w[i].Claimed == claimed) {
+				w[i].Qty, all = w[i].Qty-some, all+some
+				each(w[i].ID, some)
+			}
+		}
+	}
+	return all
+}
+
 // TakeBack is Move for a return, which document names, such as sale.sale_return:17. Of the unfilled goods nothing waits for a lot any more. missing: so many of them
 // did not wait, as somebody filled them at the same moment. All that is locked is locked at once, so that two returns never wait for each other.
-func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int64, err error) {
-	if len(unfilled) == 0 {
+func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled, named ...UnfilledOf) (missing int64, err error) {
+	for _, u := range unfilled { // after those of a lot, which have less to take from
+		named = append(named, UnfilledOf{Unfilled: u})
+	}
+	if len(named) == 0 {
 		return 0, s.Move(ctx, tx, movements)
 	}
 	q, lots, open := stockdb.New(tx), []int64{}, stockdb.OpenBackordersParams{Shop: tx.Actor().Shop}
 	for _, m := range movements {
 		lots = append(lots, m.Lot)
 	}
-	for _, u := range unfilled {
+	for _, u := range named {
 		open.Refs = append(open.Refs, u.Ref)
 	}
 	of, err := q.ProductsOfLots(ctx, stockdb.ProductsOfLotsParams{Shop: open.Shop, Lots: lots})
 	if err != nil {
 		return 0, err
 	}
-	waits, err := q.OpenBackorders(ctx, open)
+	before, err := q.OpenBackorders(ctx, open)
 	if err != nil {
 		return 0, err
 	}
@@ -133,26 +182,31 @@ func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, move
 	for _, one := range of {
 		products = append(products, one.ProductID)
 	}
-	for _, one := range waits {
+	for _, one := range before {
 		products = append(products, one.ProductID)
 	}
 	if err := Lock(ctx, tx, products); err != nil {
 		return 0, err
 	}
-	if waits, err = q.OpenBackorders(ctx, open); err != nil {
+	waits, err := StillWaits(ctx, tx, open.Refs)
+	if err != nil {
 		return 0, err
 	}
-	for _, u := range unfilled {
-		for _, b := range waits {
-			if some := min(u.Qty, b.Qty); b.Ref == u.Ref && some > 0 {
-				apart := min(some, u.Apart)
-				if err := q.DropBackorder(ctx, stockdb.DropBackorderParams{Backorder: b.ID, Qty: some, Apart: apart, Ref: document, By: by(tx)}); err != nil {
-					return 0, err
-				}
-				u.Qty, u.Apart = u.Qty-some, u.Apart-apart
+	drops := []stockdb.DropBackorderParams{} // one for each backorder
+	for _, u := range named {
+		missing += int64(u.Qty - waits[u.Ref].drop(u.Lot, u.Qty, func(backorder int64, some int32) {
+			i := slices.IndexFunc(drops, func(d stockdb.DropBackorderParams) bool { return d.Backorder == backorder })
+			if i < 0 {
+				i, drops = len(drops), append(drops, stockdb.DropBackorderParams{Backorder: backorder, Ref: document, By: by(tx)})
 			}
+			apart := min(some, u.Apart)
+			drops[i].Qty, drops[i].Apart, u.Apart = drops[i].Qty+some, drops[i].Apart+apart, u.Apart-apart
+		}))
+	}
+	for _, d := range drops {
+		if err := q.DropBackorder(ctx, d); err != nil {
+			return 0, err
 		}
-		missing += int64(u.Qty)
 	}
 	return missing, s.Move(ctx, tx, movements)
 }

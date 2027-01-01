@@ -338,6 +338,17 @@ test.each<[string, Reply, Reply, string[]]>([
   expect([sent.length, sent[0]!.key === sent[1]!.key]).toEqual([2, false])
 })
 
+test('BUY-04/S47 the focus stays on the page when what opened the dialog is gone with what somebody did first', async () => {
+  await open()
+  await push('เลือก Lot')
+  await take('MADE-UP 1')
+  ;[replies, lots, pages['']] = [[refusal('backorder_filled', { available: 0 })], refusal('backorder_filled'), { backorders: [] }]
+  await push('มาจาก Lot นี้ 5 เม็ด')
+  expect(button('เลือก Lot')).toBeUndefined()
+  await push('ปิด')
+  expect([dialogs().length, document.activeElement?.textContent]).toEqual([0, 'แสดง 0 รายการ ครบแล้ว'])
+})
+
 test('BUY-04/S47 lots that cannot be loaded, or that are not there, are not a choice', async () => {
   lots = refusal('busy', {}, 503)
   await open()

@@ -319,11 +319,16 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		return "", err
 	}
 	parts, without, products, room := []part{}, []part{}, []int64{}, make([]int32, len(b.lines)) // room: what of each line did not come back
+	named, refs := []stock.UnfilledOf{}, []string{}
 	for i, l := range b.lines {
-		products = append(products, amount(l.product))
+		refs, products = append(refs, refOf(l.id)), append(products, amount(l.product))
 		if room[i] = l.qty - l.back; l.qty == 0 { // not known. All that came back can still be counted
 			room[i] = math.MaxInt32 - l.back
 		}
+	}
+	waits, err := stock.StillWaits(ctx, tx, refs)
+	if err != nil {
+		return "", err
 	}
 	out, err := stock.TakenOutSince(ctx, tx, products, at.Add(-fastClock)) // its clock may be ahead by so much
 	if err != nil {
@@ -355,19 +360,38 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		lot := slices.IndexFunc(lots, func(lot returnableLot) bool {
 			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(lots) == 1 && l.lacks == 0
 		})
-		if lot >= 0 {
-			lots = lots[lot : lot+1]
+		if lot < 0 && a.LotId != nil && l.lacks > 0 { // nothing was left of it when the bill came, so what waits for it is what came back
+			its, of := &l.lots[len(lots)], *a.LotId
+			if some := min(rest, its.Qty-its.back, waits[refOf(l.id)].For(of)); some > 0 {
+				look(true, l.id, ReturnNoLot, some)
+				look(its.IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
+				named = append(named, stock.UnfilledOf{Unfilled: stock.Unfilled{Ref: refOf(l.id), Qty: some, Apart: some}, Lot: of})
+				without = append(without, part{line: at, qty: waits[refOf(l.id)].Drop(of, some)})
+				its.back, rest, room[at] = its.back+some, rest-some, room[at]-some
+			}
 		}
+		from := []*returnableLot{}
 		for i := range lots {
-			one := part{at, lots[i].Lot, min(rest, lots[i].Qty-lots[i].back), a.Condition}
+			if lot < 0 || i == lot {
+				from = append(from, &lots[i])
+			}
+		}
+		if lot >= 0 && l.lacks > 0 { // the device sold more of the lot than there was. What is over that came back too, so it waits no longer, but for what waits for another lot
+			from = append(from, &l.lots[len(lots)])
+		}
+		for _, its := range from {
+			one := part{at, its.Lot, min(rest, its.Qty-its.back), a.Condition}
+			if its.Lot == 0 {
+				one.qty = waits[refOf(l.id)].Drop(lots[lot].Lot, one.qty)
+			}
 			if one.qty <= 0 {
 				continue
 			}
 			look(lot < 0, l.id, ReturnLotUnsure, one.qty)
 			if one.condition == saleapi.ReturnedSellable {
 				may := false
-				if lot >= 0 && !lots[i].IsExpired {
-					if may, err = maySell(amount(l.product), one.lot); err != nil {
+				if lot >= 0 && !lots[lot].IsExpired && !its.IsExpired {
+					if may, err = maySell(amount(l.product), lots[lot].Lot); err != nil {
 						return "", err
 					}
 				}
@@ -376,7 +400,14 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 					look(true, l.id, ReturnHeld, one.qty)
 				}
 			}
-			lots[i].back, rest, room[at] = lots[i].back+one.qty, rest-one.qty, room[at]-one.qty
+			if its.Lot == 0 {
+				of := stock.UnfilledOf{Unfilled: stock.Unfilled{Ref: refOf(l.id), Qty: one.qty}, Lot: lots[lot].Lot}
+				if one.condition != saleapi.ReturnedSellable {
+					of.Apart = one.qty
+				}
+				named = append(named, of)
+			}
+			its.back, rest, room[at] = its.back+one.qty, rest-one.qty, room[at]-one.qty
 			if same := slices.IndexFunc(parts, func(p part) bool { return p.line == at && p.lot == one.lot && p.condition == one.condition }); same >= 0 {
 				parts[same].qty += one.qty
 			} else {
@@ -386,6 +417,11 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		if some := min(rest, room[at]); lot < 0 && some > 0 {
 			look(true, l.id, ReturnNoLot, some)
 			look(l.lacks > 0 && l.lots[len(l.lots)-1].IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
+			if l.lacks > 0 {
+				its := &l.lots[len(lots)]
+				its.back += min(some, its.Qty-its.back)
+				waits[refOf(l.id)].Drop(0, some)
+			}
 			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
 		}
 		look(rest > 0, l.id, ReturnTooMany, rest)
@@ -410,7 +446,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 		return "", err
 	}
-	added, _, err := s.addReturn(ctx, tx, b, row, payments, parts, without, each)
+	added, _, err := s.addReturn(ctx, tx, b, row, payments, parts, without, each, named...)
 	if errors.Is(err, errReused) { // of another bill, at the same moment
 		return r.keep(ctx, tx, said, ReturnOther, isClockOther)
 	} else if err != nil {
