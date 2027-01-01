@@ -114,9 +114,10 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
 }
 
 /** Whether a sale is the one that was kept: the goods and what each costs. Another time, another amount given, a new name or other lots
- *  that the rule chose make no other sale of it. Nor does a day on the box that went, as somebody else sells on or it is another day. */
+ *  that the rule chose make no other sale of it. Nor does a day on the box that went, as it is
+ *  another day, or the one that somebody else types who sells on. */
 export function isSameSale({ content }: KeptBill, { bill, checked: { priced } }: CheckedCart) {
-  const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, l.newLotExpiresOn ?? content.lines[i]?.onBox ?? null, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
+  const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, (bill.sellerId === content.seller ? l.newLotExpiresOn : null) ?? content.lines[i]?.onBox ?? null, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
   const then = content.lines.map((l) => [numbersIn(l).product, numbersIn(l).unit, l.factor, l.qty, l.onBox, l.total, l.discount])
   const isPicked = bill.lines.every(({ picked }, i) => !picked || JSON.stringify(picked.map((p) => [p.lotId, p.quantity])) === JSON.stringify(content.lines[i]?.picked?.map((p) => [p.lot, p.qty])))
   return priced?.totalSatang === content.total && JSON.stringify(now) === JSON.stringify(then) && isPicked

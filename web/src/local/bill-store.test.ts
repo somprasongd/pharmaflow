@@ -442,6 +442,8 @@ test('POS-02/S185 a bill that may have been sold is the same one after somebody 
   expect(await page.bills.sell(it)).toMatchObject({ is: 'sold', isAgain: false })
   const around = { ...it.around, person: { ...it.around.person, id: 2 }, staff: [1, 2].map((id) => ({ id, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: true })) }
   expect(await page.bills.sell({ ...it, around, checked: checkCart(sellAs(it.checked.cart, around), around) })).toMatchObject({ is: 'sold', isAgain: true, bill: { content: { lines: [{ onBox: '2098-01-31' }] } } })
+  const typed = ok(setBoxDay(sellAs(it.checked.cart, around), around, 1, '2097-12-31')) // who sells on looked at the box again
+  expect(await page.bills.sell({ ...it, around, checked: checkCart(typed, around) })).toMatchObject({ is: 'sold', isAgain: true, bill: { content: { lines: [{ onBox: '2098-01-31' }] } } })
   expect(await numbers(page)).toHaveLength(1)
 })
 
