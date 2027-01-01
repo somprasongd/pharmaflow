@@ -25,7 +25,7 @@ export interface KnownCodes { ingredients: ReadonlySet<number>; groups: Readonly
 /** unmatched: there is an answer, and something in it is only words or a code that this device does not know. */
 export interface Gap { topic: Topic; why: 'not_asked' | 'unknown' | 'unmatched' }
 
-type Raw = Record<string, unknown>
+export type Raw = Record<string, unknown>
 const has = (x: unknown, ...fields: string[]): x is Raw => isObject(x) && Object.keys(x as Raw).length === fields.length && fields.every((f) => Object.hasOwn(x as Raw, f))
 export const isText = (x: unknown): x is string => typeof x === 'string' && /[^\s\p{C}]/u.test(x)
 const fields: Partial<Record<Topic, readonly string[]>> = { allergies: ['ingredientId', 'group', 'text'], conditions: ['code', 'text'], medicines: ['ingredientId', 'group', 'text'] }
@@ -41,8 +41,8 @@ export function isAnswer(topic: Topic, x: unknown): boolean {
   return !!names && has(x, 'is', 'these') && x.is === 'yes' && Array.isArray(x.these) && x.these.length > 0 && Array.from(x.these, (each) => isOneOf(names, each)).every(Boolean)
 }
 
-type Codes = KnownCodes | null | undefined
-const fits = (topic: Topic, each: Raw, codes: Codes) => isKnown(codes?.ingredients, each.ingredientId) || (topic === 'allergies' && isKnown(codes?.groups, each.group)) || isKnown(codes?.conditions, each.code)
+export type Codes = KnownCodes | null | undefined
+export const fits = (topic: Topic, each: Raw, codes: Codes) => isKnown(codes?.ingredients, each.ingredientId) || (topic === 'allergies' && isKnown(codes?.groups, each.group)) || isKnown(codes?.conditions, each.code)
 
 /** What somebody named, to compare it. isAll false: there is more, which is only words, a code that this device does not know, or cannot be read. */
 export interface Said { ingredientIds: number[]; groups: string[]; isAll: boolean

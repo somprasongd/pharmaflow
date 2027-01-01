@@ -3,6 +3,7 @@
 // can write one. The PIN and the check on the server do that (issue 41).
 import { contentsOf, readable } from '../checks/drug-facts'
 import { isText } from '../history/answers'
+import { unmatchedOnFile } from '../history/on-file'
 import type { TakenLots } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import type { PricedBill } from '../price/bill-discount'
@@ -112,7 +113,7 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   })
   const customers = [bill.customer ?? null, bill.buyerCustomer ?? null]
   return {
-    whole, drugs, warnings, rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
+    whole, drugs, warnings: [...warnings, ...unmatchedOnFile(bill, facts.codes, facts.today)], rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
     // Who has to approve hangs on who sells, and is no price.
     money: String(written([bill.isMember, bill.discount, bill.discountBy, lines.map(({ chosen }) => chosen), without(priced, ['ask'])])), asked: ('ask' in priced ? priced.ask : []).map((each) => String(written(each))),
     answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer), ...(customers.some((key) => key !== null) && { customers: String(written(customers)) }),

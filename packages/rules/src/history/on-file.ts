@@ -3,7 +3,8 @@
 import type { SaleBill } from '../gates/sale'
 import { dayNumber, isDay } from '../lots/take-lots'
 import { isObject } from '../price/line-price'
-import type { Answer, Gap } from './answers'
+import { written } from '../written'
+import { fits, isAnswer, type Answer, type Codes, type Gap, type Raw } from './answers'
 
 export const fileTopics = ['allergies', 'conditions', 'medicines'] as const
 export type FileTopic = (typeof fileTopics)[number]
@@ -37,7 +38,19 @@ export function asIfAnswered(bill: SaleBill, topic: FileTopic, today: string): F
   return Array.from(all as unknown[], (each) => {
     const { on, answer } = (isObject(each) ? each : {}) as Record<string, unknown>
     const day = isDay(on) ? (on as string) : null
-    // What cannot be read is no answer, and not one that nobody asked for.
-    return { on: day, isOld: isOld(day, today), bill: { ...bill, answers: { ...bill.answers, [topic]: answer ?? {} } } }
+    // What cannot be read is no answer, and not one that nobody asked for. Of allergies it may hide one, so it counts as one that nobody can compare.
+    const its = topic === 'allergies' && !isAnswer(topic, answer) ? { is: 'yes', these: [] } : (answer ?? {})
+    return { on: day, isOld: isOld(day, today), bill: { ...bill, answers: { ...bill.answers, [topic]: its } } }
   }).toSorted((a, b) => ((a.on ?? '') < (b.on ?? '') ? 1 : (a.on ?? '') > (b.on ?? '') ? -1 : 0))
+}
+
+const theseIn = (answer: unknown): unknown[] => (isObject(answer) && Array.isArray((answer as Record<string, unknown>).these) ? (answer as { these: unknown[] }).these : [])
+/** In writing, each thing of a file that nobody can compare, but for what the bill says too. An approval holds as long as there is no other. */
+export function unmatchedOnFile(bill: SaleBill, codes: Codes, today: string): string[] {
+  return (bill.onFile ?? null) === null ? [] : fileTopics.flatMap((topic) => {
+    const all = asIfAnswered(bill, topic, today)
+    const said = theseIn(bill.answers?.[topic]).map(written)
+    const its = typeof all === 'string' ? [] : all.flatMap((each) => theseIn(each.bill.answers?.[topic]))
+    return its.filter((each) => !(isObject(each) && fits(topic, each as Raw, codes)) && !said.includes(written(each))).map((each) => String(written(['on file', topic, each])))
+  })
 }
