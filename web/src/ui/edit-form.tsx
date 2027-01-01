@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem } from '@/api/api.gen.schemas'
+import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
 import { resultOf, staysTyped } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -68,29 +69,31 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   const values = valuesOf(seen)
   const isDirty = all.some((name) => draft[name] !== values[name])
 
-  useEffect(() => {
-    const field = wrong.length > 0 && form.current?.querySelector<HTMLElement>('[aria-invalid=true]')
-    if (field) field.focus()
-    else if (message) notice.current?.focus()
-  }, [wrong, message])
+  // A form without a doubt takes the next press at once, also after somebody else saved first (BUY-03/S27).
+  const isTooSoon = useTooSoon(anyway ?? (doubt && message?.isLoaded && message))
+  const isGone = useGone()
+  const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
 
   async function run(work: () => Promise<void>) {
     if (running.current) return
     running.current = true
+    pressed()
     setBusy(true)
     try { await work() } finally {
       running.current = false
       setBusy(false)
+      answered()
     }
   }
 
   const save = () => run(async () => {
-    if (mustLook) return
+    if (mustLook || isTooSoon()) return
     const problems = check?.(draft) ?? []
     setWrong(problems)
     setMessage(undefined)
     if (problems.length > 0) return
     const unsaid = anyway ? undefined : await doubt?.(draft, seen)
+    if (isGone.current) return
     if (unsaid) {
       setAnyway(unsaid.confirm)
       return setMessage(unsaid)
@@ -101,6 +104,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
       setSent((old) => [...old, draft])
       setIsUnsure(true)
       setMustLook(!!look)
+      setAnyway(undefined) // or the next letter would take what is said away, and the button to load with it
       return setMessage({ kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: [look ? 'ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก' : 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ ถ้ามีชื่อนี้แล้วจะเปิดตัวเดิม ไม่เพิ่มซ้ำ'] })
     }
     if (problem.code === 'changed' && look) return compare(true)
@@ -159,7 +163,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{title}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <form ref={form} className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void save() }}>
+        <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={onKeyDownCapture} onSubmit={(event) => { event.preventDefault(); void save() }}>
           <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
             <Saving value={busy}>{children(draft, put, (name) => wrong.find(({ field }) => field === name)?.message)}</Saving>
           </div>
