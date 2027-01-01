@@ -1,13 +1,13 @@
 // The keys of the page to sell on. Each device has its own: their keyboards are not the same (test/scenarios/POS-10.md).
 
 export const saleActions = {
-  search: 'ไปช่องค้นหา', quantity: 'แก้จำนวน', unit: 'เปลี่ยนหน่วย', price: 'แก้ราคาหรือส่วนลดของบรรทัด', remove: 'เอาบรรทัดออก',
+  search: 'ไปช่องค้นหา', quantity: 'แก้จำนวน', unit: 'เปลี่ยนหน่วย', lot: 'เลือก Lot หรือใส่วันบนกล่อง', price: 'แก้ราคาหรือส่วนลดของบรรทัด', remove: 'เอาบรรทัดออก',
   history: 'ซักประวัติ', billDiscount: 'ส่วนลดท้ายบิล', checks: 'ดูผลตรวจของบิล', pay: 'ไปรับเงิน', park: 'พักบิล หรือดูบิลที่พักเมื่อบิลว่าง', labels: 'ฉลากยาของบิล', duty: 'ลงเวรหรือออกเวรเภสัชกร', help: 'ดูคีย์ทั้งหมด',
 }
 export type SaleAction = keyof typeof saleActions
 export type SaleKeys = Readonly<Record<SaleAction, string>>
 export const actions = Object.keys(saleActions) as SaleAction[]
-export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', price: 'Alt+P', remove: 'Alt+X', history: 'Alt+A', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', park: 'Alt+H', labels: 'Alt+T', duty: 'Alt+W', help: 'Alt+K' }
+export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', lot: 'Alt+L', price: 'Alt+P', remove: 'Alt+X', history: 'Alt+A', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', park: 'Alt+H', labels: 'Alt+T', duty: 'Alt+W', help: 'Alt+K' }
 
 type Pressed = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
 /** By the key itself and not by the letter that comes of it, which is another one on a Thai keyboard. */
@@ -32,11 +32,12 @@ const freeOf = (letters: string, taken: object) => [...letters].map((letter) => 
 function read(text: string | null): SaleKeys {
   try {
     const { v, keys: kept } = JSON.parse(text ?? '') as { v: unknown; keys: Partial<SaleKeys> }
-    // What was kept before there were these four still counts, also when it has the first key of one of them. There are more letters than other actions.
+    // What was kept before there were these five still counts, also when it has the first key of one of them. There are more letters than other actions.
     const withPark = { park: freeOf('HJLGNMRTVW', kept), ...kept }
     const withHistory = { history: freeOf('ASYIOZJLGNMR', withPark), ...withPark }
     const withDuty = { duty: freeOf('WNMRTVGLJOIYZ', withHistory), ...withHistory }
-    const keys = { labels: freeOf('TLGVRYIOZJNMS', withDuty), ...withDuty } as SaleKeys
+    const withLabels = { labels: freeOf('TLGVRYIOZJNMS', withDuty), ...withDuty }
+    const keys = { lot: freeOf('LOVGRYIZJNMSTH', withLabels), ...withLabels } as SaleKeys
     if (v === version && actions.every((does) => typeof keys[does] === 'string' && !whyNotKey(keys[does], does, keys))) return keys
   } catch { /* Nothing was kept, or it is damaged. */ }
   return firstKeys

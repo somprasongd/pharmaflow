@@ -227,6 +227,11 @@ export interface LotInSet {
   id: number;
   productId: number;
   /**
+     * As it is printed on the box. Null: not known. A page shows it and keeps it in no cart and no bill
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
      * The last day on which it may be used, such as 2026-12-31
      * @nullable
      */
@@ -638,7 +643,7 @@ export interface CustomerBillPage {
 }
 
 /**
- * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
+ * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, one that the device could not read, or one that is held or waits to be destroyed. Of a held one it also says that they compared the number on the box. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
  */
 export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
 

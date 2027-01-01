@@ -1,8 +1,9 @@
 import type { NoDiscount, ProductToSell, ShopPrice } from '@pharmaflow/rules'
 import type { Cart, Cleared, LineDiscount, Refusal } from '@/local/cart'
-import type { Change } from '@/local/cart-check'
+import type { Change, Lots } from '@/local/cart-check'
 import type { Hit, Near, Place, SaleProduct } from '@/local/products'
 import { isLikeBarcode, withDigits } from '@/ui/answers'
+import { formatExpiry } from '@/ui/dates'
 import { bahtOf, satangOf } from '@/ui/money'
 import { dosageForms, kinds } from '@/ui/product-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
@@ -128,6 +129,12 @@ export function twinsOf(products: readonly NamedInSale[]): ReadonlySet<number> {
   const forms = new Map<string, Set<string | null>>()
   for (const its of products) forms.set(word(its), (forms.get(word(its)) ?? new Set()).add(its.dosageForm))
   return new Set(products.flatMap((its) => (forms.get(word(its))!.size > 1 ? [its.id] : [])))
+}
+
+/** What is taken for a line, as it is on the boxes. numbers: lotNos of the cart. base: what it is counted in. */
+export function lotWords(lots: Lots, numbers: ReadonlyMap<number, string> | undefined, base: string) {
+  const all = lots.map(({ lotId, quantity, expiresOn }) => `Lot ${numbers?.get(lotId) ?? UNKNOWN} หมดอายุ ${formatExpiry(expiresOn)}${lots.length > 1 ? ` (${quantity.toLocaleString('en-US')} ${base})` : ''}`)
+  return [...all.slice(0, 2), ...(all.length > 2 ? [`อีก ${all.length - 2} Lot`] : [])].join(' · ')
 }
 
 /** In short, at the line. All of it is in the panel before payment. */
