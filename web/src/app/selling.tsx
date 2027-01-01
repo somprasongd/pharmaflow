@@ -8,7 +8,7 @@ import { answerOf, type CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
 import { mayOf } from '@/local/unlock'
-import type { DutyHere, OnDuty, unlockStore } from '@/local/unlock-store'
+import type { DutyHere, GoesOnDuty, OnDuty, unlockStore } from '@/local/unlock-store'
 import { inTime, loaded } from '@/ui/answers'
 import { Notice } from '@/ui/notice'
 import { navigate } from './location'
@@ -64,16 +64,16 @@ function useApprovers(pins: Pins) {
 const unknown: DutyHere = { posts: null, on: null }
 const noOne: readonly OnDuty[] = []
 /** Who is on duty on this device, also when another tab says so. Whoever gave the PIN for it is at once, as the bill that they confirmed waits for that, and is not any more when it could not be kept. */
-function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> {
+function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> & { checkPin: CheckPin } {
   const [kept, setKept] = useState(unknown)
   const [fresh, setFresh] = useState(noOne)
-  const reads = useRef({ last: 0, writing: 0 })
+  const reads = useRef({ last: 0, writing: 0, held: 0 })
   const look = useCallback(() => {
     const all = reads.current
     const [mine, isAfter] = [++all.last, !all.writing]
     void pins.duty().then((now) => {
       // What could not be read says nothing, so what was known before stays.
-      if (mine !== all.last || 'is' in now) return
+      if (mine !== all.last || all.held || 'is' in now) return
       if (isAfter) setFresh(noOne)
       setKept((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now))
     })
@@ -82,13 +82,13 @@ function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 
     const [all, stop, timer] = [reads.current, pins.watchEvents(look), setInterval(look, 30_000)]
     return () => { all.last++; stop(); clearInterval(timer) }
   }, [pins, look])
-  const goOn = useCallback(async (staffId: number, at: number, isNew: boolean) => {
+  const goOn = useCallback(async (staffId: number, at: number, isNew: GoesOnDuty) => {
     const all = reads.current
     // What is being read now does not know of it yet.
     all.last++
     all.writing++
     if (isNew) setFresh((those) => [...those, { staffId, since: at, seen: at }])
-    const is = await pins.goOnDuty(staffId, at, isNew)
+    const is = isNew === 'kept' ? { is: 'on' as const } : await pins.goOnDuty(staffId, at, isNew)
     all.writing--
     if (is.is !== 'on') setFresh(noOne)
     look()
@@ -99,11 +99,20 @@ function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 
     look()
     return failed && (failed.is === 'cannot' ? `เครื่องนี้เก็บการออกเวรไม่ได้ · ${whyNot(failed)[1]}` : failed.is === 'no_series' ? `เครื่องนี้ยังไม่มีชุดเลขบิล จึงเก็บการออกเวรไม่ได้ · ${online}` : whyNoPin(failed))
   }, [pins, look, day])
+  /** With a PIN that is for a duty too this device keeps that first. The page hears of it only after what the PIN is for, or the bill would not be as it was seen any more. */
+  const checkPin = useCallback((...[staffId, pin, its, signal]: Parameters<CheckPin>) => {
+    const [all, answer] = [reads.current, checkWith(pins)(staffId, pin, its, signal)]
+    if (!its?.isDuty) return answer
+    all.held++
+    return answer.finally(() => setTimeout(() => { all.held--; look() }))
+  }, [pins, look])
   const { posts, on } = kept
-  return { posts, on: useMemo(() => (fresh.length ? [...(on ?? []), ...fresh.filter(({ staffId }) => !on?.some((o) => o.staffId === staffId))] : on), [on, fresh]), goOn, goOff }
+  return { posts, on: useMemo(() => (fresh.length ? [...(on ?? []), ...fresh.filter(({ staffId }) => !on?.some((o) => o.staffId === staffId))] : on), [on, fresh]), goOn, goOff, checkPin }
 }
-const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
-  const tried = await (its ? pins.approve(staffId, pin, its) : pins.fits(staffId, pin))
+const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its, signal) => {
+  // Whoever went back before the answer is not on duty after it.
+  const tried = await (its ? pins.approve(staffId, pin, its, its.isDuty && (() => !signal.aborted)) : pins.fits(staffId, pin))
+  if (tried.is === 'not_in_charge') return { cannot: notInCharge }
   const answer = answerOf(tried)
   return answer === 'cannot' && tried.is !== 'approved' && tried.is !== 'wrong' && tried.is !== 'paused' ? { cannot: whyNoPin(tried) } : answer
 }
@@ -111,8 +120,8 @@ const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
 export function SellPage({ me, bills, day, names, pins }: Selling) {
   const { person, staff: own } = useMemo(() => sellerOf(me), [me])
   const others = useApprovers(pins)
-  const duty = { ...useDuty(pins, day), pharmacists: others.pharmacists, whyNobody: others.whyNobody }
-  const checkPin = useMemo(() => checkWith(pins), [pins])
+  const { checkPin, ...ofDuty } = useDuty(pins, day)
+  const duty = { ...ofDuty, pharmacists: others.pharmacists, whyNobody: others.whyNobody }
   const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayOverrideSafety, mayExceedDiscount }) => ({ id, mayDispense, mayOverrideSafety, mayExceedDiscount }))], [own, others, person])
   const { id, name } = me
   // They stay for as long as the page, as the bill may name one who can confirm nothing any more.

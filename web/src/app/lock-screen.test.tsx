@@ -920,7 +920,7 @@ test('SYS-04/S34 one PIN on the panel puts the pharmacist on duty and confirms t
   await shows(() => { expect(panel()).not.toContain('ไม่มีเภสัชกรลงเวร'); expect(panel()).not.toContain('รอเภสัชกรยืนยัน') })
   await until(async () => expect((await duties()).map(({ staffId }) => staffId)).toEqual([2]))
   expect(isAsked()).toBe(false)
-  await heardDuty('approve', 'duty')
+  await heardDuty('duty_approve')
 })
 test('SYS-04/S33 when this device cannot keep the duty it says so, and nobody is on duty', async () => {
   await withPharmacist()
