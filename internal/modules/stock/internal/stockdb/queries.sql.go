@@ -572,6 +572,37 @@ func (q *Queries) DropBackorder(ctx context.Context, arg DropBackorderParams) er
 	return err
 }
 
+const endTakenBack = `-- name: EndTakenBack :many
+select coalesce(o.qty, 0)::integer as waits from stock.backorder_drop u left join stock.backorder_left o on o.shop_id = u.shop_id and o.backorder_id = u.backorder_id
+where u.shop_id = $1::bigint and u.undoes_id = $2::bigint and u.kind = 'waits_again'
+`
+
+type EndTakenBackParams struct {
+	Shop int64
+	ID   int64
+}
+
+// What waits now of the backorder that this end is of, when somebody took the end back. No row: nobody did.
+func (q *Queries) EndTakenBack(ctx context.Context, arg EndTakenBackParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, endTakenBack, arg.Shop, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var waits int32
+		if err := rows.Scan(&waits); err != nil {
+			return nil, err
+		}
+		items = append(items, waits)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const filledAtReceipt = `-- name: FilledAtReceipt :one
 with came as (select l.product_id, m.id, l.created_at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and m.type = 'receive'),
@@ -1106,6 +1137,80 @@ func (q *Queries) ListBalances(ctx context.Context, arg ListBalancesParams) ([]L
 			&i.Quarantined,
 			&i.ToDestroy,
 			&i.Backordered,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChosenLots = `-- name: ListChosenLots :many
+select f.id, b.product_id, b.sold_at, coalesce(b.box_expires_on::text, '')::text as on_box, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.received_on::text, '')::text as received_on,
+  ((l.created_at at time zone 'Asia/Bangkok')::date::text)::text as recorded_on, f.qty, f.unfit, f.created_at, f.created_by, count(*) over () as total,
+  coalesce((select sum(v.qty_delta) from stock.stock_movement v where v.shop_id = f.shop_id and v.filled_by = 'stock.backorder_fill:' || f.id and v.type = 'void'), 0)::integer as undone
+from stock.backorder_fill f join stock.backorder b on b.shop_id = f.shop_id and b.id = f.backorder_id join stock.lot l on l.shop_id = f.shop_id and l.id = f.lot_id
+where f.shop_id = $1::bigint and cardinality(f.unfit) > 0 and ($2::bigint is null or f.created_by = $2::bigint) and f.created_at >= $3 and f.created_at < $4
+order by f.created_at desc, f.id desc limit $5::integer
+`
+
+type ListChosenLotsParams struct {
+	Shop  int64
+	By    *int64
+	Since pgtype.Timestamptz
+	Until pgtype.Timestamptz
+	Most  int32
+}
+
+type ListChosenLotsRow struct {
+	ID         int64
+	ProductID  int64
+	SoldAt     pgtype.Timestamptz
+	OnBox      string
+	LotNo      string
+	ReceivedOn string
+	RecordedOn string
+	Qty        int32
+	Unfit      []string
+	CreatedAt  pgtype.Timestamptz
+	CreatedBy  int64
+	Total      int64
+	Undone     int32
+}
+
+// The lots that people chose for backorders although the program had something against them, the newest first. undone: how many went back to the lot since. total: of all that the filters let through. An empty text: not known.
+func (q *Queries) ListChosenLots(ctx context.Context, arg ListChosenLotsParams) ([]ListChosenLotsRow, error) {
+	rows, err := q.db.Query(ctx, listChosenLots,
+		arg.Shop,
+		arg.By,
+		arg.Since,
+		arg.Until,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChosenLotsRow
+	for rows.Next() {
+		var i ListChosenLotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.SoldAt,
+			&i.OnBox,
+			&i.LotNo,
+			&i.ReceivedOn,
+			&i.RecordedOn,
+			&i.Qty,
+			&i.Unfit,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.Total,
+			&i.Undone,
 		); err != nil {
 			return nil, err
 		}

@@ -11,8 +11,8 @@ import { FieldError } from '@/ui/field'
 import { CheckboxField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
+import { unfitText } from '@/ui/unfit-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
-import { unfitText } from './backorder-words'
 
 /** The server looked for the key before it said one of these, so nothing was recorded with it before either. Of fill_undone nothing is left of what was. */
 const sure = ['fill_undone', 'backorder_filled', 'not_enough', 'unfit_other', 'backorder_merged', 'lot_not_found', 'asked_before', 'request_reused']

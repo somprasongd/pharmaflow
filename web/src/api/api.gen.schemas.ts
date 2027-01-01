@@ -833,6 +833,77 @@ export interface OwnerListEnds {
   latest: BackorderEnd[];
 }
 
+/**
+ * Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+ */
+export type LotUnfit = typeof LotUnfit[keyof typeof LotUnfit];
+
+
+export const LotUnfit = {
+  undone_by_hand: 'undone_by_hand',
+  named_other_lot: 'named_other_lot',
+  named_lot_was_held: 'named_lot_was_held',
+  box_day_differs: 'box_day_differs',
+  lot_day_unknown: 'lot_day_unknown',
+  expired_before_sale: 'expired_before_sale',
+  received_after_sale: 'received_after_sale',
+} as const;
+
+/**
+ * Nothing of it says what something cost or who bought it. What is known of the lot is as it is now
+ */
+export interface LotChoice {
+  id: number;
+  /** When they chose it */
+  at: string;
+  staffId: number;
+  /**
+     * As in BackorderEnd
+     * @nullable
+     */
+  staffName: string | null;
+  /** What was sold. The name and the unit are of this one */
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  soldAt: string;
+  /**
+     * As in Backorder
+     * @nullable
+     */
+  boxExpiresOn: string | null;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * As in BackorderLot
+     * @nullable
+     */
+  receivedOn: string | null;
+  /** As in BackorderLot */
+  recordedOn: string;
+  /** In the base unit */
+  qty: number;
+  /** How many of qty were taken out of the lot again, by somebody or as its receipt was voided. Less than qty when customers had brought back the others. 0: nobody did */
+  undoneQty: number;
+  /** What the program had against it then, which they accepted. At least one */
+  unfit: LotUnfit[];
+}
+
+/**
+ * The lots that people chose in these days with fillBackorder or for a whole receipt, although the program had something against them, whatever was filtered. Who sees only their own bills gets only what they chose themselves. Not there when page was asked for
+ */
+export interface OwnerListLotChoices {
+  /** All of them, also those that are not in latest */
+  count: number;
+  /** Up to 50, the newest first */
+  latest: LotChoice[];
+}
+
 export interface OwnerListPage {
   items: OwnerListItem[];
   /** Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven */
@@ -847,6 +918,7 @@ export interface OwnerListPage {
   asked?: OwnerListAsked[];
   shifts?: OwnerListShifts;
   backorderEnds?: OwnerListEnds;
+  lotChoices?: OwnerListLotChoices;
 }
 
 /**
@@ -4126,22 +4198,6 @@ export const BackorderWhy = {
 } as const;
 
 /**
- * Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
- */
-export type LotUnfit = typeof LotUnfit[keyof typeof LotUnfit];
-
-
-export const LotUnfit = {
-  undone_by_hand: 'undone_by_hand',
-  named_other_lot: 'named_other_lot',
-  named_lot_was_held: 'named_lot_was_held',
-  box_day_differs: 'box_day_differs',
-  lot_day_unknown: 'lot_day_unknown',
-  expired_before_sale: 'expired_before_sale',
-  received_after_sale: 'received_after_sale',
-} as const;
-
-/**
  * Only there for who may open it with getBill
  */
 export interface BackorderBill {
@@ -4337,7 +4393,7 @@ export interface BackorderConflict {
   code: string;
   /** Thai text for the user */
   message: string;
-  /** Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone */
+  /** Of backorder_filled, fill_undone and end_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone */
   available?: number;
   /** Of unfit_other: what the lot has now */
   unfit?: LotUnfit[];

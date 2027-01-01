@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import type { BackorderEnd, ListForOwnerParams, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift } from '@/api/api.gen.schemas'
+import type { BackorderEnd, ListForOwnerParams, LotChoice, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift } from '@/api/api.gen.schemas'
 import { getListForOwnerQueryKey, listForOwner } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -13,6 +13,7 @@ import { DateField, SelectField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { called, count, satang } from '@/ui/said'
+import { unfitText } from '@/ui/unfit-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
@@ -102,6 +103,8 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onBackorde
 type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void; onShift: OwnerListProps['onShift'] }
 /** Of the sums. */
 const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
+/** Of what people did after the sale. */
+const ofDoers = (its: { count: number; latest: unknown[] } | undefined) => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${its && its.count > its.latest.length ? ` · แสดง ${count(its.latest.length)} ครั้งล่าสุดจาก ${count(its.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`
 /** One bill can have several, and two people may have gone past what stopped it. */
 const keyOf = ({ billId, topic, line, staffId }: OwnerListItem) => `${billId} ${topic} ${line} ${staffId}`
 const whose = ({ staffId, isUnproven }: OwnerListPerson) => `${staffId} ${isUnproven}`
@@ -140,7 +143,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   if (code === 'forbidden') return null
 
   const its = (one: OwnerListPerson['topic']) => last?.people.filter(({ topic }) => topic === one) ?? []
-  const { asked: perSeller = [], shifts, backorderEnds: ends } = data?.pages[0] ?? {}
+  const { asked: perSeller = [], shifts, backorderEnds: ends, lotChoices: chosen } = data?.pages[0] ?? {}
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
@@ -153,7 +156,9 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       <Sums title="รอบที่โปรแกรมเปิดให้" columns={opened} rows={shifts?.latest ?? []} rowKey={({ id }) => `${id}`} onSelect={onShift}
         note={`ไม่มีใครเปิดรอบก่อนรับเงินบิลแรก จึงไม่ทราบเงินเริ่มต้นจนกว่าจะมีคนนับ · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะรอบที่เปิดในชื่อคุณ${shifts && shifts.count > shifts.latest.length ? ` · แสดง ${count(shifts.latest.length)} รอบล่าสุดจาก ${count(shifts.count)} รอบ เลือกช่วงวันให้สั้นลงเพื่อดูรอบอื่น` : ''}`} />
       <Sums title="เลิกค้างรับเข้า" columns={endings} rows={ends?.latest ?? []} rowKey={({ id }) => `${id}`}
-        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${ends && ends.count > ends.latest.length ? ` · แสดง ${count(ends.latest.length)} ครั้งล่าสุดจาก ${count(ends.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`} />
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ${ofDoers(ends)}`} />
+      <Sums title="เลือก Lot ให้ของค้างทั้งที่มีคำเตือน" columns={choices} rows={chosen?.latest ?? []} rowKey={({ id }) => `${id}`}
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่ามาจาก Lot ที่โปรแกรมไม่เลือกให้เอง โดยรับทราบคำเตือนแล้ว · นับวันที่เลือก ไม่ใช่วันที่ขาย · ${ofDoers(chosen)}`} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {!rows && !error ? 'กำลังโหลด…' : last && rows && `${typed.from || typed.to ? '' : '7 วันล่าสุด · '}${formatDate(last.from)} ถึง ${formatDate(last.to)} · โหลดแล้ว ${count(rows.length)} ข้อ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
@@ -239,6 +244,14 @@ const endings = end.columns([
   end.display({ id: 'qty', header: 'เลิกหรือย้อน', cell: ({ row: { original: { undoes, qty, baseUnit } } }) => `${undoes === undefined ? 'เลิกค้าง' : 'ย้อนการเลิก'} ${count(qty)} ${baseUnit}` }),
   end.display({ id: 'who', header: 'ใคร เมื่อไร', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}<Under>{formatDateTime(original.at)}</Under></span> }),
   end.accessor('reason', { header: 'เหตุผล', cell: ({ getValue }) => <span className="wrap-anywhere whitespace-normal">{getValue()}</span> }),
+])
+
+const choice = columnsOf<LotChoice>()
+const choices = choice.columns([
+  choice.display({ id: 'what', header: 'สินค้าและ Lot', cell: ({ row: { original } }) => <span className="wrap-anywhere">{productName(original)}<Under>Lot {original.lotNo ?? UNKNOWN}</Under><Under>ขาย {formatDateTime(original.soldAt)}</Under></span> }),
+  choice.display({ id: 'qty', header: 'จำนวน', cell: ({ row: { original: { qty, undoneQty, baseUnit } } }) => <>{count(qty)} {baseUnit}{undoneQty > 0 && <Under>ถอนแล้ว{undoneQty < qty && ` ${count(undoneQty)} ${baseUnit}`}</Under>}</> }),
+  choice.display({ id: 'who', header: 'ใครเลือก เมื่อไร', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}<Under>{formatDateTime(original.at)}</Under></span> }),
+  choice.display({ id: 'why', header: 'โปรแกรมเตือนว่า', cell: ({ row: { original } }) => <ul className="list-disc pl-5 wrap-anywhere whitespace-normal">{original.unfit.map((why) => <li key={why}>{unfitText(why, original, original)}</li>)}</ul> }),
 ])
 
 const item = columnsOf<OwnerListItem>()
