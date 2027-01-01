@@ -922,6 +922,31 @@ test('SYS-04/S34 SYS-04/S72 one PIN on the panel puts the pharmacist on duty and
   expect(isAsked()).toBe(false)
   await heardDuty('duty_approve')
 })
+test('SYS-04/S73 whoever goes back before the PIN is looked at is not on duty when it turns out to be right, and has confirmed nothing', async () => {
+  await withPharmacist()
+  await scan(codeOf(10))
+  await looks()
+  await push(given)
+  await pass(750)
+  let come!: () => void
+  const [slow, real] = [new Promise<void>((done) => { come = done }), crypto.subtle.digest.bind(crypto.subtle)]
+  const looksAtPin = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (...its) => { await slow; return real(...its) })
+  onTestFinished(() => looksAtPin.mockRestore())
+  await enter()
+  await see('กำลังตรวจ…')
+  await push('ย้อนกลับ')
+  come()
+  await pass(1000)
+  await act(settled)
+  expect([await duties(), bar()]).toEqual([[], only])
+  expect(panel()).toContain('รอคนอนุญาต 1 ข้อ')
+  // The next one is the first that is kept: had the one before been, this would be an 'approve' after it.
+  await push(given)
+  await pass(750)
+  await enter()
+  await says(since2)
+  await heardDuty('duty_approve')
+})
 test('SYS-04/S33 when this device cannot keep the duty it says so, and nobody is on duty', async () => {
   await withPharmacist()
   const { put: real } = IDBObjectStore.prototype
