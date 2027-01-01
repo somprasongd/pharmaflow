@@ -2,6 +2,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { Cart } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { thaiTime } from '@/local/clock'
+import { spotsOf } from '@/local/label-print'
 import { takerOf, type OpenBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
 import { wordsOf } from './gate-words'
@@ -13,7 +14,7 @@ import type { Sale } from './use-sale'
 
 const linesOf = ({ lines }: Pick<Cart, 'lines'>, { products }: SaleSet, names?: ReadonlyMap<number, string>): ToLabel['content']['lines'] => lines.map(({ productId, unitId, quantity }) => {
   const its = products.find(({ id }) => id === productId)
-  return { product: productId, name: its?.tradeName ?? names?.get(productId) ?? '', unitName: its?.units.find(({ id }) => id === unitId)?.name ?? '', qty: quantity }
+  return { product: productId, unit: unitId, name: its?.tradeName ?? names?.get(productId) ?? '', unitName: its?.units.find(({ id }) => id === unitId)?.name ?? '', qty: quantity }
 })
 /** The lines that have a label. */
 export const drugKeysOf = (cart: Cart, set: SaleSet): ReadonlySet<number> => new Set(drugsIn({ content: { lines: linesOf(cart, set) } }, set).map(({ at }) => cart.lines[at]!.key))
@@ -25,10 +26,13 @@ const whyNotYet = ({ cart, stops }: CheckedCart, key: number) => [...new Set(sto
   .map((f) => wordsOf(f, true).title))].join(' · ')
 
 /** only: the key of the one line that it is opened for. */
-export function CartLabels({ sale: { cart, names, result }, set, bills, only, now, ...rest }: Pick<LabelDialogProps, 'set' | 'now' | 'focusAfter' | 'onClose' | 'children'> & { sale: Sale; bills: OpenBills; only: number | undefined }) {
+export function CartLabels({ sale: { cart, names, result }, set, bills, only, now, ...rest }: Pick<LabelDialogProps, 'set' | 'now' | 'by' | 'focusAfter' | 'onClose' | 'children'> & { sale: Sale; bills: OpenBills; only: number | undefined }) {
   const [soldAt] = useState(() => thaiTime(now()))
+  const isAsked = ({ key }: Cart['lines'][number]) => only === undefined || key === only
   const lines = useMemo(() => cart.lines.filter(({ key }) => only === undefined || key === only), [cart, only])
-  const bill = useMemo((): ToLabel => ({ content: { no: null, soldAt, shop: set.shop, lines: linesOf({ lines }, set, names) } }), [lines, names, set, soldAt])
+  const bill = useMemo((): ToLabel => ({ id: cart.id, content: { no: null, soldAt, shop: set.shop, lines: linesOf({ lines }, set, names) } }), [cart.id, lines, names, set, soldAt])
   const draft = useSyncExternalStore(bills.watch, () => bills.draftOf(cart.id))
-  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
+  const round = useSyncExternalStore(bills.watch, () => bills.roundOf(cart.id))
+  const spots = spotsOf(linesOf(cart, set)).filter((_, i) => isAsked(cart.lines[i]!))
+  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), spots, round, draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
 }

@@ -5,6 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { labelSet, ofProduct, someLabel } from '@/local/label-sample'
+import { printStore } from '@/local/label-print'
 import type { AskedLabels, TickList } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
@@ -12,7 +13,7 @@ import type { SaleSet } from '@/local/sale-data'
 import { saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, drug, goods, lot, people, setOf, staffName, thing } from '@/samples/sale'
-import { choose, click, described, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { choose, click as clickNow, described, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { CartLabels } from './cart-labels'
 import { LabelDialog } from './label-dialog'
 import { smallest } from './label-paper'
@@ -63,6 +64,8 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
+/** Before it opens the page to print on, the device keeps what is on the labels. */
+const click = async (its: HTMLElement) => { await clickNow(its); await shows(() => expect(document.querySelector('[role=dialog] button[aria-disabled=true]:not(:disabled)')).toBeNull()) }
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
 const box = () => [...document.querySelectorAll<HTMLElement>('[role=dialog]')].at(-1)!
 const field = (label: string) => { const its = [...box().querySelectorAll('label')].find((each) => each.textContent === label); return its && (document.getElementById(its.htmlFor) as HTMLInputElement) }
@@ -1205,4 +1208,115 @@ test('LBL-05/S29 the answers go while somebody ticks: the box goes too, and noth
   await pass(15_000)
   await shows(() => expect(isPicking()).toBe(false))
   expect(warningOf(simple!.tradeName).value).not.toContain('งดนม')
+})
+
+/** What this device keeps of the labels that were printed. */
+async function printed<T>(look: (store: ReturnType<typeof printStore>, rows: { id: string; bill: string; no?: string; print?: { isBeforeSale: boolean; sheet: { person: object | null; staffId: number | null }; labels: { drug: string; dose: string | null; quantity: string | null; edited: string[]; isReprint: boolean; line: number | null }[] } }[]) => T | Promise<T>) {
+  const opened = openStore()
+  try { return await look(printStore(opened), await opened.db.table('printed').toArray()) } finally { opened.db.close() }
+}
+
+test('LBL-04/S23 what is on the paper is kept before the page to print on opens, no more than that, and a browser that refuses printed nothing', async () => {
+  await keep([adult])
+  await open(billOf(ofFull!, ofSimple!), { taker: { name: 'ผู้รับสมมติ', age: { years: 30, months: null } } })
+  await choose(fieldOf(simple!.tradeName, 'ขนาด'), 'ขนาดที่พิมพ์เอง')
+  let there: Promise<number> | undefined
+  print.mockImplementation(() => { dispatchEvent(new Event('beforeprint')); there = printed((_, rows) => rows.length) })
+  await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+  expect(await there).toBe(1)
+  await printed((_, rows) => expect(rows).toMatchObject([{ bill: 'b1', print: { isBeforeSale: false, sheet: { shopName: 'ร้านสมมติ', shopAddress: '1 ถนนสมมติ', shopPhone: '0812345678', day: '30 ธ.ค. 2569', pharmacist: 'เภสัชกรสมมติ 3', person: { name: 'ผู้รับสมมติ', years: 30, months: null } },
+    labels: [{ line: 2, drug: simple!.tradeName, generic: null, quantity: '2 แผง', usedFor: 'อาการสมมติ', dose: 'ขนาดที่พิมพ์เอง', frequency: 'ความถี่สมมติ', meal: null, warning: 'คำเตือนสมมติ', edited: ['dose'], code: 'ADULT', release: adult.release, isChecked: adult.isChecked, isReprint: false }] } }]))
+  expect(box().textContent).not.toContain('จะไม่อยู่กับบิล')
+  print.mockImplementation(() => {})
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  await shows(() => printed((_, rows) => expect(rows).toHaveLength(1)))
+})
+
+test('LBL-04/S24 what cannot be kept is printed all the same, and it says that it will not be with the bill', async () => {
+  await keep([adult])
+  await open(billOf(ofFull!))
+  const { transaction } = IDBDatabase.prototype
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, names, mode, options) { if (mode === 'readwrite') throw new DOMException('', 'UnknownError'); return transaction.call(this, names, mode, options) })
+  await click(button('พิมพ์')!)
+  expect([out.length, box().textContent.includes('ฉลากที่พิมพ์ครั้งนี้จะไม่อยู่กับบิล')]).toEqual([1, true])
+})
+
+test('LBL-04/S26 LBL-04/S28 printed before and after the payment it is of that bill and of whoever is here, and one that the server refuses is told with the number alone until somebody saw it', async () => {
+  await openTill()
+  await scan(codeOf(20))
+  await seeLabels()
+  await write('ชื่อผู้รับยา', 'ผู้รับลับสมมติ')
+  await click(button('พิมพ์')!)
+  await press('Escape')
+  await press('F4')
+  await press('Enter')
+  await shows(() => expect(button('เริ่มบิลใหม่')).toBeDefined())
+  await pass(300)
+  await click(button('ฉลากยา')!)
+  await shows(() => expect(field('ขนาด')).toBeDefined())
+  await click(button('พิมพ์')!)
+  await printed(async (store, rows) => {
+    const both = rows.toSorted((a, b) => Number(b.print!.isBeforeSale) - Number(a.print!.isBeforeSale))
+    expect(both).toMatchObject([true, false].map((isBeforeSale) => ({ bill: rows[0]!.bill, print: { isBeforeSale, sheet: { staffId: people[0]!.id, person: { name: 'ผู้รับลับสมมติ' } }, labels: [{ line: isBeforeSale ? null : 1, isReprint: !isBeforeSale }] } })))
+    await store.toSend()
+    await store.answered([{ id: both[0]!.id, text: '' }], ['refused'])
+  })
+  await press('Escape')
+  await press('Enter')
+  await shows(() => expect(document.body.textContent).toMatch(/มีฉลากของบิล 1 ใบที่ไม่ได้ไปอยู่กับบิลในระบบ.*\(RX-/))
+  expect(document.body.textContent).not.toContain('ผู้รับลับ')
+  await click(button('รับทราบ')!)
+  await shows(() => expect(document.body.textContent).not.toContain('ที่ไม่ได้ไปอยู่กับบิล'))
+})
+
+test('LBL-04/S27 the box for warnings goes with whoever it was for, also when nothing was typed in the labels', async () => {
+  toTick = some
+  await keep([adult])
+  await openTill()
+  await scan(codeOf(20))
+  await toHistory()
+  await act(async () => who('ไม่ทราบ').click())
+  await press('Escape')
+  await seeLabels()
+  expect(field('อายุ (ปี)')!.value).toBe('')
+  await pickFor(simple!.tradeName)
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  await shows(() => expect(isPicking()).toBe(false))
+})
+
+const paper = () => find('.paper').textContent
+test('LBL-04/S39 LBL-04/S23 the paper is only what is on the screen: with another word, name, age or label there is none until somebody presses again', async () => {
+  await keep([adult, { ...adult, code: 'TWIN' }])
+  await open(billOf(ofSimple!, ofFull!))
+  await choose(field('ข้อความจาก')!, 'ADULT')
+  const no = 'ยังไม่ใช่ฉลาก'
+  const [how, dose] = ['ข้อความจาก', 'ขนาด'].map((words) => () => fieldOf(simple!.tradeName, words))
+  for (const [what, value, then] of [[dose, 'ขนาดแก้แล้ว', undefined], [() => field('ชื่อผู้รับยา')!, 'ผู้รับสอง', ''], [() => field('อายุ (ปี)')!, '40', ''], [how, 'TWIN', 'ADULT']] as const) {
+    await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+    expect(paper()).toContain(simple!.tradeName)
+    const was = what!().value
+    await choose(what!(), value)
+    expect(paper()).toContain(no)
+    await choose(what!(), then ?? was)
+    expect(paper()).toContain(no)
+  }
+  // Another drug is another label.
+  await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+  await choose(fieldOf(full!.tradeName, 'ขนาด'), 'ของอีกดวง')
+  expect(paper()).toContain(simple!.tradeName)
+  await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+  expect([paper().includes('ของอีกดวง'), paper().includes(simple!.tradeName)]).toEqual([true, false])
+  // Changed between the press and the page to print on: neither printed nor kept.
+  const [before, kept] = [print.mock.calls.length, await printed((_, rows) => rows.length)]
+  const { transaction } = IDBDatabase.prototype
+  let isIn = false
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, names, mode, options) {
+    if (!isIn && mode === 'readwrite' && [names].flat().includes('printed')) { isIn = true; void choose(fieldOf(full!.tradeName, 'ขนาด'), 'แก้ระหว่างรอ') }
+    return transaction.call(this, names, mode, options)
+  })
+  await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+  await shows(() => expect(box().textContent).toContain('ยังไม่ได้พิมพ์ เพราะข้อมูลบนฉลากเปลี่ยน'))
+  expect([isIn, print.mock.calls.length, paper().includes(no)]).toEqual([true, before, true])
+  await shows(async () => expect(await printed((_, rows) => rows.length)).toBe(kept))
 })

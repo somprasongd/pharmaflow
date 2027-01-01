@@ -1721,7 +1721,7 @@ export const LabelLineField = {
 
 export interface PrintedLabel {
   /**
-     * That of BillLine. Null: it was taken out of the cart after it was printed
+     * That of BillLine. Null: it was taken out of the cart after it was printed, or nobody can tell which line it became
      * @nullable
      */
   line: number | null;
