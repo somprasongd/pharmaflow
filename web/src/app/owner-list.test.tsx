@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { BackorderEnd, OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
+import type { BackorderEnd, LotChoice, OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
 import { OwnerList } from '@/features/bills/owner-list'
 import { weekTo } from '@/features/bills/owner-words'
 import { askWords } from '@/features/sale/sale-words'
@@ -334,4 +334,33 @@ test('BUY-04/S106 who said that no receipt will come, or took it back, of what, 
   list = () => ({ items: [], people: [], ...days, backorderEnds: { count: 0, latest: [] } })
   await pick('ถึงวันที่', '2026-12-11')
   expect(main()).not.toContain('เลิกค้างรับเข้า')
+})
+
+const chosen: LotChoice = { id: 40, at: '2026-12-28T03:00:00Z', staffId: 2, staffName: 'สมมติ สอง', productId: 3, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', soldAt: '2026-12-26T18:00:00Z', boxExpiresOn: '2026-11-30', lotNo: 'MADE-UP 1', receivedOn: '2026-12-28', recordedOn: '2026-12-28', qty: 1200, undoneQty: 0, unfit: ['expired_before_sale', 'received_after_sale'] }
+test('BUY-04/S124 BUY-04/S125 BUY-04/S127 who chose a lot despite a warning, which, how many, when, what it said, and what was taken out again', async () => {
+  const title = 'เลือก Lot ให้ของค้างทั้งที่มีคำเตือน'
+  const latest: LotChoice[] = [
+    { ...chosen, id: 43, staffId: 9, staffName: null, lotNo: null, receivedOn: null, undoneQty: 1200, unfit: ['received_after_sale', 'made_up' as 'named_other_lot'] },
+    { ...chosen, id: 42, undoneQty: 1100, unfit: ['box_day_differs', 'lot_day_unknown', 'undone_by_hand'] },
+    { ...chosen, id: 41, unfit: ['named_other_lot', 'named_lot_was_held'] },
+    chosen,
+  ]
+  list = (params) => ({ items: [item(params.has('page') ? 1 : 2)], people: [person(2)], ...days, ...(!params.has('page') && { next: '9.2', lotChoices: { count: 1234, latest } }) })
+  await open()
+  await push('ดูเพิ่ม')
+  const [sold, by] = ['ขาย 27 ธ.ค. 2569 01:00', 'สมมติ สอง28 ธ.ค. 2569 10:00']
+  const what = `Made-up A 1 สมมติLot MADE-UP 1${sold}`
+  expect(rowsOf(title)).toEqual([
+    [`Made-up A 1 สมมติLot ไม่ทราบ${sold}`, '1,200 เม็ดถอนแล้ว', 'ไม่ทราบชื่อ (เลข 9)28 ธ.ค. 2569 10:00', 'ไม่ทราบวันที่รับ เข้าระบบเมื่อ 28 ธ.ค. 2569 หลังวันที่ขาย (27 ธ.ค. 2569)ไม่ทราบเหตุ โหลดหน้าใหม่ แล้วดูอีกครั้ง'],
+    [what, '1,200 เม็ดถอนแล้ว 1,100 เม็ด', by, 'วันหมดอายุไม่ตรงกับบนกล่องที่คนขายใส่ (30 พ.ย. 2569)ไม่ทราบวันหมดอายุของ Lot นี้ แต่คนขายใส่วันบนกล่องไว้ (30 พ.ย. 2569)คนถอนรายการนี้ออกจาก Lot นี้ หรือ Lot ที่เลขและวันหมดอายุเหมือนกันแล้ว'],
+    [what, '1,200 เม็ด', by, 'คนขายบอกว่าหยิบ Lot อื่นคนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่'],
+    [what, '1,200 เม็ด', by, 'หมดอายุก่อนวันที่ขาย (27 ธ.ค. 2569)รับเข้าเมื่อ 28 ธ.ค. 2569 หลังวันที่ขาย (27 ธ.ค. 2569)'],
+  ])
+  for (const said of ['แสดง 4 ครั้งล่าสุดจาก 1,234 ครั้ง', 'นับวันที่เลือก ไม่ใช่วันที่ขาย', 'มีเฉพาะที่คุณทำเอง']) expect(main()).toContain(said)
+  list = () => ({ items: [], people: [], ...days, lotChoices: { count: 1, latest: [chosen] } })
+  await pick('ถึงวันที่', '2026-12-10')
+  expect([rowsOf(title).length, main().includes('ครั้งล่าสุดจาก')]).toEqual([1, false])
+  list = () => ({ items: [], people: [], ...days, lotChoices: { count: 0, latest: [] } })
+  await pick('ถึงวันที่', '2026-12-11')
+  expect(main()).not.toContain(title)
 })

@@ -251,7 +251,7 @@ const choices = choice.columns([
   choice.display({ id: 'what', header: 'สินค้าและ Lot', cell: ({ row: { original } }) => <span className="wrap-anywhere">{productName(original)}<Under>Lot {original.lotNo ?? UNKNOWN}</Under><Under>ขาย {formatDateTime(original.soldAt)}</Under></span> }),
   choice.display({ id: 'qty', header: 'จำนวน', cell: ({ row: { original: { qty, undoneQty, baseUnit } } }) => <>{count(qty)} {baseUnit}{undoneQty > 0 && <Under>ถอนแล้ว{undoneQty < qty && ` ${count(undoneQty)} ${baseUnit}`}</Under>}</> }),
   choice.display({ id: 'who', header: 'ใครเลือก เมื่อไร', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}<Under>{formatDateTime(original.at)}</Under></span> }),
-  choice.display({ id: 'why', header: 'โปรแกรมเตือนว่า', cell: ({ row: { original } }) => <ul className="list-disc pl-5 wrap-anywhere whitespace-normal">{original.unfit.map((why) => <li key={why}>{unfitText(why, original, original)}</li>)}</ul> }),
+  choice.display({ id: 'why', header: 'โปรแกรมเตือนว่า', cell: ({ row: { original } }) => <ul className="list-disc pl-5 text-left wrap-anywhere whitespace-normal">{original.unfit.map((why) => <li key={why}>{unfitText(why, original, original)}</li>)}</ul> }),
 ])
 
 const item = columnsOf<OwnerListItem>()

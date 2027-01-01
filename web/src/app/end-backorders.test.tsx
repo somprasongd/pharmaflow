@@ -229,6 +229,21 @@ test('BUY-04/S107 without an answer nobody knows, and the same goes again with t
   expect([sent.length, new Set(sent.map((each) => JSON.stringify(each))).size, dialogs().length]).toEqual([4, 1, 0])
 })
 
+test.each([[1200, 'ตอนนี้ค้าง 1,200 เม็ด เลิกใหม่ได้'], [3, 'ตอนนี้ค้าง 3 เม็ด เลิกใหม่ได้'], [0, 'ตอนนี้ค้าง 0 เม็ด']])('BUY-04/S129 no answer, somebody took it back, and the same goes again: it says so and that %i wait, not that it ended', async (left, said) => {
+  await open()
+  await begin()
+  await push('เลิกค้าง 5 เม็ด')
+  replies = [refusal('end_undone', { available: left }), done(left)]
+  await push('ส่งอีกครั้ง')
+  expect(dialog()).toContain(`การเลิกค้างนี้บันทึกไปแล้ว แต่มีคนย้อนในภายหลัง ${said}`)
+  expect([dialog()!.includes(isLost), main()!.includes('เลิกค้างแล้ว 5 เม็ด'), new Set(sent.map(({ key }) => key)).size, leaves(), dialogs()[0]!.contains(document.activeElement)]).toEqual([false, false, 1, true, true])
+  if (!left) return expect([document.querySelector('[role=dialog] [type=submit]'), dialog()!.includes('เลิกใหม่ได้')]).toEqual([null, false])
+  await choose(field(qty), `${left}`)
+  await click(find('[role=dialog] [type=submit]'))
+  await settle()
+  expect([sent.length, new Set(sent.map(({ key }) => key)).size, dialogs().length]).toEqual([3, 2, 0])
+})
+
 test('BUY-04/S108 fewer wait than when it was opened: it says how many, keeps what was typed, and another try has another key', async () => {
   await open()
   await begin('1000', 'นับผิด สมมติ')
