@@ -90,7 +90,7 @@ const fillIDs = "select m.id::text from stock.stock_movement m where m.backorder
 
 // Line 1 sold 5 before its lot came in, and customers may have brought some of that back.
 func TestUndoAFill(t *testing.T) {
-	for _, way := range []string{"program", "person"} {
+	for _, way := range []string{"program", "person", "receipt"} {
 		for _, came := range []int32{0, 2, 5} {
 			for _, lot := range []string{"for sale", "nothing left", "expired", "held", "some held", "voided"} {
 				what := fmt.Sprintf("%s, came back %d, %s", way, came, lot)
@@ -108,6 +108,9 @@ func TestUndoAFill(t *testing.T) {
 				case "person":
 					s.stocked(t, of)
 					equal(t, what, s.chooses(t, helper, 9, 1, 1, 5), "1")
+				case "receipt":
+					s.stocked(t, on(of, "2026-03-11"))
+					equal(t, what, s.fillsLate(t, helper, 9, helper.Staff, Came{[]int64{1}, []int64{1}}), "1 closed, 0 partly, 0 open")
 				}
 				if came > 0 {
 					s.brings(t, back, 1, 1, 1, Sellable, came)
@@ -211,7 +214,7 @@ func TestNotFilledAgainByItself(t *testing.T) {
 	equal(t, "BUY-04/S80 what the list says", got+"|"+s.toChoose(t, owner, 1), "1 undone_by_hand 3|1 undone_by_hand 3, 1 Made-up 1 2099-01-01 false 2026-03-01 9 [undone_by_hand]")
 	s.comes(t, lot(2, new("made-UP1"), "2099-01-01", "2026-03-01"))
 	s.comes(t, lot(3, new("MADE-UP 1"), "2099-01-01", "2026-03-11"))
-	equal(t, "BUY-04/S80 one that says the same", rows(t, pool, waits), "1 3")
+	equal(t, "BUY-04/S80 BUY-04/S87 one that says the same, and the button of the receipt", rows(t, pool, waits)+"|"+s.toFill(t, Came{[]int64{1}, []int64{3}})+"|"+s.fillsLate(t, owner, 2, 1, Came{[]int64{1}, []int64{3}}), "1 3|0 lines, 0 partly, 0 later|problem: nothing_to_fill")
 	equal(t, "BUY-04/S80 a person may, who has read it", s.chooses(t, owner, 3, 1, 1, 1)+"|"+s.chooses(t, owner, 4, 1, 1, 1, notThis), "unfit_other [undone_by_hand]|1")
 	_, _ = fmt.Sscan(strings.Split(rows(t, pool, fillIDs), ", ")[1], &first)
 	equal(t, "BUY-04/S69 that was undone too, and is sent again", s.chooses(t, owner, 4, 1, 1, 1, notThis)+"|"+s.undoes(t, owner, 5, first, 1, "x1")+"|"+s.chooses(t, owner, 4, 1, 1, 1, notThis)+"|"+rows(t, pool, waits), "1|sellable|fill_undone 3|1 3")

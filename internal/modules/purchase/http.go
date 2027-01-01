@@ -131,6 +131,11 @@ func (h handlers) DecidePriceProposal(ctx context.Context, r purchaseapi.DecideP
 	return purchaseapi.DecidePriceProposal204Response{}, h.s.decide(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }
 
+func (h handlers) FillSoldFromGoodsReceipt(ctx context.Context, r purchaseapi.FillSoldFromGoodsReceiptRequestObject) (purchaseapi.FillSoldFromGoodsReceiptResponseObject, error) {
+	out, err := h.s.fillSold(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, r.Body.StaffId)
+	return purchaseapi.FillSoldFromGoodsReceipt200JSONResponse(out), err
+}
+
 func (h handlers) CorrectGoodsReceipt(ctx context.Context, r purchaseapi.CorrectGoodsReceiptRequestObject) (purchaseapi.CorrectGoodsReceiptResponseObject, error) {
 	out, short, err := h.s.correctReceipt(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, r.Body.Reason)
 	if errors.Is(err, errGoodsGone) {

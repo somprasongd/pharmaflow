@@ -8,6 +8,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { Tabs } from '@/ui/tabs'
 import { useFocusKept } from '@/ui/use-focus-kept'
+import { LateFill } from './late-fill'
 import { voidedText } from './receipt-draft'
 import { ReceiptList } from './receipt-list'
 import { receiptKey, ReceiptView, useProducts, useReceipt, type LotEditor } from './receipt-view'
@@ -31,6 +32,8 @@ type ReceiptsPageProps = {
   /** Goes on with a draft. */
   onDraft?: (id: number) => void
   lotEditor?: LotEditor
+  /** Who is here. Not there: nobody may say here that what was sold came from a receipt. */
+  staffId?: number
   /** What was sold and waits for a lot. The page that puts this together with the stock gives it. */
   backorders?: ReactNode
 }
@@ -64,8 +67,8 @@ const waits = 'backorders'
 
 const says = { draft: 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า', confirmed: 'รับเข้าแล้ว ดูได้อย่างเดียว', voided: 'ใบนี้ถูกยกเลิกแล้ว ของออกจากสต็อกแล้ว ดูได้อย่างเดียว' }
 
-type OneProps = { id: number; onBack: () => void; onOpen: (id: number) => void } & Pick<ReceiptsPageProps, 'mayVoid' | 'seesCosts' | 'onDecide' | 'onDraft' | 'lotEditor'>
-function One({ id, onBack, onOpen, mayVoid = false, seesCosts, onDecide, onDraft = onOpen, lotEditor }: OneProps) {
+type OneProps = { id: number; onBack: () => void; onOpen: (id: number) => void } & Pick<ReceiptsPageProps, 'mayVoid' | 'seesCosts' | 'onDecide' | 'onDraft' | 'lotEditor' | 'staffId'>
+function One({ id, onBack, onOpen, mayVoid = false, seesCosts, onDecide, onDraft = onOpen, lotEditor, staffId }: OneProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = useReceipt(id, 'read', true, seesCosts)
   const [asking, setAsking] = useState<'void' | 'correct'>()
@@ -105,6 +108,7 @@ function One({ id, onBack, onOpen, mayVoid = false, seesCosts, onDecide, onDraft
       {data?.voided && <div className="flex flex-wrap items-center gap-2"><StatusBadge kind="warn">ยกเลิกแล้ว</StatusBadge><p className="min-w-0 wrap-anywhere">{voidedText(data.voided)}</p></div>}
       {data && <p role="status" className="font-semibold">{isConfirmed && lotEditor ? `รับเข้าแล้ว แก้ได้เฉพาะเลข Lot และวัน${mayVoid ? ' อย่างอื่นกด “แก้ใบ”' : ''}` : says[data.status]}{data.replaces && ` · มาแทนใบ ${data.replaces.receiptNo ?? ''}`}</p>}
       {onDecide && isConfirmed && data.priceOutcomes?.some(({ outcome }) => outcome === 'proposed') && <div><Button variant="secondary" onClick={onDecide}>ดูข้อเสนอราคาที่รอตัดสิน</Button></div>}
+      {data?.status === 'confirmed' && staffId !== undefined && <LateFill receipt={data} staffId={staffId} onSend={() => { keepFocus(); setSaid(undefined) }} onSaid={setSaid} />}
       {data && <ReceiptView receipt={data} lotEditor={isConfirmed ? lotEditor : undefined} />}
       {data && asking && <VoidReceipt receipt={data} isCorrecting={asking === 'correct'} keyRef={key} wasLost={wasLost} onDraft={onDraft} onClose={close} />}
     </>

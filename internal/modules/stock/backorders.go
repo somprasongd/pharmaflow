@@ -60,7 +60,7 @@ func waitingNow(ctx context.Context, r db.Reader, products []int64) ([]waitingOn
 	if err != nil {
 		return nil, err
 	}
-	isMerged, lots, toShare, fits := map[int64]bool{}, map[int64][]stockdb.LotsHereRow{}, []stockdb.LotsToFillRow{}, map[int64]int32{}
+	isMerged, lots, toShare, given := map[int64]bool{}, map[int64][]stockdb.LotsHereRow{}, []stockdb.LotsToFillRow{}, map[int64]int32{}
 	for _, u := range units {
 		isMerged[u.Product] = u.Main != nil
 	}
@@ -69,10 +69,10 @@ func waitingNow(ctx context.Context, r db.Reader, products []int64) ([]waitingOn
 			toShare = append(toShare, toFill(l))
 		}
 	}
-	share(waiting, toShare, func(backorder, _ int64, qty int32) { fits[backorder] += qty })
+	share(waiting, toShare, fits, func(backorder, _ int64, qty int32) { given[backorder] += qty })
 	all := make([]waitingOne, len(waiting))
 	for i, b := range waiting {
-		one := waitingOne{WaitingForRow: b, fits: fits[b.ID], why: stockapi.BackorderWhyMerged}
+		one := waitingOne{WaitingForRow: b, fits: given[b.ID], why: stockapi.BackorderWhyMerged}
 		if !isMerged[b.ProductID] {
 			one.lots = slices.DeleteFunc(slices.Clone(lots[b.ProductID]), func(l stockdb.LotsHereRow) bool { return l.Qty == 0 })
 			one.why = whyWaiting(one, len(lots[b.ProductID]) > 0)

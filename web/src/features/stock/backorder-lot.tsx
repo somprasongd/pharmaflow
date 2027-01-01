@@ -31,10 +31,10 @@ function unansweredOf(client: QueryClient) {
 /** The key is kept only on this page, so after that another try is a new one. */
 const lost = 'ถ้าล็อกจอหรือโหลดหน้าใหม่ไปแล้ว ให้ดูจำนวนที่ค้างก่อนเลือกใหม่'
 
-type ChooseLotProps = { backorder: Backorder; /** Who is here. */ staffId: number; /** With what to say about it on the page. */ onClose: (said?: string) => void }
+type ChooseLotProps = { backorder: Backorder; /** Who is here. */ staffId: number; /** What opened it may be gone by then: somebody else was first. */ focusAfter: () => HTMLElement | null; /** With what to say about it on the page. */ onClose: (said?: string) => void }
 
 /** From which lot goods came that were sold before it was known. Nothing is chosen for somebody, also when there is one lot. Opened again, it goes on with what has no answer yet. */
-export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
+export function ChooseLot({ backorder, staffId, focusAfter, onClose }: ChooseLotProps) {
   const client = useQueryClient()
   const unanswered = unansweredOf(client)
   const { data, error, isFetching, refetch } = useQuery({
@@ -124,7 +124,7 @@ export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
 
   return (
     <ConfirmDialog title={`เลือก Lot: ${productName(backorder)}`} description={<><span className="block font-semibold text-foreground">ค้าง {isGone ? '0' : n(now.qty)} · วันบนกล่อง {formatDate(now.boxExpiresOn)}</span>ขาย {formatDateTime(now.soldAt)}</>}
-      confirm={unsure ? 'ส่งอีกครั้ง' : mayConfirm ? (lot && count ? `มาจาก Lot นี้ ${n(count)}` : 'มาจาก Lot นี้') : undefined} cancel={mayConfirm ? 'ไม่ทำ' : 'ปิด'} onConfirm={send} onCancel={close}>
+      confirm={unsure ? 'ส่งอีกครั้ง' : mayConfirm ? (lot && count ? `มาจาก Lot นี้ ${n(count)}` : 'มาจาก Lot นี้') : undefined} cancel={mayConfirm ? 'ไม่ทำ' : 'ปิด'} onConfirm={send} onCancel={close} focusAfter={focusAfter}>
       <div ref={body} tabIndex={-1} className="flex flex-col gap-4">
         {unsure ? (
           <Notice kind="unknown" title="ไม่ทราบว่าบอก Lot แล้วหรือยัง">ส่งเมื่อ {formatDateTime(unsure.at)} ว่า {n(unsure.request.qty)} มาจาก Lot {unsure.lotNo ?? UNKNOWN} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ บันทึกครั้งเดียว · {lost}</Notice>

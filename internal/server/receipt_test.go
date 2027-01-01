@@ -488,7 +488,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
 	}
-	const lots, fill = list + "/1/lots", list + "/1/fill"
+	const lots, fill, sold = list + "/1/lots", list + "/1/fill", "/api/goods-receipts/99/fill-sold"
 	today := time.Now().In(time.FixedZone("", 7*60*60)).Format(time.DateOnly)
 	const filled, undo = "/api/backorder-fills", `{"qty":2,"to":"sellable","staffId":1,"reason":"สมมติ ผิดล็อต"}`
 	says := func(staff, qty int) string {
@@ -509,6 +509,9 @@ func TestBackordersThroughHTTP(t *testing.T) {
 		{"BUY-04/S41 nobody", at(1, 0, firstKey), "POST", fill, says(helper, 2), 401, ""},
 		{"BUY-04/S41 another shop", at(2, 4, firstKey), "POST", fill, says(4, 2), 404, `"backorder_not_found"`},
 		{"BUY-04/S39 without a key", at(1, helper, ""), "POST", fill, says(helper, 2), 400, ""},
+		{"BUY-04/S76 from a receipt, may not receive", at(1, seller, firstKey), "POST", sold, `{"staffId":3}`, 403, ""},
+		{"BUY-04/S74 from a receipt, without a key", at(1, helper, ""), "POST", sold, `{"staffId":2}`, 400, ""},
+		{"BUY-04/S76 from a receipt that is not there", at(1, helper, firstKey), "POST", sold, `{"staffId":2}`, 404, `"receipt_not_found"`},
 		{"BUY-04/S37 more than the lot has", at(1, helper, firstKey), "POST", fill, says(helper, 3), 409, `{"available":2,"code":"not_enough","message":"`},
 		{"BUY-04/S37", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
 		{"BUY-04/S39 again", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
