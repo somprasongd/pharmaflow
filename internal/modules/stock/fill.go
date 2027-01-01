@@ -46,7 +46,7 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
 		{UnfitUndone, slices.Contains(b.UndoneLots, l.ID) || plain(l.LotNo) != "" && slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
-		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld && !(isNamed && Why(b.Why) == LotOfAnother)}, // since then the two count as one
+		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld && (!isNamed || Why(b.Why) != LotOfAnother)}, // since then the two count as one
 		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},
 		{UnfitNoDay, b.OnBox != "" && l.Expires == ""},
@@ -203,7 +203,7 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 	// It came back before the lot did, and was of the product of the lot then.
 	isBefore := func(l *stockdb.LotsCameSinceRow, b *stockdb.CameBackApartRow) bool {
 		at := l.CreatedAt.Time
-		return b.ProductID == l.ProductID && !b.CreatedAt.Time.After(at) && !(b.Since.Valid && b.Since.Time.After(at)) && !(b.Until.Valid && b.Until.Time.Before(at))
+		return b.ProductID == l.ProductID && !b.CreatedAt.Time.After(at) && (!b.Since.Valid || !b.Since.Time.After(at)) && (!b.Until.Valid || !b.Until.Time.Before(at))
 	}
 	// And the lot was in the shop by the day of the sale.
 	fits := func(l *stockdb.LotsCameSinceRow, b *stockdb.CameBackApartRow) bool {
