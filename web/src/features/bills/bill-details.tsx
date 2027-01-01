@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { BillAddedProduct, BillDetails as Details, BillLine, BillReturns } from '@/api/api.gen.schemas'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { BillAddedProduct, BillCostPart, BillDetails as Details, BillLine, BillReturns } from '@/api/api.gen.schemas'
 import { getBill, getBillReturns, getGetBillQueryKey, getGetBillReturnsQueryKey } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -15,7 +15,7 @@ import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from '@/ui/return-mone
 import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
-import { classWords, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
+import { classWords, costNotes, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
 /** Lets somebody say which product of the shop it is that a line sold. The program hands it in: the products belong to another part. */
@@ -48,7 +48,9 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   // One that was not known came to an end, also by itself: what can come back is not what it was.
   const known = mine.filter(({ outcome }) => outcome.is !== 'unknown').map((each) => each.id).join()
   const { refetch: reload } = back
-  useEffect(() => { if (known) void reload() }, [known, reload])
+  // What came back is in the costs of the bill too.
+  const again = useCallback(() => { void reload(); void refetch() }, [reload, refetch])
+  useEffect(() => { if (known) again() }, [known, again])
   const isReady = !!giver && !!data && !!back.data && !back.error && !back.data.why && restOf(back.data).length > 0 && !!returns.untold && !mine.length
   const begin = (what: typeof doing) => { opener.current = document.activeElement; setDoing(what) }
   const ended = (text?: string, isUnsure = false) => {
@@ -84,7 +86,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
           onKnown: () => setCame((all) => ({ ...all, [asking.line]: undefined })),
           onReload: async () => { const now = await refetch(); return now.isSuccess ? now.data.lines.find(({ line }) => line === asking.line) : undefined },
         })}
-        {doing && giver && data && back.data && <ReturnDialog billId={id} billNo={data.bill.no} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
+        {doing && giver && data && back.data && <ReturnDialog billId={id} billNo={data.bill.no} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={again} onClose={() => setDoing(undefined)}
           focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : region.current)} />}
       </DialogContent>
     </Dialog>
@@ -93,7 +95,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
 
 const askedWords = { all: 'ถามครบทุกเรื่อง', some: 'ถามบางเรื่อง', none: 'ไม่ได้ถาม', unknown: UNKNOWN }
 
-function Whole({ bill, lines, costs, payments, roundingSatang, reasons, asked, added, onQueue }: Details & { added: (line: BillLine) => ReactNode; onQueue: () => void }) {
+function Whole({ bill, lines, costs, costParts, payments, roundingSatang, reasons, asked, added, onQueue }: Details & { added: (line: BillLine) => ReactNode; onQueue: () => void }) {
   const { check } = bill
   return (
     <>
@@ -108,7 +110,7 @@ function Whole({ bill, lines, costs, payments, roundingSatang, reasons, asked, a
         ...(asked ? [['ซักประวัติ', askedWords[asked]] as [string, string]] : []),
       ]} />
       <Part title="รายการ">
-        {lines.length ? <DataTable label="รายการในบิล" columns={costs ? withCosts : columns} rows={lines.map((line, i) => ({ ...line, cost: costs?.[i], added: added(line) }))} rowKey={({ line }) => `${line}`} /> : <p>บิลไม่บอกว่ามีรายการใด</p>}
+        {lines.length ? <DataTable label="รายการในบิล" columns={costs ? withCosts : columns} rows={lines.map((line, i) => ({ ...line, cost: costs?.[i], part: costParts?.[i], added: added(line) }))} rowKey={({ line }) => `${line}`} /> : <p>บิลไม่บอกว่ามีรายการใด</p>}
       </Part>
       <Part title="การชำระ">
         {payments.length ? <ul className="flex list-disc flex-col gap-1 pl-5 wrap-anywhere">{payments.map((each, i) => <li key={i}>{payWords(each)}</li>)}</ul> : <p>บิลไม่บอกว่ารับเงินเท่าไร</p>}
@@ -149,7 +151,7 @@ function Added({ its: { canMerge, productId, mergedInto: main, nextWhys, makesOt
   )
 }
 
-const column = columnsOf<BillLine & { cost: string | null | undefined; added: ReactNode }>()
+const column = columnsOf<BillLine & { cost: string | null | undefined; part: BillCostPart | undefined; added: ReactNode }>()
 const number = { number: true }
 const shown = [
   column.accessor('name', { header: 'ชื่อที่พิมพ์', cell: ({ getValue, row: { original } }) => <span className="wrap-anywhere">{called(getValue()) || UNKNOWN}{original.isNotCompared && <span className="block text-sm">ตรวจกับประวัติไม่ได้ เพราะเครื่องไม่รู้ตัวยาครบ</span>}{original.check?.hasBarcode && <span className="block text-sm">บาร์โค้ดนี้ตอนนี้เป็นของ {called(original.check.hasBarcode)}</span>}{original.check?.barcodeOfDrug && <span className="block text-sm">บาร์โค้ดที่เครื่องส่งตอนเพิ่มสินค้านี้เป็นของ {called(original.check.barcodeOfDrug)}</span>}{classWords(original).map((each) => <span key={each} className="block text-sm">{each}</span>)}{original.added}</span> }),
@@ -160,4 +162,4 @@ const shown = [
   column.display({ id: 'lots', header: 'Lot', cell: ({ row: { original } }) => <span className="wrap-anywhere">{lotsOf(original).map((each, i) => <span key={i} className="block">{each}</span>)}</span> }),
 ]
 const columns = column.columns(shown)
-const withCosts = column.columns([...shown, column.display({ id: 'cost', header: 'ทุนทั้งบรรทัด', meta: number, cell: ({ row: { original } }) => costOf(original.cost) })])
+const withCosts = column.columns([...shown, column.display({ id: 'cost', header: 'ทุนทั้งบรรทัด', meta: number, cell: ({ row: { original } }) => <>{costOf(original.cost)}{costNotes(original.part).map((each) => <span key={each} className="block font-sans text-sm font-normal whitespace-normal">{each}</span>)}</> })])

@@ -458,6 +458,55 @@ func (q *Queries) FilledAtReceipt(ctx context.Context, arg FilledAtReceiptParams
 	return i, err
 }
 
+const filledSince = `-- name: FilledSince :many
+select b.ref, coalesce(sum(f.qty), 0)::integer as qty, coalesce(sum(f.known), 0)::integer as known, coalesce(trim_scale(sum(f.cost))::text, '0')::text as cost, coalesce(sum(d.qty), 0)::integer as dropped
+from stock.backorder b
+  cross join lateral (select -sum(m.qty_delta) as qty, -sum(m.qty_delta) filter (where l.unit_cost is not null) as known, -sum(m.qty_delta * l.unit_cost) as cost
+    from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id where m.shop_id = b.shop_id and m.backorder_id = b.id) f
+  cross join lateral (select sum(p.qty) as qty from stock.backorder_drop p where p.shop_id = b.shop_id and p.backorder_id = b.id) d
+where b.shop_id = $1::bigint and b.ref = any ($2::text[]) group by b.ref
+`
+
+type FilledSinceParams struct {
+	Shop int64
+	Refs []string
+}
+
+type FilledSinceRow struct {
+	Ref     string
+	Qty     int32
+	Known   int32
+	Cost    string
+	Dropped int32
+}
+
+// What filled the backorders of these lines of bills, less what was taken back of that. known: how many of qty are of lots with a cost, and cost is of those, in satang. dropped: what came back without a lot.
+func (q *Queries) FilledSince(ctx context.Context, arg FilledSinceParams) ([]FilledSinceRow, error) {
+	rows, err := q.db.Query(ctx, filledSince, arg.Shop, arg.Refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FilledSinceRow
+	for rows.Next() {
+		var i FilledSinceRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.Qty,
+			&i.Known,
+			&i.Cost,
+			&i.Dropped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findLotMove = `-- name: FindLotMove :one
 select d.id, d.lot_id, d.from_status, d.to_status, d.qty, d.reason, d.created_at from stock.lot_move d where d.shop_id = $1::bigint and d.event_id = $2
 `

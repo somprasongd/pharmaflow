@@ -1,4 +1,4 @@
-import type { BillInList, BillLine, BillLot, BillPayment } from '@/api/api.gen.schemas'
+import type { BillCostPart, BillInList, BillLine, BillLot, BillPayment } from '@/api/api.gen.schemas'
 import { withDigits } from '@/ui/answers'
 import { formatDate, formatDateTime, isReady } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
@@ -48,7 +48,7 @@ export function priceOf({ setPriceSatang: set, totalSatang: total, qty, unitName
 const lotOf = ({ lotNo, expiresOn, isCorrected, qty }: BillLot) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)} จำนวน ${count(qty)} หน่วยฐาน${isCorrected ? ' · มีคนแก้ Lot นี้หลังรับเข้า' : ''}`
 export function lotsOf({ lots, qtyBase }: BillLine) {
   const left = qtyBase === null ? null : qtyBase - lots.reduce((n, { qty }) => n + qty, 0)
-  return [...lots.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : [])]
+  return [...lots.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ตอนขายไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : [])]
 }
 const wordIn = (options: Options, code: string | undefined) => options.find(([each]) => each === code)?.[1] ?? (called(code ?? null) || UNKNOWN)
 /** What somebody said at the till that the product is, and what it is now, to compare (test/scenarios/POS-03.md, S112). What it is now only for who sees why a bill waits. */
@@ -65,6 +65,11 @@ export function costOf(text: string | null | undefined) {
   const [, minus = '', whole, part = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text ?? '') ?? []
   return whole === undefined ? UNKNOWN : `${minus}${bahtOf(Number(whole))}${part.replace(/0+$/, '')}`
 }
+/** Why the cost is not only that of the lots at the sale. */
+export const costNotes = (part: BillCostPart | undefined) => [
+  ...(part?.laterQty ? [`เติมทุนของ ${count(part.laterQty)} หน่วยฐานจากใบรับที่มาทีหลัง`] : []),
+  ...(part?.returnedQty ? [`ไม่รวม ${count(part.returnedQty)} หน่วยฐานที่คืนก่อนรับเข้า`] : []),
+]
 export const payWords = ({ method, channel, amountSatang, tenderedSatang, changeSatang, confirmerId, confirmerName }: BillPayment) => [
   `${called(channel) || methodOf(method)} ${satang(amountSatang)}`,
   ...(method === 'cash' || tenderedSatang !== null || changeSatang !== null ? [`รับมา ${satang(tenderedSatang)}`, `เงินทอน ${satang(changeSatang)}`] : []),
