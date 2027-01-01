@@ -3,7 +3,7 @@ import { changeCustomer, findCustomers } from '@/api/customer'
 import { inTime, plainText, resultOf } from '@/ui/answers'
 import { EditForm, type Doubt } from '@/ui/edit-form'
 import { TextField } from '@/ui/form-fields'
-import { phoneOf } from './phone'
+import { isWhole, phoneOf } from './phone'
 
 const names = { name: 'ชื่อ', phone: 'เบอร์' }
 type Typed = Record<keyof typeof names, string>
@@ -14,7 +14,7 @@ const asKept = (field: keyof Typed, typed: string) => (field === 'name' ? plainT
 /** Whether another file has this phone. That is no error: a family shares one. */
 async function doubt({ phone }: Typed, seen: Customer): Promise<Doubt | undefined> {
   const digits = phoneOf(phone)
-  if (phone === seen.phone || digits === seen.phone || digits.length < 9) return undefined // what is no whole phone the server refuses by itself
+  if (phone === seen.phone || digits === seen.phone || !isWhole(phone)) return undefined // what is no whole phone the server refuses by itself
   const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
   if (answer?.status !== 200) return { kind: 'block', title: 'ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้', lines: [resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การแก้แฟ้มต้องต่อกับเซิร์ฟเวอร์'] }
   const { customers, isMore } = answer.data
@@ -26,7 +26,7 @@ async function doubt({ phone }: Typed, seen: Customer): Promise<Doubt | undefine
   }
 }
 
-type EditCustomerProps = { seen: Customer; /** What the server has now. */ look: () => Promise<Customer | undefined>; onDone: () => void; onCancel: () => void }
+type EditCustomerProps = { seen: Customer; /** What the server has now. */ look: () => Promise<Customer | undefined>; onDone: () => void; onCancel: (isOld: boolean) => void }
 
 export function EditCustomer({ seen, look, onDone, onCancel }: EditCustomerProps) {
   return (
