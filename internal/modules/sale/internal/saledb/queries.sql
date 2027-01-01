@@ -104,10 +104,11 @@ order by o.created_at desc, o.id desc limit sqlc.arg(most)::integer;
 insert into sale.sale_other (sale_id, content, parties, has_all_parties, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sqlc.arg(parties), sqlc.arg(has_all_parties), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
 
 -- name: LineCosts :many
--- What all of each line cost, in satang. An empty text: the cost of a part of it is not known, such as of what the lots lacked.
-select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
+-- What the lots of each line of these bills cost when it was sold, in satang. taken: how many came from lots, and known: from those with a cost. Only for CostsNow.
+select l.sale_id, l.id, l.qty_base, coalesce(sum(t.qty_base), 0)::integer as taken, coalesce(sum(t.qty_base) filter (where t.unit_cost is not null), 0)::integer as known,
+  coalesce(trim_scale(sum(t.qty_base * t.unit_cost))::text, '0')::text as cost
 from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
-where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) group by l.shop_id, l.id order by l.position;
+where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = any (sqlc.arg(sales)::bigint[]) group by l.shop_id, l.id order by l.sale_id, l.position;
 
 -- name: ListChecks :many
 -- Line 0: the whole bill. Not what is about a return of it.

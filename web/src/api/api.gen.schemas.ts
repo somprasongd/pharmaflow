@@ -920,6 +920,16 @@ export interface BillLine {
 }
 
 /**
+ * In the base unit. Both are 0 when the cost is not known
+ */
+export interface BillCostPart {
+  /** How many got their lot, and with it their cost, from a receipt after the sale */
+  laterQty: number;
+  /** How many came back before they had a lot. They are not in the cost */
+  returnedQty: number;
+}
+
+/**
  * Null: not known
  */
 export interface BillPayment {
@@ -975,8 +985,10 @@ export interface BillDetails {
      */
   roundingSatang: number | null;
   lines: BillLine[];
-  /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs */
+  /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs */
   costs?: (string | null)[];
+  /** What to say about each of costs. There when costs is */
+  costParts?: BillCostPart[];
   payments: BillPayment[];
   /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
