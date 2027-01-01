@@ -1170,6 +1170,27 @@ type CustomerBillPage struct {
 	Next *string `json:"next,omitempty"`
 }
 
+// CustomerInSet defines model for CustomerInSet.
+type CustomerInSet struct {
+	Key  openapi_types.UUID `json:"key"`
+	Name string             `json:"name"`
+
+	// Phone Only digits. Null: not known
+	Phone *string `json:"phone"`
+}
+
+// CustomerSet defines model for CustomerSet.
+type CustomerSet struct {
+	// Customers All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none
+	Customers  *[]CustomerInSet `json:"customers"`
+	DeviceId   int64            `json:"deviceId"`
+	ServerTime time.Time        `json:"serverTime"`
+	ShopId     int64            `json:"shopId"`
+
+	// Version Another one whenever anything in customers is another, and never otherwise
+	Version string `json:"version"`
+}
+
 // CutoffInSet defines model for CutoffInSet.
 type CutoffInSet struct {
 	// Minute As in CutoffTime
@@ -2402,6 +2423,12 @@ type ListForOwnerParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// GetCustomerSetParams defines parameters for GetCustomerSet.
+type GetCustomerSetParams struct {
+	// Have The version that the device keeps. With the same one there are no customers in the answer, and with any other text there are
+	Have *string `form:"have,omitempty" json:"have,omitempty"`
+}
+
 // GetDrugSetParams defines parameters for GetDrugSet.
 type GetDrugSetParams struct {
 	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
@@ -2516,6 +2543,9 @@ type ServerInterface interface {
 	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
 	// (POST /api/sale-set/changes)
 	GetSaleSetChanges(c fiber.Ctx) error
+	// GetCustomerSet The customers that this device can find without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/customers)
+	GetCustomerSet(c fiber.Ctx, params GetCustomerSetParams) error
 	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/drugs)
 	GetDrugSet(c fiber.Ctx, params GetDrugSetParams) error
@@ -3213,6 +3243,43 @@ func (siw *ServerInterfaceWrapper) GetSaleSetChanges(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// GetCustomerSet operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomerSet(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCustomerSetParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "have" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "have", query, &params.Have, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter have: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetCustomerSet(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetDrugSet operation middleware
 func (siw *ServerInterfaceWrapper) GetDrugSet(c fiber.Ctx) error {
 
@@ -3468,6 +3535,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/api/sale-set/changes", wrapper.GetSaleSetChanges)
 
 	router.Get(options.BaseURL+"/api/sale-set/drugs", wrapper.GetDrugSet)
+
+	router.Get(options.BaseURL+"/api/sale-set/customers", wrapper.GetCustomerSet)
 
 }
 
@@ -4046,6 +4115,35 @@ func (response GetSaleSetChangesdefaultJSONResponse) VisitGetSaleSetChangesRespo
 	return ctx.JSON(&response.Body)
 }
 
+type GetCustomerSetRequestObject struct {
+	Params GetCustomerSetParams
+}
+
+type GetCustomerSetResponseObject interface {
+	VisitGetCustomerSetResponse(ctx fiber.Ctx) error
+}
+
+type GetCustomerSet200JSONResponse CustomerSet
+
+func (response GetCustomerSet200JSONResponse) VisitGetCustomerSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetCustomerSetdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetCustomerSetdefaultJSONResponse) VisitGetCustomerSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetDrugSetRequestObject struct {
 	Params GetDrugSetParams
 }
@@ -4250,6 +4348,9 @@ type StrictServerInterface interface {
 	// GetSaleSetChanges What is not as in the set that this device keeps, for whoever may ask for the whole set. It changes nothing
 	// (POST /api/sale-set/changes)
 	GetSaleSetChanges(ctx context.Context, request GetSaleSetChangesRequestObject) (GetSaleSetChangesResponseObject, error)
+	// GetCustomerSet The customers that this device can find without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/customers)
+	GetCustomerSet(ctx context.Context, request GetCustomerSetRequestObject) (GetCustomerSetResponseObject, error)
 	// GetDrugSet What this device checks drugs with, without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/drugs)
 	GetDrugSet(ctx context.Context, request GetDrugSetRequestObject) (GetDrugSetResponseObject, error)
@@ -4882,6 +4983,33 @@ func (sh *strictHandler) GetSaleSetChanges(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(GetSaleSetChangesResponseObject); ok {
 		if err := validResponse.VisitGetSaleSetChangesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetCustomerSet operation middleware
+func (sh *strictHandler) GetCustomerSet(ctx fiber.Ctx, params GetCustomerSetParams) error {
+	var request GetCustomerSetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetCustomerSet(ctx.Context(), request.(GetCustomerSetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomerSet")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetCustomerSetResponseObject); ok {
+		if err := validResponse.VisitGetCustomerSetResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

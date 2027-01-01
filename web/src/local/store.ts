@@ -33,6 +33,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { printed: 'id, bill' },
   // The same as above, so that no page from before a reason went with a bill (bill-send.ts) sends one without it, and leaves the reason here.
   { bills: 'id, state, epoch, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]' },
+  // Who was in this shop lately (customer-store.ts).
+  { customers: 'key' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
@@ -88,10 +90,10 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
   }
   /** All that act does is kept, or nothing. Every use of the store goes through here, and always ends with an answer. On a full disk it is done
    *  once more after there is room, so act changes nothing but the store. Also to read: Chrome does not open the store then.
-   *  UnknownError is what is left of that when Chrome made room by itself meanwhile. */
-  async function inOne<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>): Promise<T | Failed> {
+   *  UnknownError is what is left of that when Chrome made room by itself meanwhile. isWorthRoom: false: it is not, and it only fails then. */
+  async function inOne<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>, isWorthRoom = true): Promise<T | Failed> {
     const done = await once(mode, tables, act)
-    const isFull = mayGiveRoom && isFailed(done) && (done.because === 'no_room' || done.error === 'UnknownError')
+    const isFull = mayGiveRoom && isWorthRoom && isFailed(done) && (done.because === 'no_room' || done.error === 'UnknownError')
     return isFull && (await giveRoom?.()) ? once(mode, tables, act) : done
   }
   async function once<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>): Promise<T | Failed> {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { canSearch, isUnfinished, phoneOf } from './phone'
+import { canSearch, isPhone, isUnfinished, phoneOf } from './phone'
 
 // The same as in TestOnePhone in internal/modules/customer/customer_test.go. All are made up.
 test.each([
@@ -13,3 +13,7 @@ test.each([
   ['6680000000', true, true], ['668000000', true, true], ['020000000', true, false], ['+66 80 000 000', true, true], ['+66 80 000 0000', true, false],
   ['+66800', false, true], ['+1200', false, true], ['+668', false, false],
 ])('CUS-01/S24 %s: it can be asked %s, and lacks some %s', (typed, asks, lacks) => { expect([canSearch(typed), isUnfinished(typed)]).toEqual([asks, lacks]) })
+
+test.each([['080\u00a0000\u00a00000', '0800000000'], ['\u200b080-000-0000\u2060', '0800000000'], ['\ufeff+66\u00a080 000 0000', '0800000000'], ['+685\u00a0000000\u200b', '685000000']])('CUS-01/S29 %j, as it was pasted, is %s', (pasted, phone) => {
+  expect([isPhone(pasted), phoneOf(pasted), canSearch(pasted)]).toEqual([true, phone, true])
+})

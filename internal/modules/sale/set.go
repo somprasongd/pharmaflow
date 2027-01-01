@@ -114,7 +114,11 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 
 // inTurn reads for the device of who in one view of the data, after what that device asked for before.
 func (s *Service) inTurn(ctx context.Context, who db.Actor, read func(context.Context, db.Reader) error) error {
-	end, err := s.sets.take(ctx, who.Device)
+	return s.inTurnOf(ctx, &s.sets, who, read)
+}
+
+func (s *Service) inTurnOf(ctx context.Context, its *turns, who db.Actor, read func(context.Context, db.Reader) error) error {
+	end, err := its.take(ctx, who.Device)
 	if err != nil {
 		return err
 	}
