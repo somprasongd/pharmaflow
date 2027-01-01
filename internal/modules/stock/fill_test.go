@@ -51,6 +51,12 @@ func TestUnfit(t *testing.T) {
 		}, UnfitWasHeld},
 		{"S19 not here", named(LotNotHere, "", ""), UnfitOtherLot},
 		{"S20 the day after", func(_ *stockdb.WaitingForRow, l *stockdb.LotsToFillRow) { l.ReceivedOn = "2026-03-11" }, UnfitCameAfter},
+		{"S80 somebody undid it", func(b *stockdb.WaitingForRow, _ *stockdb.LotsToFillRow) {
+			b.Undone = []string{"other\n", "MADE UP-1\n2026-12-31"}
+		}, UnfitUndone},
+		{"S80 another day, and another number", func(b *stockdb.WaitingForRow, _ *stockdb.LotsToFillRow) {
+			b.Undone = []string{"Made Up-1\n2026-12-30", "\n2026-12-31"}
+		}, ""},
 		{"S21 of another product", func(_ *stockdb.WaitingForRow, l *stockdb.LotsToFillRow) { l.ProductID = 2 }, UnfitMerged},
 	} {
 		b, l := sale, lot

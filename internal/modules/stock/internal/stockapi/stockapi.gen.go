@@ -28,6 +28,7 @@ const (
 	BackorderWhyNotReceived       BackorderWhy = "not_received"
 	BackorderWhyOnlyHeld          BackorderWhy = "only_held"
 	BackorderWhyReceivedAfterSale BackorderWhy = "received_after_sale"
+	BackorderWhyUndoneByHand      BackorderWhy = "undone_by_hand"
 )
 
 // Valid indicates whether the value is a known member of the BackorderWhy enum.
@@ -54,6 +55,8 @@ func (e BackorderWhy) Valid() bool {
 	case BackorderWhyOnlyHeld:
 		return true
 	case BackorderWhyReceivedAfterSale:
+		return true
+	case BackorderWhyUndoneByHand:
 		return true
 	default:
 		return false
@@ -137,6 +140,7 @@ const (
 	LotUnfitNamedLotWasHeld   LotUnfit = "named_lot_was_held"
 	LotUnfitNamedOtherLot     LotUnfit = "named_other_lot"
 	LotUnfitReceivedAfterSale LotUnfit = "received_after_sale"
+	LotUnfitUndoneByHand      LotUnfit = "undone_by_hand"
 )
 
 // Valid indicates whether the value is a known member of the LotUnfit enum.
@@ -153,6 +157,8 @@ func (e LotUnfit) Valid() bool {
 	case LotUnfitNamedOtherLot:
 		return true
 	case LotUnfitReceivedAfterSale:
+		return true
+	case LotUnfitUndoneByHand:
 		return true
 	default:
 		return false
@@ -177,7 +183,7 @@ type Backorder struct {
 	StrengthText *string   `json:"strengthText"`
 	TradeName    string    `json:"tradeName"`
 
-	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 	Why BackorderWhy `json:"why"`
 }
 
@@ -191,7 +197,7 @@ type BackorderBill struct {
 
 // BackorderConflict defines model for BackorderConflict.
 type BackorderConflict struct {
-	// Available Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has
+	// Available Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone
 	Available *int32 `json:"available,omitempty"`
 
 	// Code As in Problem
@@ -208,8 +214,63 @@ type BackorderConflict struct {
 type BackorderCount struct {
 	Count int32 `json:"count"`
 
-	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+	// Why The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 	Why BackorderWhy `json:"why"`
+}
+
+// BackorderFill defines model for BackorderFill.
+type BackorderFill struct {
+	BaseUnit string `json:"baseUnit"`
+
+	// Bill Only there for who may open it with getBill
+	Bill *BackorderBill `json:"bill,omitempty"`
+
+	// ByName Who chose the lot. Not there: nobody did, see receipt, or it is not known
+	ByName *string `json:"byName,omitempty"`
+
+	// CanUndo So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot
+	CanUndo int32 `json:"canUndo"`
+
+	// ExpiresOn Null: not known
+	ExpiresOn *string   `json:"expiresOn"`
+	FilledAt  time.Time `json:"filledAt"`
+	Id        int64     `json:"id"`
+
+	// IsExpired Now
+	IsExpired bool `json:"isExpired"`
+
+	// LotNo Null: not known
+	LotNo     *string `json:"lotNo"`
+	ProductId int64   `json:"productId"`
+
+	// Qty What was filled then, in the base unit
+	Qty int32 `json:"qty"`
+
+	// Receipt The program filled it when this receipt was confirmed
+	Receipt      *BackorderFillReceipt `json:"receipt,omitempty"`
+	SoldAt       time.Time             `json:"soldAt"`
+	StrengthText *string               `json:"strengthText"`
+	TradeName    string                `json:"tradeName"`
+
+	// UndoesTo Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart
+	UndoesTo LotPart                 `json:"undoesTo"`
+	Undone   *BackorderFillWasUndone `json:"undone,omitempty"`
+}
+
+// BackorderFillPage defines model for BackorderFillPage.
+type BackorderFillPage struct {
+	Fills []BackorderFill `json:"fills"`
+
+	// Next For before. Not there: this is the last one
+	Next *int64 `json:"next,omitempty"`
+}
+
+// BackorderFillReceipt The program filled it when this receipt was confirmed
+type BackorderFillReceipt struct {
+	ReceiptId int64 `json:"receiptId"`
+
+	// ReceiptNo Null: not known
+	ReceiptNo *string `json:"receiptNo"`
 }
 
 // BackorderFillRequest defines model for BackorderFillRequest.
@@ -224,6 +285,29 @@ type BackorderFillRequest struct {
 
 	// Unfit What the lot had there when they chose it, all of which they accept
 	Unfit []LotUnfit `json:"unfit"`
+}
+
+// BackorderFillUndone defines model for BackorderFillUndone.
+type BackorderFillUndone struct {
+	At time.Time `json:"at"`
+
+	// To quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+	To LotPart `json:"to"`
+}
+
+// BackorderFillWasUndone defines model for BackorderFillWasUndone.
+type BackorderFillWasUndone struct {
+	At time.Time `json:"at"`
+
+	// ByName Not there: not known
+	ByName *string `json:"byName,omitempty"`
+
+	// IsByHand false: the receipt of the lot was voided
+	IsByHand bool  `json:"isByHand"`
+	Qty      int32 `json:"qty"`
+
+	// Reason Only for who may adjust stock, and of what was undone by hand
+	Reason *string `json:"reason,omitempty"`
 }
 
 // BackorderFilled defines model for BackorderFilled.
@@ -274,7 +358,19 @@ type BackorderPage struct {
 	Next *string `json:"next,omitempty"`
 }
 
-// BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+// BackorderUndoRequest defines model for BackorderUndoRequest.
+type BackorderUndoRequest struct {
+	// Qty canUndo as they saw it: all of it or nothing
+	Qty int32 `json:"qty"`
+
+	// Reason Why, up to 200 characters
+	Reason string `json:"reason"`
+
+	// StaffId Who asked for it, as in LotMoveRequest
+	StaffId int64 `json:"staffId"`
+}
+
+// BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 type BackorderWhy string
 
 // EmptyLotPage defines model for EmptyLotPage.
@@ -583,7 +679,7 @@ type LotMoved struct {
 // LotPart quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
 type LotPart string
 
-// LotUnfit Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+// LotUnfit Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
 type LotUnfit string
 
 // LotValues Null: not known
@@ -688,6 +784,21 @@ type SameLot struct {
 // Id defines model for Id.
 type Id = int64
 
+// ListBackorderFillsParams defines parameters for ListBackorderFills.
+type ListBackorderFillsParams struct {
+	// Q As in listBackorders
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Before next of the answer before
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// UndoBackorderFillParams defines parameters for UndoBackorderFill.
+type UndoBackorderFillParams struct {
+	// IdempotencyKey A new one for each time that somebody says so
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
 // ListBackordersParams defines parameters for ListBackorders.
 type ListBackordersParams struct {
 	// Q Each word is in the name of the product, whatever its spaces and case
@@ -748,6 +859,9 @@ type ListEmptyLotsParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// UndoBackorderFillJSONRequestBody defines body for UndoBackorderFill for application/json ContentType.
+type UndoBackorderFillJSONRequestBody = BackorderUndoRequest
+
 // FillBackorderJSONRequestBody defines body for FillBackorder for application/json ContentType.
 type FillBackorderJSONRequestBody = BackorderFillRequest
 
@@ -759,6 +873,12 @@ type MoveLotJSONRequestBody = LotMoveRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListBackorderFills What was sold before it was known from which lot, and has one now. No cost and no customer, for nobody
+	// (GET /api/backorder-fills)
+	ListBackorderFills(c fiber.Ctx, params ListBackorderFillsParams) error
+	// UndoBackorderFill Say that goods did not come from the lot that they were filled from
+	// (POST /api/backorder-fills/{id}/undo)
+	UndoBackorderFill(c fiber.Ctx, id Id, params UndoBackorderFillParams) error
 	// ListBackorders What this shop sold and nobody knows from which lot, with why. No cost and no customer, for nobody
 	// (GET /api/backorders)
 	ListBackorders(c fiber.Ctx, params ListBackordersParams) error
@@ -805,6 +925,103 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListBackorderFills operation middleware
+func (siw *ServerInterfaceWrapper) ListBackorderFills(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBackorderFillsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", query, &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter q: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListBackorderFills(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// UndoBackorderFill operation middleware
+func (siw *ServerInterfaceWrapper) UndoBackorderFill(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UndoBackorderFillParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.UndoBackorderFill(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListBackorders operation middleware
 func (siw *ServerInterfaceWrapper) ListBackorders(c fiber.Ctx) error {
@@ -1350,9 +1567,82 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/backorders/:id/fill", wrapper.FillBackorder)
 
+	router.Get(options.BaseURL+"/api/backorder-fills", wrapper.ListBackorderFills)
+
+	router.Post(options.BaseURL+"/api/backorder-fills/:id/undo", wrapper.UndoBackorderFill)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ListBackorderFillsRequestObject struct {
+	Params ListBackorderFillsParams
+}
+
+type ListBackorderFillsResponseObject interface {
+	VisitListBackorderFillsResponse(ctx fiber.Ctx) error
+}
+
+type ListBackorderFills200JSONResponse BackorderFillPage
+
+func (response ListBackorderFills200JSONResponse) VisitListBackorderFillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListBackorderFillsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListBackorderFillsdefaultJSONResponse) VisitListBackorderFillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type UndoBackorderFillRequestObject struct {
+	Id     Id `json:"id"`
+	Params UndoBackorderFillParams
+	Body   *UndoBackorderFillJSONRequestBody
+}
+
+type UndoBackorderFillResponseObject interface {
+	VisitUndoBackorderFillResponse(ctx fiber.Ctx) error
+}
+
+type UndoBackorderFill200JSONResponse BackorderFillUndone
+
+func (response UndoBackorderFill200JSONResponse) VisitUndoBackorderFillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type UndoBackorderFill409JSONResponse BackorderConflict
+
+func (response UndoBackorderFill409JSONResponse) VisitUndoBackorderFillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type UndoBackorderFilldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UndoBackorderFilldefaultJSONResponse) VisitUndoBackorderFillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListBackordersRequestObject struct {
 	Params ListBackordersParams
@@ -1739,6 +2029,12 @@ func (response ListLotsdefaultJSONResponse) VisitListLotsResponse(ctx fiber.Ctx)
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListBackorderFills What was sold before it was known from which lot, and has one now. No cost and no customer, for nobody
+	// (GET /api/backorder-fills)
+	ListBackorderFills(ctx context.Context, request ListBackorderFillsRequestObject) (ListBackorderFillsResponseObject, error)
+	// UndoBackorderFill Say that goods did not come from the lot that they were filled from
+	// (POST /api/backorder-fills/{id}/undo)
+	UndoBackorderFill(ctx context.Context, request UndoBackorderFillRequestObject) (UndoBackorderFillResponseObject, error)
 	// ListBackorders What this shop sold and nobody knows from which lot, with why. No cost and no customer, for nobody
 	// (GET /api/backorders)
 	ListBackorders(ctx context.Context, request ListBackordersRequestObject) (ListBackordersResponseObject, error)
@@ -1797,6 +2093,75 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListBackorderFills operation middleware
+func (sh *strictHandler) ListBackorderFills(ctx fiber.Ctx, params ListBackorderFillsParams) error {
+	var request ListBackorderFillsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListBackorderFills(ctx.Context(), request.(ListBackorderFillsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBackorderFills")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListBackorderFillsResponseObject); ok {
+		if err := validResponse.VisitListBackorderFillsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UndoBackorderFill operation middleware
+func (sh *strictHandler) UndoBackorderFill(ctx fiber.Ctx, id Id, params UndoBackorderFillParams) error {
+	var request UndoBackorderFillRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body UndoBackorderFillJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.UndoBackorderFill(ctx.Context(), request.(UndoBackorderFillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UndoBackorderFill")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UndoBackorderFillResponseObject); ok {
+		if err := validResponse.VisitUndoBackorderFillResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListBackorders operation middleware
 func (sh *strictHandler) ListBackorders(ctx fiber.Ctx, params ListBackordersParams) error {

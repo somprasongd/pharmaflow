@@ -121,17 +121,23 @@ func (s *Service) moveLot(ctx context.Context, who db.Actor, lot int64, event [1
 				return err
 			}
 		}
-		if err := audit.Do(ctx, tx, lotMoved, ""); err != nil { // the row has the reason
-			return err
-		}
-		added, err := q.AddLotMove(ctx, stockdb.AddLotMoveParams{Lot: lot, Event: id, FromStatus: string(from), ToStatus: string(to), Qty: in.Qty, Reason: *reason})
-		if db.NoRow(err) { // of a lot of another product, at the same moment
-			return errReused
-		} else if err != nil {
-			return err
-		}
-		out = stockapi.LotMoved{MoveId: added.ID, At: added.CreatedAt.Time}
-		return s.Move(ctx, tx, []Movement{{Ref: fmt.Sprintf("stock.lot_move:%d", added.ID), Type: wayOf(from, to), Lot: lot, From: from, To: to, Qty: in.Qty, Reason: "มีคนย้ายส่วนของล็อต"}})
+		out, err = s.keepMove(ctx, tx, stockdb.AddLotMoveParams{Lot: lot, Event: id, FromStatus: string(from), ToStatus: string(to), Qty: in.Qty, Reason: *reason})
+		return err
 	})
 	return out, err
+}
+
+// keepMove moves it, and keeps who did and why. Lock the product and the lot first.
+func (s *Service) keepMove(ctx context.Context, tx *db.Tx, m stockdb.AddLotMoveParams) (out stockapi.LotMoved, err error) {
+	if err := audit.Do(ctx, tx, lotMoved, ""); err != nil { // the row has the reason
+		return out, err
+	}
+	added, err := stockdb.New(tx).AddLotMove(ctx, m)
+	if db.NoRow(err) { // of a lot of another product, at the same moment
+		return out, errReused
+	} else if err != nil {
+		return out, err
+	}
+	from, to := Status(m.FromStatus), Status(m.ToStatus)
+	return stockapi.LotMoved{MoveId: added.ID, At: added.CreatedAt.Time}, s.Move(ctx, tx, []Movement{{Ref: fmt.Sprintf("stock.lot_move:%d", added.ID), Type: wayOf(from, to), Lot: m.Lot, From: from, To: to, Qty: m.Qty, Reason: "มีคนย้ายส่วนของล็อต"}})
 }

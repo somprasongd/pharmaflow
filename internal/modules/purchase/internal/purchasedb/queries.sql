@@ -105,6 +105,10 @@ select sqlc.arg(receipt)::bigint, unnest(sqlc.arg(lots)::bigint[]), unnest(sqlc.
 -- name: ListUnkept :many
 select u.receipt_id, u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = sqlc.arg(shop)::bigint and u.receipt_id = any (sqlc.arg(receipts)::bigint[]) order by u.receipt_id, u.lot_id, u.status;
 
+-- name: ReceiptsOfLines :many
+select l.id, l.receipt_id, r.receipt_no from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[]);
+
 -- name: CorrectionsOfLines :many
 -- The receipts of these lines that came in place of another one.
 select distinct r.id, r.replaces_id::bigint as replaces_id from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
