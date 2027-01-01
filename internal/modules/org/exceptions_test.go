@@ -26,6 +26,9 @@ var notInTrace = map[string]string{
 	"label.own_revision":  "of the legal entity: this reader never gets its rows, and no save has it together with a row of a shop",
 	"label.own_warning":   "of the legal entity: this reader never gets its rows, and no save has it together with a row of a shop",
 
+	"customer.customer":        "a page of the trace never shows anything of a customer (SYS-06/S27)",
+	"customer.customer_access": "as customer.customer",
+
 	"purchase.supplier":         "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_change":  "the names, tax numbers, phones and addresses that a supplier had",

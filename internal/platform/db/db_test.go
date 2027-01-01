@@ -273,7 +273,9 @@ var (
 		126: `insert into sale.sale_reason (shop_id, bill_event_id, device_id, pin_event_id, gates, staff_id, code, words, is_late) select 1, event_id, device_id, gen_random_uuid(), '{6,7}', 1, c, case when c is null then 'made up' end, false from (select * from sale.sale where shop_id = 1 order by id limit 1) s, unnest(array['made_up', null]) c;`,
 		127: `with m as (insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, l.id, 'sellable', -1, 'sale', b.ref, b.id, 'stock.made_up:124' from (select min(id) as id from stock.lot where shop_id = 1) l, (select * from stock.backorder where shop_id = 1 order by id limit 1) b returning id)
 			insert into stock.backorder_undo (shop_id, event_id, fill_id, qty, to_status, reason, created_by) select 1, gen_random_uuid(), id, 1, 'sellable', 'x', 1 from m;`,
-		128: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, duty_why, approved_hash) select 1, min(id), gen_random_uuid(), 'A', 6, 'duty_approve', now(), 1, sha256('t'), 'right', now(), 'not_in_charge', sha256('x') from org.device where shop_id = 1;`,
+		131: `with c as (insert into customer.customer (legal_entity_id, key, name, phone, created_shop_id, device_id, created_by, updated_by) select 1, gen_random_uuid(), 'made up', '0000000001', 1, min(id), 1, 1 from org.device where shop_id = 1 returning id)
+			insert into customer.customer_access (legal_entity_id, customer_id, owner_entity_id, revoked_at) select 1, id, 1, now() from c;`,
+		132: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, duty_why, approved_hash) select 1, min(id), gen_random_uuid(), 'A', 6, 'duty_approve', now(), 1, sha256('t'), 'right', now(), 'not_in_charge', sha256('x') from org.device where shop_id = 1;`,
 	}
 )
 
