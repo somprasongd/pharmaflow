@@ -172,7 +172,7 @@ test.each<[string, string, string[]]>([
   pages[''] = { backorders: [{ ...one, why: why as BackorderWhy }] }
   await open(['receive-goods', 'adjust-stock'])
   expect(find('main li').textContent).toContain(said)
-  expect(goes()).toEqual(buttons)
+  expect(goes()).toEqual([...buttons, 'เลิกค้าง']) // the last way, also where there is no other
 })
 
 test('BUY-04/S44 who may not adjust the stock gets no way to what is held, and the others lead there', async () => {
