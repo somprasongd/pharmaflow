@@ -3650,7 +3650,7 @@ components:
       required: [count, latest]
       properties:
         count: { type: integer, format: int64, description: "All of them, also those that are not in latest" }
-        latest: { type: array, items: { $ref: "#/components/schemas/LotChoice" }, description: "Up to 50, the newest first" }
+        latest: { type: array, items: { $ref: "#/components/schemas/LotChoice" }, description: "Up to 50: first those with more in unfit than received_after_sale, and then the newest first" }
     LotChoice:
       type: object
       description: "Nothing of it says what something cost or who bought it. What is known of the lot is as it is now"

@@ -356,10 +356,10 @@ test('BUY-04/S124 BUY-04/S125 BUY-04/S127 who chose a lot despite a warning, whi
     [what, '1,200 เม็ด', by, 'คนขายบอกว่าหยิบ Lot อื่นคนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่'],
     [what, '1,200 เม็ด', by, 'หมดอายุก่อนวันที่ขาย (27 ธ.ค. 2569)รับเข้าเมื่อ 28 ธ.ค. 2569 หลังวันที่ขาย (27 ธ.ค. 2569)'],
   ])
-  for (const said of ['แสดง 4 ครั้งล่าสุดจาก 1,234 ครั้ง', 'นับวันที่เลือก ไม่ใช่วันที่ขาย', 'มีเฉพาะที่คุณทำเอง']) expect(main()).toContain(said)
+  for (const said of ['แสดง 4 ครั้งจาก 1,234 ครั้ง', 'เตือนเรื่องอื่นนอกจากรับเข้าหลังวันที่ขายขึ้นก่อน', 'นับวันที่เลือก ไม่ใช่วันที่ขาย', 'มีเฉพาะที่คุณทำเอง']) expect(main()).toContain(said)
   list = () => ({ items: [], people: [], ...days, lotChoices: { count: 1, latest: [chosen] } })
   await pick('ถึงวันที่', '2026-12-10')
-  expect([rowsOf(title).length, main().includes('ครั้งล่าสุดจาก')]).toEqual([1, false])
+  expect([rowsOf(title).length, main().includes('ครั้งจาก')]).toEqual([1, false])
   list = () => ({ items: [], people: [], ...days, lotChoices: { count: 0, latest: [] } })
   await pick('ถึงวันที่', '2026-12-11')
   expect(main()).not.toContain(title)

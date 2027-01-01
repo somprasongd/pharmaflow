@@ -1728,7 +1728,7 @@ type OwnerListLotChoices struct {
 	// Count All of them, also those that are not in latest
 	Count int64 `json:"count"`
 
-	// Latest Up to 50, the newest first
+	// Latest Up to 50: first those with more in unfit than received_after_sale, and then the newest first
 	Latest []LotChoice `json:"latest"`
 }
 

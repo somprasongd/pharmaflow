@@ -40,7 +40,7 @@ func TestWhoChoseALotDespiteAWarning(t *testing.T) {
 	const first, third, fourth, fifth = "1 สมมติ ผู้ช่วย 1 MADE-UP 1 03-09 2026-03-11 5 %d [expired_before_sale received_after_sale]", "3 สมมติ เจ้าของ 1 MADE-UP 1 03-09 2026-03-11 5 %d [expired_before_sale received_after_sale]",
 		"4 สมมติ ผู้ช่วย 1 MADE-UP 1 03-09 2026-03-11 5 %d [expired_before_sale received_after_sale]", "5 สมมติ ผู้ช่วย 1 - 03-09 2026-03-12 5 %d [received_after_sale]"
 	list := func(format string, undone ...any) string { return fmt.Sprintf(format, undone...) }
-	equal(t, "BUY-04/S124 BUY-04/S125 each with all that was against it, the last first, and not the one with nothing", s.chosen(t, owner, nil), list("4, "+fifth+", "+fourth+", "+third+", "+first, 0, 0, 0, 0))
+	equal(t, "BUY-04/S124 BUY-04/S125 BUY-04/S127 each with all that was against it, the last first, the one that only came after the sale at the end, and not the one with nothing", s.chosen(t, owner, nil), list("4, "+fourth+", "+third+", "+first+", "+fifth, 0, 0, 0, 0))
 
 	ids := strings.Split(rows(t, pool, fillIDs), ", ")
 	undo := func(key byte, nth int, qty int32) string {
@@ -51,7 +51,7 @@ func TestWhoChoseALotDespiteAWarning(t *testing.T) {
 	s.brings(t, back, 1, 3, 1, Sellable, 2)
 	s.brings(t, back, 2, 4, 1, Sellable, 2)
 	equal(t, "undone", undo(11, 1, 5)+" "+undo(13, 3, 3)+" "+s.voids(t, 3), "quarantined quarantined [] 1|<nil> 1")
-	equal(t, "BUY-04/S125 all undone, a part after customers brought some back, only brought back, and the receipt voided", s.chosen(t, owner, nil), list("4, "+fifth+", "+fourth+", "+third+", "+first, 5, 0, 3, 5))
+	equal(t, "BUY-04/S125 all undone, a part after customers brought some back, only brought back, and the receipt voided", s.chosen(t, owner, nil), list("4, "+fourth+", "+third+", "+first+", "+fifth, 0, 3, 5, 5))
 	equal(t, "BUY-04/S126 only what this person chose, and another shop", s.chosen(t, owner, new(owner.Staff))+"|"+s.chosen(t, branch, nil), list("1, "+third, 3)+"|0")
 
 	equal(t, "one press for a receipt", s.fillsLate(t, helper, 20, helper.Staff, Came{[]int64{2}, []int64{4}}), "2 closed, 0 partly, 0 open")

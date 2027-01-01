@@ -923,7 +923,7 @@ export interface LotChoice {
 export interface OwnerListLotChoices {
   /** All of them, also those that are not in latest */
   count: number;
-  /** Up to 50, the newest first */
+  /** Up to 50: first those with more in unfit than received_after_sale, and then the newest first */
   latest: LotChoice[];
 }
 

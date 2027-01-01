@@ -1154,7 +1154,7 @@ select f.id, b.product_id, b.sold_at, coalesce(b.box_expires_on::text, '')::text
   coalesce((select sum(v.qty_delta) from stock.stock_movement v where v.shop_id = f.shop_id and v.filled_by = 'stock.backorder_fill:' || f.id and v.type = 'void'), 0)::integer as undone
 from stock.backorder_fill f join stock.backorder b on b.shop_id = f.shop_id and b.id = f.backorder_id join stock.lot l on l.shop_id = f.shop_id and l.id = f.lot_id
 where f.shop_id = $1::bigint and cardinality(f.unfit) > 0 and ($2::bigint is null or f.created_by = $2::bigint) and f.created_at >= $3 and f.created_at < $4
-order by f.created_at desc, f.id desc limit $5::integer
+order by f.unfit <@ array['received_after_sale'], f.created_at desc, f.id desc limit $5::integer
 `
 
 type ListChosenLotsParams struct {
@@ -1181,7 +1181,7 @@ type ListChosenLotsRow struct {
 	Undone     int32
 }
 
-// The lots that people chose for backorders although the program had something against them, the newest first. undone: how many went back to the lot since. total: of all that the filters let through. An empty text: not known.
+// The lots that people chose for backorders although the program had something against them: first those with more against them than that the lot came in after the sale, as one press for a receipt can add 200 with only that (BUY-04/S127), and then the newest. undone: how many went back to the lot since. total: of all that the filters let through. An empty text: not known.
 func (q *Queries) ListChosenLots(ctx context.Context, arg ListChosenLotsParams) ([]ListChosenLotsRow, error) {
 	rows, err := q.db.Query(ctx, listChosenLots,
 		arg.Shop,
