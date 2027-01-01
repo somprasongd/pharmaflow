@@ -17,7 +17,7 @@ import { unfitText } from './backorder-words'
 /** The server looked for the key before it said one of these, so nothing was recorded with it before either. Of fill_undone nothing is left of what was. */
 const sure = ['fill_undone', 'backorder_filled', 'not_enough', 'unfit_other', 'backorder_merged', 'lot_not_found', 'asked_before', 'request_reused']
 /** Every list that shows how much there is of a lot, or what waits for one. */
-export const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(backorders|backorder-fills|held-lots|expiring-lots|pending|products(\/.*)?|bills(\/.*)?)$/.test(`${path}`) })
+export const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(backorders|backorder-fills|backorder-ends|held-lots|expiring-lots|pending|product-balances|products(\/.*)?|bills(\/.*)?)$/.test(`${path}`) })
 
 type Sent = { key: string; request: BackorderFillRequest; /** By the clock of this device. */ at: string; /** As it was chosen. */ lotNo: string | null }
 /** What was sent and has no answer, by backorder. One for each person who unlocks the screen, as what was loaded: Round. */
