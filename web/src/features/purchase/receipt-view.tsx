@@ -85,6 +85,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
     return { ...line, index, name, cost: costs?.[index], lot, onLot: () => { keepFocus(); setSaid(undefined); if (lot) setOpen({ lotId: lot.id, name: `${index + 1}. ${name}` }) } }
   })
   const lacking = status !== 'confirmed' ? [] : rows.filter(({ lotNo, expiresOn }) => !lotNo || !expiresOn)
+  const [taken, again] = [soldBefore ? soldBefore.closed + soldBefore.partly : 0, voided?.waitAgain ?? 0]
   const columns = lots && lotEditor ? withLots : withoutLots
   return (
     <>
@@ -98,7 +99,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       <PriceResults receipt={receipt} nameOf={nameOf} />
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
       {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
-      {status === 'voided' && soldBefore && soldBefore.closed + soldBefore.partly > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(soldBefore.closed + soldBefore.partly)} · ตอนยกเลิกใบ กลับไปค้าง {lines(voided?.waitAgain ?? 0)}</p>}
+      {status === 'voided' && taken + again > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(taken)} · ตอนยกเลิกใบ กลับไปค้าง {lines(again)}{again > taken && ' รวมที่มีคนเลือก Lot ของใบนี้ให้เอง'}</p>}
       {status === 'confirmed' && !!soldBefore?.toKeepApart?.length && (
         <Notice kind="warn" title={`ของที่ลูกค้าคืนก่อนรับเข้า ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
           <ul className="list-disc pl-5 wrap-anywhere">{soldBefore.toKeepApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {qty.toLocaleString('en-US')} {details.lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
