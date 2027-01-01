@@ -422,6 +422,11 @@ select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text 
 from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.id = any (sqlc.arg(lines)::bigint[]) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
 
+-- name: BillsOfLines :many
+-- The bill of each of these lines. only_of: as in ListBills. An empty number of a bill is not known.
+select l.id, s.id as sale_id, coalesce(s.bill_no, '')::text as bill_no from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id
+where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[]) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+
 -- name: BillReturnPayments :many
 select p.return_id, p.method, p.channel, p.amount from sale.sale_return r join sale.sale_return_payment p on p.shop_id = r.shop_id and p.return_id = r.id
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by p.id;

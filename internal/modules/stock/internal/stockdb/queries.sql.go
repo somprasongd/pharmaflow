@@ -43,6 +43,38 @@ func (q *Queries) AddBackorder(ctx context.Context, arg AddBackorderParams) (int
 	return id, err
 }
 
+const addBackorderFill = `-- name: AddBackorderFill :one
+insert into stock.backorder_fill (event_id, backorder_id, lot_id, qty, unfit) values ($1, $2, $3, $4, $5::text[])
+on conflict (shop_id, event_id) do nothing returning id, created_at
+`
+
+type AddBackorderFillParams struct {
+	Event     pgtype.UUID
+	Backorder int64
+	Lot       int64
+	Qty       int32
+	Unfit     []string
+}
+
+type AddBackorderFillRow struct {
+	ID        int64
+	CreatedAt pgtype.Timestamptz
+}
+
+// No row: this shop has another one with this event.
+func (q *Queries) AddBackorderFill(ctx context.Context, arg AddBackorderFillParams) (AddBackorderFillRow, error) {
+	row := q.db.QueryRow(ctx, addBackorderFill,
+		arg.Event,
+		arg.Backorder,
+		arg.Lot,
+		arg.Qty,
+		arg.Unfit,
+	)
+	var i AddBackorderFillRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
 const addFills = `-- name: AddFills :exec
 insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, look, backorder_id, filled_by, created_by)
 select l.id, 'sellable', -f.qty, 'sale', b.ref, case when stock.is_expired(l.exp_date) then 'expired_since' end, b.id, r.ref, $1::bigint
@@ -505,6 +537,38 @@ func (q *Queries) FilledSince(ctx context.Context, arg FilledSinceParams) ([]Fil
 		return nil, err
 	}
 	return items, nil
+}
+
+const findBackorderFill = `-- name: FindBackorderFill :one
+select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at from stock.backorder_fill f where f.shop_id = $1::bigint and f.event_id = $2
+`
+
+type FindBackorderFillParams struct {
+	Shop  int64
+	Event pgtype.UUID
+}
+
+type FindBackorderFillRow struct {
+	ID          int64
+	BackorderID int64
+	LotID       int64
+	Qty         int32
+	Unfit       []string
+	CreatedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) FindBackorderFill(ctx context.Context, arg FindBackorderFillParams) (FindBackorderFillRow, error) {
+	row := q.db.QueryRow(ctx, findBackorderFill, arg.Shop, arg.Event)
+	var i FindBackorderFillRow
+	err := row.Scan(
+		&i.ID,
+		&i.BackorderID,
+		&i.LotID,
+		&i.Qty,
+		&i.Unfit,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const findLotMove = `-- name: FindLotMove :one
@@ -1259,6 +1323,57 @@ func (q *Queries) LotsCameSince(ctx context.Context, arg LotsCameSinceParams) ([
 			&i.Came,
 			&i.Voided,
 			&i.Qty,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lotsHere = `-- name: LotsHere :many
+select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on,
+  b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
+from stock.lot l cross join lateral (select sum(b.qty) as had, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as qty from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
+where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) and b.had > 0 order by l.exp_date nulls last, l.id
+`
+
+type LotsHereParams struct {
+	Shop     int64
+	Products []int64
+}
+
+type LotsHereRow struct {
+	ID         int64
+	ProductID  int64
+	LotNo      string
+	Expires    string
+	ReceivedOn string
+	Qty        int32
+	IsExpired  bool
+}
+
+// LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold.
+func (q *Queries) LotsHere(ctx context.Context, arg LotsHereParams) ([]LotsHereRow, error) {
+	rows, err := q.db.Query(ctx, lotsHere, arg.Shop, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LotsHereRow
+	for rows.Next() {
+		var i LotsHereRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.LotNo,
+			&i.Expires,
+			&i.ReceivedOn,
+			&i.Qty,
+			&i.IsExpired,
 		); err != nil {
 			return nil, err
 		}
@@ -2037,7 +2152,7 @@ func (q *Queries) WaitAgain(ctx context.Context, arg WaitAgainParams) (int64, er
 }
 
 const waitingFor = `-- name: WaitingFor :many
-select b.id, b.product_id, o.qty, b.why, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
+select b.id, b.ref, b.product_id, o.qty, b.why, b.sold_at, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
   coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot c on c.shop_id = b.shop_id and c.id = b.claimed_lot and c.product_id = b.product_id
 where b.shop_id = $1::bigint and b.product_id = any ($2::bigint[]) and o.qty > 0 order by b.sold_at, b.id
@@ -2050,9 +2165,11 @@ type WaitingForParams struct {
 
 type WaitingForRow struct {
 	ID             int64
+	Ref            string
 	ProductID      int64
 	Qty            int32
 	Why            string
+	SoldAt         pgtype.Timestamptz
 	ClaimedLot     *int64
 	OnBox          string
 	SoldOn         string
@@ -2072,9 +2189,11 @@ func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]Waiti
 		var i WaitingForRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Ref,
 			&i.ProductID,
 			&i.Qty,
 			&i.Why,
+			&i.SoldAt,
 			&i.ClaimedLot,
 			&i.OnBox,
 			&i.SoldOn,
@@ -2084,6 +2203,30 @@ func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]Waiti
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitingProducts = `-- name: WaitingProducts :many
+select distinct b.product_id from stock.backorder_left o join stock.backorder b on b.shop_id = o.shop_id and b.id = o.backorder_id where o.shop_id = $1::bigint and o.qty > 0
+`
+
+func (q *Queries) WaitingProducts(ctx context.Context, shop int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, waitingProducts, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var product_id int64
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

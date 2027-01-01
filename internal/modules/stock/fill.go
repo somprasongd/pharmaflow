@@ -21,26 +21,51 @@ const (
 	UnfitCameAfter Unfit = "received_after_sale" // it came into the shop on a later Thai day
 )
 
-// unfit is the only place that says which lot may be what a backorder was, for what fills by itself and for what a screen tells. Days are
-// texts such as 2026-12-31, and the later one is the greater.
+// unfit is the first of unfits. Empty: there is none, so it may be that lot.
 func unfit(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) Unfit {
-	// The rest of a lot may come later, and it is another row then.
-	isItsRest := Why(b.Why) == LotHasTooFew && (b.ClaimedLot != nil && *b.ClaimedLot == l.ID || plain(b.ClaimedNo) != "" && plain(b.ClaimedNo) == plain(l.LotNo) && b.ClaimedExpires != "" && b.ClaimedExpires == l.Expires)
-	switch {
-	case b.ProductID != l.ProductID:
-		return UnfitMerged
-	case Why(b.Why) != LacksStock && !isItsRest:
-		return UnfitOtherLot
-	case b.OnBox != "" && l.Expires == "":
-		return UnfitNoDay
-	case b.OnBox != "" && b.OnBox != l.Expires:
-		return UnfitBoxDay
-	case l.Expires != "" && l.Expires < b.SoldOn:
-		return UnfitExpired
-	case l.ReceivedOn > b.SoldOn:
-		return UnfitCameAfter
+	for _, why := range unfits(b, l) {
+		return why
 	}
 	return ""
+}
+
+// unfits is the only place that says which lot may be what a backorder was, for what fills by itself and for what a screen tells. Days are
+// texts such as 2026-12-31, and the later one is the greater.
+func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
+	// The rest of a lot may come later, and it is another row then.
+	isItsRest := Why(b.Why) == LotHasTooFew && (b.ClaimedLot != nil && *b.ClaimedLot == l.ID || plain(b.ClaimedNo) != "" && plain(b.ClaimedNo) == plain(l.LotNo) && b.ClaimedExpires != "" && b.ClaimedExpires == l.Expires)
+	for _, one := range []struct {
+		why Unfit
+		is  bool
+	}{
+		{UnfitMerged, b.ProductID != l.ProductID},
+		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest},
+		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},
+		{UnfitNoDay, b.OnBox != "" && l.Expires == ""},
+		{UnfitExpired, l.Expires != "" && l.Expires < b.SoldOn},
+		{UnfitCameAfter, l.ReceivedOn > b.SoldOn},
+	} {
+		if one.is {
+			all = append(all, one.why)
+		}
+	}
+	return all
+}
+
+// share gives what waits the lots that may be it, as FillReceived says.
+func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, give func(backorder, lot int64, qty int32)) {
+	of, left := map[int64][]stockdb.LotsToFillRow{}, map[int64]int32{} // by product, so that a long receipt is not read again for each
+	for _, l := range lots {
+		of[l.ProductID], left[l.ID] = append(of[l.ProductID], l), l.Qty
+	}
+	for _, b := range waiting {
+		for _, l := range of[b.ProductID] {
+			if some := min(b.Qty, left[l.ID]); some > 0 && unfit(b, l) == "" {
+				b.Qty, left[l.ID] = b.Qty-some, left[l.ID]-some
+				give(b.ID, l.ID, some)
+			}
+		}
+	}
 }
 
 // plain is the number of a lot as SameLots compares it.
@@ -61,19 +86,10 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 	if err != nil {
 		return err
 	}
-	of := map[int64][]*stockdb.LotsToFillRow{} // by product, so that a long receipt is not read again for each
-	for i := range lots {
-		of[lots[i].ProductID] = append(of[lots[i].ProductID], &lots[i])
-	}
 	fills := stockdb.AddFillsParams{Shop: shop, By: by(tx)}
-	for _, b := range waiting {
-		for _, l := range of[b.ProductID] {
-			if some := min(b.Qty, l.Qty); some > 0 && unfit(b, *l) == "" {
-				b.Qty, l.Qty = b.Qty-some, l.Qty-some
-				fills.Lots, fills.Backorders, fills.Quantities = append(fills.Lots, l.ID), append(fills.Backorders, b.ID), append(fills.Quantities, some)
-			}
-		}
-	}
+	share(waiting, lots, func(backorder, lot int64, qty int32) {
+		fills.Lots, fills.Backorders, fills.Quantities = append(fills.Lots, lot), append(fills.Backorders, backorder), append(fills.Quantities, qty)
+	})
 	if len(fills.Lots) == 0 {
 		return nil
 	}

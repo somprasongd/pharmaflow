@@ -1076,6 +1076,44 @@ func (q *Queries) BillToReturn(ctx context.Context, arg BillToReturnParams) (Bil
 	return i, err
 }
 
+const billsOfLines = `-- name: BillsOfLines :many
+select l.id, s.id as sale_id, coalesce(s.bill_no, '')::text as bill_no from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id
+where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) and ($3::bigint is null or s.seller_id = $3::bigint)
+`
+
+type BillsOfLinesParams struct {
+	Shop   int64
+	Lines  []int64
+	OnlyOf *int64
+}
+
+type BillsOfLinesRow struct {
+	ID     int64
+	SaleID int64
+	BillNo string
+}
+
+// The bill of each of these lines. only_of: as in ListBills. An empty number of a bill is not known.
+func (q *Queries) BillsOfLines(ctx context.Context, arg BillsOfLinesParams) ([]BillsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, billsOfLines, arg.Shop, arg.Lines, arg.OnlyOf)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillsOfLinesRow
+	for rows.Next() {
+		var i BillsOfLinesRow
+		if err := rows.Scan(&i.ID, &i.SaleID, &i.BillNo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const billsOfShifts = `-- name: BillsOfShifts :many
 with x as materialized (
   select ($1::bigint[])[i] as place, o.id, o.device_id, coalesce(o.series, '') as series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,

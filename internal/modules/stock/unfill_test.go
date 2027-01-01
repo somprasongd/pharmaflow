@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +18,13 @@ func undoing(t *testing.T) (s *Service, pool *pgxpool.Pool, back map[TookFrom]in
 	t.Helper()
 	s, pool = setup(t)
 	back = map[TookFrom]int32{}
-	return s.Undoing(func(context.Context, db.Reader, []string, []int64) (map[TookFrom]int32, error) {
-		all := map[TookFrom]int32{}
-		for of, n := range back {
-			all[of] = n
-		}
-		return all, nil
-	}), pool, back
+	return s.Undoing(all(back)), pool, back
+}
+
+func all(back map[TookFrom]int32) CameBack {
+	return func(context.Context, db.Reader, []string, []int64) (map[TookFrom]int32, error) {
+		return maps.Clone(back), nil
+	}
 }
 
 // brings is a customer who brings back some of a line that came from a lot.
@@ -181,4 +182,22 @@ func TestDatabaseAndUndoing(t *testing.T) {
 	equal(t, "BUY-04/S26 nobody knows what came back", said(err), "stock: nobody can say what customers brought back, see Undoing")
 	s.back = back
 	equal(t, "BUY-04/S61 what was undone before does not count", s.voids(t, 1), "[] 1|<nil> 1")
+}
+
+func TestVoidALotThatSomebodyChose(t *testing.T) {
+	back := map[TookFrom]int32{}
+	s, pool := holding(t)
+	s = s.Undoing(all(back))
+	s.soldOn(t, "2026-03-10", out(1, 1, 5))
+	s.stocked(t, on(in(1, 1, 4, nil), "2026-03-11"))
+	equal(t, "BUY-04/S37", s.chooses(t, owner, 1, 1, 1, 4, cameLater), "1")
+	s.brings(t, back, 1, 1, 1, Sellable, 1)
+	equal(t, "BUY-04/S36 before", s.toChoose(t, owner, 1), "1 received_after_sale 1, 1 - - false 2026-03-11 1 [received_after_sale]")
+	equal(t, "BUY-04/S25 its receipt is voided", s.voids(t, 1), "[] 1|<nil> 1")
+	equal(t, "BUY-04/S25 what goes back", rows(t, pool, undone), "sale.sale_line:1 1 sellable 3 1 stock.backorder_fill:1 ยกเลิกใบรับ สมมติ 1")
+	equal(t, "BUY-04/S33 BUY-04/S36 no lot is left, so none can be chosen", s.toChoose(t, owner, 1)+"|"+s.chooses(t, owner, 2, 1, 1, 1, cameLater), "1 not_received 4|not_enough 0")
+	equal(t, "BUY-04/S39 the first request again", s.chooses(t, owner, 1, 1, 1, 4, cameLater)+"|"+rows(t, pool, waits), "1|1 4")
+	s.stocked(t, on(in(2, 1, 9, nil), "2026-03-01"))
+	equal(t, "BUY-04/S37 another lot", s.chooses(t, owner, 2, 1, 2, 5)+"|"+s.chooses(t, owner, 2, 1, 2, 4), "backorder_filled 4|2")
+	equal(t, "BUY-04/S37 what is left", rows(t, pool, waits)+"|"+has(t, pool), "|2 sellable 5")
 }

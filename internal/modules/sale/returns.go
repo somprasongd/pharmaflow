@@ -171,6 +171,26 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 	return all, err
 }
 
+// BillsOf is for the module of the stock (stock.Bills), which shows what was sold before it was received. Of a bill that the caller may not open it gives nothing.
+func BillsOf(ctx context.Context, r db.Reader, refs []string) (map[string]stock.Bill, error) {
+	me, lines := org.CallerOf(ctx), []int64{}
+	if !me.SeesBills() {
+		return nil, nil
+	}
+	for _, ref := range refs {
+		if number, is := strings.CutPrefix(ref, refOfLine); is {
+			line, _ := strconv.ParseInt(number, 10, 64) // the database takes no other
+			lines = append(lines, line)
+		}
+	}
+	rows, err := saledb.New(r).BillsOfLines(ctx, saledb.BillsOfLinesParams{Shop: me.Shop, Lines: lines, OnlyOf: viewing(me).asks().OnlyOf})
+	all := map[string]stock.Bill{}
+	for _, row := range rows {
+		all[refOf(row.ID)] = stock.Bill{ID: row.SaleID, No: orNull(row.BillNo)}
+	}
+	return all, err
+}
+
 // CameBack is for the module of the stock (stock.CameBack), which undoes what filled a backorder. It is a number, so it does not matter who asks.
 func CameBack(ctx context.Context, r db.Reader, refs []string, lots []int64) (map[stock.TookFrom]int32, error) {
 	lines := []int64{}
