@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { enoughRoom } from './disk.mjs'
 import { goResults } from './go-results.mjs'
-import { root, testDatabase, testZone, together } from './run.mjs'
+import { goTimeout, root, testDatabase, testZone, together } from './run.mjs'
 import { vitestRun } from './web-tests.mjs'
 
 // make verify gives a name and the packages to test, and runs only the Go tests. Go keeps results apart for each -skip, so a
@@ -25,7 +25,7 @@ const { from, address } = testDatabase()
 if (packages.length || !name) console.log(`เขตเวลาของการทดสอบ: ${testZone.TZ}`)
 if (packages.length) console.log(`ฐานข้อมูลของการทดสอบ Go: ${from}`)
 await together([
-  ...(packages.length ? [['go', ['test', '-json', `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
+  ...(packages.length ? [['go', ['test', '-json', goTimeout, `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
   ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web'), env: { ...process.env, ...testZone } }]]),
 ])
 // go test says nothing about these, or that the package has no tests.

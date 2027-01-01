@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { golangciLint } from './pinned.mjs'
-import { bin, git, refuse, run, testZone } from './run.mjs'
+import { bin, git, goTimeout, refuse, run, testZone } from './run.mjs'
 import { scenarioProblems } from './scenarios.mjs'
 
 const go = (f) => /^(cmd|internal|db|api|test\/cases|tools\/boundaries)\/|\.go$|^go\.(mod|sum)$|^design-system\/tokens\.mjs$/.test(f)
@@ -51,7 +51,7 @@ export function checks(root, zone = testZone) {
     { name: 'test scenario', run: () => { const p = scenarioProblems(root); if (p.length) refuse(p.join('\n')) } },
     ...systems.map((system) => ({ name: `lint โค้ด Go สำหรับ ${system}`, reads: (f) => go(f) || f === '.golangci.yml', run: () => lintGo(root, system, './...') })),
     // Reads the whole repo through other commands, which the Go cache does not notice.
-    { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', '-count=1', './tools/...'], { env: env() }) },
+    { name: 'ขอบเขตส่วนงาน', reads: go, run: () => run(root, 'go', ['test', goTimeout, '-count=1', './tools/...'], { env: env() }) },
     { name: 'ชนิดของโค้ดเว็บ', reads: web, run: () => node('web', bin('typescript', 'tsc'), '--noEmit')() },
     { name: 'lint โค้ดเว็บ', reads: web, run: () => node('web', bin('oxlint'), '--config', '.oxlintrc.json', '--deny-warnings', 'src')() },
     // The two steps above allow what a screen may use. The rules of a sale know no screen, network, database or clock.

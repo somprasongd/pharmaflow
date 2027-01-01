@@ -16,7 +16,7 @@ import (
 func listed(t *testing.T, s *Service, who db.Actor, most int) (lines string) {
 	t.Helper()
 	if err := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) error {
-		found, err := ListFromTill(ctx, r, most)
+		found, err := ListFromTill(ctx, r, most, time.Minute)
 		lines = fmt.Sprintf("%d, compared %t", found.N, found.IsCompared)
 		if found.Cut > 0 {
 			lines += fmt.Sprintf(", cut %d", found.Cut)
@@ -43,7 +43,6 @@ func listed(t *testing.T, s *Service, who db.Actor, most int) (lines string) {
 
 // Every name here is made up, and what is like a drug is like one of the shop.
 func TestWhatWaitsFromTillsOneByOne(t *testing.T) {
-	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	s, d := setup(t)
 	exec(t, d.Owner, tills)
 	if got := listed(t, s, owner, 20); got != "0, compared true" {
@@ -130,7 +129,7 @@ func TestComparingHasOneLimit(t *testing.T) {
 			if by == 0 {
 				ctx = hurried{ctx}
 			}
-			got, err := ListFromTill(ctx, slow, 20)
+			got, err := ListFromTill(ctx, slow, 20, CompareWithin)
 			if got.N != 1 || len(got.All) != 1 || got.IsCompared || slow.asked > most || slow.isMore {
 				t.Errorf("POS-03/S121 each question comes %v late: %+v, %+v", by, got, slow)
 			}
@@ -142,7 +141,6 @@ func TestComparingHasOneLimit(t *testing.T) {
 }
 
 func TestMoreFromTillsThanAreCompared(t *testing.T) {
-	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	s, d := setup(t)
 	one := bare(ptr("drug"))
 	one.TradeName = "Madeupol"

@@ -61,7 +61,7 @@ test('gate/S3 a change to the gate runs everything from the start', async (t) =>
   r.commit('start')
   r.git('branch', '--force', 'main')
   r.write('Makefile', 'x:\n')
-  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: a.test.ts', 'vulnerabilities', 'build'])
+  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'all web tests: a.test.ts', 'vulnerabilities', 'goTests', 'build'])
 })
 
 test('gate/S8 the pass and the screen say that the owner must be asked', async (t) => {

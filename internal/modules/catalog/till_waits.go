@@ -28,6 +28,9 @@ type TillWaits struct {
 // MostCompared is how many of them are compared with the names of drugs: those that wait longest.
 const MostCompared = 200
 
+// CompareWithin is how long a shop waits for that, so that it does not use up the time of its caller.
+const CompareWithin = 900 * time.Millisecond
+
 // toRead is the time that ListFromTill leaves for what else it reads, of what its caller gives it.
 const toRead = 500 * time.Millisecond
 
@@ -41,7 +44,8 @@ type Waiting struct {
 
 // ListFromTill gives those named like a drug, those with an everyday word that is also in the name of one, and then the
 // others. In each group what waits longest is first, and what another shop added is last: where it stands says nothing of when.
-func ListFromTill(ctx context.Context, r db.Reader, most int) (out Waiting, err error) {
+// Comparing the names may take as long as limit: CompareWithin, and longer in a test that is not about the time.
+func ListFromTill(ctx context.Context, r db.Reader, most int, limit time.Duration) (out Waiting, err error) {
 	q, shop := catalogdb.New(r), r.Actor().Shop
 	if out.N, err = CountFromTill(ctx, r); err != nil || out.N == 0 {
 		return Waiting{N: out.N, IsCompared: true}, err
@@ -56,7 +60,6 @@ func ListFromTill(ctx context.Context, r db.Reader, most int) (out Waiting, err 
 			names[i] = []*string{&row.TradeName, row.NameTh, row.GenericName}
 		}
 	}
-	limit := 900 * time.Millisecond
 	if end, ok := ctx.Deadline(); ok {
 		limit = min(limit, time.Until(end)-toRead)
 	}

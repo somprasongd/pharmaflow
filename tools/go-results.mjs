@@ -1,10 +1,11 @@
 // Reads what go test -json writes and prints what go test prints, for test.mjs. go test says that a package
 // passed when all its tests were skipped, or when none ran.
 import { createInterface } from 'node:readline'
+import { goLimit } from './run.mjs'
 
-// go test cuts a package off after 10 minutes, and then names only the test that ran at that moment. A package that is on
-// its way there says so before, because nobody sees how long a package that passed took.
-const half = 300
+// go test cuts a package off at goLimit, and then names only the test that ran at that moment. A package that is on
+// its way there says so long before, because nobody sees how long a package that passed took.
+const slow = 300
 
 /** Returns false when a package passed without one test that ran. */
 export async function goResults(stream, log = console.log) {
@@ -35,12 +36,12 @@ export async function goResults(stream, log = console.log) {
       good = false
       log(`ไม่มีการทดสอบใดได้รันใน ${e.Package}`)
     } else if (skipped.length) log(`ข้าม ${skipped.length} ข้อใน ${e.Package}: ${skipped.join(', ')}`)
-    if (e.Elapsed > half || said.some(([, text]) => text.startsWith('panic: test timed out'))) {
+    if (e.Elapsed > slow || said.some(([, text]) => text.startsWith('panic: test timed out'))) {
       // The parts of a test run at the same time and wait for each other, so only the whole test says where the time went.
       const slowest = [...began].filter(([name]) => !name.includes('/'))
         .map(([name, time]) => took.has(name) ? { name, seconds: took.get(name), end: '' } : { name, seconds: (Date.parse(e.Time) - Date.parse(time)) / 1000, end: ' (ยังไม่จบ)' })
         .sort((a, b) => b.seconds - a.seconds).slice(0, 5)
-      log(`ช้า ${e.Package} ใช้ ${Math.round(e.Elapsed)} วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: ${slowest.map((one) => `${one.name} ${one.seconds.toFixed(1)}${one.end}`).join(', ')}`)
+      log(`ช้า ${e.Package} ใช้ ${Math.round(e.Elapsed)} วินาที go test ตัดที่ ${goLimit} วินาที ข้อที่นานที่สุด: ${slowest.map((one) => `${one.name} ${one.seconds.toFixed(1)}${one.end}`).join(', ')}`)
     }
     packages.delete(e.Package)
   }
