@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { MergedProduct, Product, ProductDetails, ProductToSell, ProductUnit, TillProduct } from '@/api/api.gen.schemas'
-import { choose, click, mount } from '@/ui/testing'
+import { choose, click, mount, until } from '@/ui/testing'
 import { rowOf } from './central-copy'
 import { ProductsPage } from './products-page'
 
@@ -15,7 +15,7 @@ const product = (id: number, tradeName: string, details: Partial<ProductDetails>
 })
 const drug = (id: number, legalClass = 'general') => product(id, 'Made-up drug', { kind: 'drug', legalClass, baseUnit: 'แผง' }, { checkedAt: '2026-12-01T00:00:00Z', checkedBy: 'สมมติ เภสัชกร' })
 const add = (productId: number, name: string) => ({ productId, shop: 'สาขาสมมติ', device: 'เครื่องสมมติ 1', saidAt: null, saidBy: null, name, unit: 'ชิ้น', satang: 2550, barcode: null })
-const merged = (more: Partial<MergedProduct> = {}): MergedProduct => ({ mergeId: 7, productId: 1, tradeName: 'Made-up till', strengthText: null, unit: 'กล่อง', factor: 12, mergedAt: '2026-12-30T17:05:00Z', mergedBy: 'สมมติ หนึ่ง', needsClassifier: false, isNoDrug: true, billsWithMainSinceMerge: 1204, ...more })
+const merged = (more: Partial<MergedProduct> = {}): MergedProduct => ({ mergeId: 7, productId: 1, tradeName: 'Made-up till', strengthText: null, unit: 'กล่อง', factor: 12, mergedAt: '2026-12-30T17:05:00Z', mergedBy: 'สมมติ หนึ่ง', needsClassifier: false, needsPharmacist: false, isNoDrug: true, billsWithMainSinceMerge: 1204, ...more })
 const reply = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status })
 const refuse = (code: string, more = {}) => () => reply(code === 'pharmacist_only' ? 403 : 409, { code, message: `คำของ ${code}`, ...more })
 
@@ -60,7 +60,7 @@ const settle = () => act(async () => { await new Promise((done) => setTimeout(do
 const top = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
 const says = () => top()?.textContent ?? ''
 const button = (name: string) => [...top()?.querySelectorAll('button') ?? []].find((each) => each.textContent === name || each.getAttribute('aria-label') === name)
-const push = async (name: string) => { await click(button(name) ?? expect.fail(`no button ${name}`)); await settle() }
+const push = async (name: string) => { await click(await until(() => button(name) ?? expect.fail(`no button ${name}`))); await settle() }
 type Props = Partial<ComponentProps<typeof ProductsPage>>
 /** Finds the products that there are. How it searches is of search-pick.tsx. */
 const finder: Props['finder'] = (onPick) => <>{[1, 2, 3, 4].map((id) => <button key={id} type="button" onClick={() => onPick({ id } as ProductToSell)}>ค้นพบ {id}</button>)}</>
@@ -70,7 +70,7 @@ async function open(name: string, props: Props = {}) {
   await show?.(null) // of before in the same test
   show = await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice finder={finder} stock={stock} {...props} /></QueryClientProvider>)
   await settle()
-  await click([...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? document.body)
+  await click(await until(() => [...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? expect.fail(`no product ${name}`)))
   await settle()
 }
 const same = 'เป็นของเดียวกับสินค้าที่มีอยู่'
@@ -377,12 +377,12 @@ test('POS-03/S196 POS-03/S197 nothing is merged: no such part. Nobody knows: it 
   expect([says().includes('ไม่ทราบว่าแยกแล้วหรือยัง'), button('โหลดค่าตอนนี้') !== undefined]).toEqual([true, true])
 })
 
-test.each([['drug', true, true], ['drug', false, false], ['other', true, false]])('POS-03/S197 splitting from a main product that is %s says that it is sold as no drug again', async (kind, isNoDrug, isTold) => {
+test.each([['drug', true, true], ['drug', false, false], ['other', true, false], ['drug', false, false, true]])('POS-03/S197 POS-03/S236 splitting from a main product that is %s says that it is sold as no drug again, or that it waits', async (kind, isNoDrug, isTold, needsPharmacist = false) => {
   products[2] = product(2, 'Made-up main', { kind })
-  within[2] = [merged({ isNoDrug })]
+  within[2] = [merged({ isNoDrug, needsPharmacist })]
   await open('Made-up main')
   await push('แยก Made-up till ความแรงไม่ทราบ')
-  expect([says().includes('แยกแล้วตัวนั้นขายเป็นของตัวเอง'), says().includes('ขายเป็นของทั่วไปที่ไม่ตรวจยา')]).toEqual([true, isTold])
+  expect([says().includes('แยกแล้วตัวนั้นขายเป็นของตัวเอง'), says().includes('แยกแล้วตัวนั้นขายไม่ได้จนกว่าเภสัชกรยืนยัน'), says().includes('ขายเป็นของทั่วไปที่ไม่ตรวจยา')]).toEqual([!needsPharmacist, needsPharmacist, isTold])
 })
 
 test('POS-03/S198 of one that was merged nothing can be changed, its units are still read, and the main one is one press away', async () => {
