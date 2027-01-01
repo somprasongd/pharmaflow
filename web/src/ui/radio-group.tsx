@@ -26,8 +26,8 @@ export function RadioGroupItem({ className = '', ...rest }: Omit<Radio.Root.Prop
 }
 
 /** Choices that need a picture or a line about each of them. */
-export function RadioCards({ value, onChange, children, ...rest }: { value: string; onChange: (value: string) => void; children: ReactNode; 'aria-label': string }) {
-  return <RadioGroupPrimitive {...rest} value={value} readOnly={useContext(Saving)} onValueChange={onChange} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{children}</RadioGroupPrimitive>
+export function RadioCards({ value, onChange, children, isList, ...rest }: { /** Empty: nothing is chosen. */ value: string; onChange: (value: string) => void; children: ReactNode; /** One under the other, as in a dialog. */ isList?: boolean; 'aria-label': string }) {
+  return <RadioGroupPrimitive {...rest} value={value} readOnly={useContext(Saving)} onValueChange={onChange} className={`grid gap-2 ${isList ? '' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>{children}</RadioGroupPrimitive>
 }
 
 export function RadioCard({ value, children }: { value: string; children: ReactNode }) {

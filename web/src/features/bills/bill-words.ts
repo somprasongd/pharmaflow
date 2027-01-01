@@ -67,7 +67,7 @@ export function costOf(text: string | null | undefined) {
 }
 /** Why the cost is not only that of the lots at the sale. */
 export const costNotes = (part: BillCostPart | undefined) => [
-  ...(part?.laterQty ? [`เติมทุนของ ${count(part.laterQty)} หน่วยฐานจากใบรับที่มาทีหลัง`] : []),
+  ...(part?.laterQty ? [`เติมทุนของ ${count(part.laterQty)} หน่วยฐานที่รู้ Lot ทีหลัง`] : []),
   ...(part?.returnedQty ? [`ไม่รวม ${count(part.returnedQty)} หน่วยฐานที่คืนก่อนรับเข้า`] : []),
 ]
 export const payWords = ({ method, channel, amountSatang, tenderedSatang, changeSatang, confirmerId, confirmerName }: BillPayment) => [
