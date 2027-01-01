@@ -36,8 +36,9 @@ from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any 
 
 -- name: SoldLots :many
 -- What these lines of bills took from each lot, when the bill came and when a backorder was filled since, in the base unit of the line: factor of the lot are one of those, see stock.stock_movement. Lot 0: what still waits for a lot or ended without one, and dropped is what came back without one.
+-- The factor is of what was not undone, which has just one: see not_by of WaitingFor.
 -- Its last day is the first one that the seller said for any of the line, on the box or by a lot of that product here: nobody knows which of them came back. is_held: some of a lot that they said is kept apart now.
-select m.ref, m.lot_id, (-sum(m.qty_delta / m.backorder_factor))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped, false as is_held, l.product_id, max(m.backorder_factor)::integer as factor
+select m.ref, m.lot_id, (-sum(m.qty_delta / m.backorder_factor))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped, false as is_held, l.product_id, (sum(m.qty_delta) / sum(m.qty_delta / m.backorder_factor))::integer as factor
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and (m.type = 'sale' or m.backorder_id is not null) group by m.ref, m.lot_id, l.exp_date, l.product_id having sum(m.qty_delta) <> 0 -- 0: all of it was undone
 union all select b.ref, 0, sum(o.qty + coalesce((select sum(case when d.undoes_id is not null then -d.qty else d.qty end) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and (d.kind <> 'returned' or d.undoes_id is not null)), 0))::integer,

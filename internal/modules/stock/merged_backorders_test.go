@@ -178,6 +178,17 @@ func TestMergedAgainAsAnotherUnit(t *testing.T) {
 	var first int64
 	_, _ = fmt.Sscan(rows(t, pool, "select min(id)::text from stock.stock_movement where backorder_id = 1"), &first)
 	equal(t, "BUY-04/S121 after that is undone", s.undoes(t, owner, 2, first, 1, "ผิดหน่วย สมมติ")+"|"+s.chooses(t, owner, 3, 1, 1, 2, notThis)+"|"+has(t, pool), "sellable|1|1 sellable 11, 2 sellable 1")
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		sold, err := SoldBy(ctx, r, []string{out(1, 2, 1).Ref})
+		lots := ""
+		for _, l := range sold[out(1, 2, 1).Ref].Lots {
+			lots += fmt.Sprintf("%d: %d by %d, ", l.Lot, l.Qty, l.Factor)
+		}
+		equal(t, "BUY-04/S121 what can come back is by 4", lots, "1: 2 by 4, 2: 1 by 4, ")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestToKeepApartOfWhatIsMerged(t *testing.T) {
