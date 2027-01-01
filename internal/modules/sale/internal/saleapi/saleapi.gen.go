@@ -746,7 +746,7 @@ type BillQueueEntry struct {
 	Lines []BillQueueLine `json:"lines"`
 	No    *string         `json:"no"`
 
-	// ReasonCounts Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them
+	// ReasonCounts Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them, but for short next to nothing but below_cost: see closeBillQueueEntry
 	ReasonCounts []BillQueueReasonCount `json:"reasonCounts"`
 
 	// Reasons In the order in which they were found: those of the whole bill, and those of lines

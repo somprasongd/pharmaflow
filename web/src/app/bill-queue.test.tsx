@@ -109,6 +109,13 @@ test('BIL-01/S91 BIL-01/S93 BIL-01/S96 what is wrong stands apart from what nobo
   for (const text of ['ยังไม่เป็นบิล และยังไม่ตัด Stock', 'การปิดรายการไม่ทำให้เป็นบิล', 'ขนาด 1,234 ไบต์']) expect(dialog()).toContain(text)
 })
 
+test.each<[string, string[], boolean]>([['only costs besides', ['short', 'below_cost'], true], ['another reason too', ['short', 'below_cost', 'total_other'], false], ['only costs', ['below_cost'], false]])('BIL-01/S297 the dialog says what closing leaves, with %s', async (_, whys, isLeft) => {
+  pages = [[bill(1, { reasonCounts: whys.map((why) => inLines(why, 1)) })]]
+  await open()
+  await look('A1-1')
+  expect([dialog().includes('การปิดจะปิดเฉพาะเรื่องต่ำกว่าทุน'), dialog().includes('ทำต่อที่แท็บค้างรับเข้า'), dialog().includes('การปิดจะปิดทั้งหมดนี้')]).toEqual([isLeft, isLeft, !isLeft])
+})
+
 test('BIL-01/S94 the next page comes after what was loaded, also when it did not come at first', async () => {
   pages = [[bill(1), bill(2)], [bill(2), bill(3), bill(4)]] // the second one moved while somebody looked
   await open()

@@ -1405,7 +1405,7 @@ export interface BillQueueEntry {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them */
+  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them, but for short next to nothing but below_cost: see closeBillQueueEntry */
   reasonCounts: BillQueueReasonCount[];
   /** In the order in which they were found: those of the whole bill, and those of lines */
   reasons: BillQueueReason[];
