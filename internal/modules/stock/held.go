@@ -43,13 +43,13 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 		if err != nil {
 			return err
 		}
-		moves, err := s.movesOf(ctx, r, lots, nil, movesOfHeld+1)
+		moves, err := s.movesOf(ctx, r, lots, nil, movesOfHeld+1, false)
 		if err != nil {
 			return err
 		} else if err := s.explain(ctx, r, moves); err != nil {
 			return err
 		}
-		same, err := s.movesOfSame(ctx, r, lots)
+		same, hasMore, err := s.movesOfSame(ctx, r, lots)
 		if err != nil {
 			return err
 		}
@@ -61,41 +61,48 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 			its := moves[row.ID]
 			out.Lots = append(out.Lots, stockapi.HeldLot{Id: row.ID, ProductId: row.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, StoragePlace: product.Place,
 				LotNo: row.LotNo, ExpiresOn: known(row.Expires), IsExpired: row.IsExpired, Quarantined: row.Quarantined, ToDestroy: row.ToDestroy,
-				Moves: its[:min(len(its), movesOfHeld)], HasMoreMoves: len(its) > movesOfHeld, SameLotMoves: same[row.ID]})
+				Moves: its[:min(len(its), movesOfHeld)], HasMoreMoves: len(its) > movesOfHeld, SameLotMoves: same[row.ID], HasMoreSameLotMoves: hasMore[row.ID]})
 		}
 		return nil
 	})
 	return out, err
 }
 
-// movesOfSame gives what moved the other lots that say the same and are kept apart, or were when their receipt was voided: up to movesOfHeld of each, the newest first. Without any such lot there is nothing.
-func (s *Service) movesOfSame(ctx context.Context, r db.Reader, lots []int64) (map[int64][]stockapi.LotMove, error) {
+// movesOfSame gives why the other lots that say the same are kept apart, or were when their receipt was voided: up to movesOfHeld of each, and whether there are more. What customers brought back comes last, as it never stops after a recall. Without any such lot there is nothing.
+func (s *Service) movesOfSame(ctx context.Context, r db.Reader, lots []int64) (all map[int64][]stockapi.LotMove, hasMore map[int64]bool, err error) {
 	pairs, err := stockdb.New(r).SameHeld(ctx, stockdb.SameHeldParams{Shop: r.Actor().Shop, Lots: lots})
 	if err != nil || len(pairs) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
-	others, all := []int64{}, map[int64][]stockapi.LotMove{}
+	others := []int64{}
 	for _, p := range pairs {
 		if !slices.Contains(others, p.Lot) {
 			others = append(others, p.Lot)
 		}
 	}
-	moves, err := s.movesOf(ctx, r, others, nil, movesOfHeld)
+	released, err := s.releasedLater(ctx, r, others)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := s.explain(ctx, r, moves); err != nil {
-		return nil, err
+	moves, err := s.movesOf(ctx, r, others, nil, movesOfHeld+1, true)
+	if err != nil {
+		return nil, nil, err
 	}
+	all, hasMore = map[int64][]stockapi.LotMove{}, map[int64]bool{}
 	for _, p := range pairs {
-		all[p.Of] = append(all[p.Of], moves[p.Lot]...)
+		if its := moves[p.Lot]; p.IsNow || !released[p.Lot] {
+			all[p.Of], hasMore[p.Of] = append(all[p.Of], its[:min(len(its), movesOfHeld)]...), hasMore[p.Of] || len(its) > movesOfHeld
+		}
 	}
-	return all, nil
+	if err := s.explain(ctx, r, all); err != nil {
+		return nil, nil, err
+	}
+	return all, hasMore, nil
 }
 
-// movesOf gives what moved these lots in or out of what is kept apart, by their numbers, the newest first.
-func (s *Service) movesOf(ctx context.Context, r db.Reader, lots []int64, before *int64, most int32) (map[int64][]stockapi.LotMove, error) {
-	rows, err := stockdb.New(r).HeldMoves(ctx, stockdb.HeldMovesParams{Shop: r.Actor().Shop, Lots: lots, Before: before, Most: most})
+// movesOf gives what moved these lots in or out of what is kept apart, by their numbers, the newest first. onlyIn: as HeldMoves says.
+func (s *Service) movesOf(ctx context.Context, r db.Reader, lots []int64, before *int64, most int32, onlyIn bool) (map[int64][]stockapi.LotMove, error) {
+	rows, err := stockdb.New(r).HeldMoves(ctx, stockdb.HeldMovesParams{Shop: r.Actor().Shop, Lots: lots, Before: before, Most: most, OnlyIn: onlyIn})
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +157,7 @@ func (s *Service) moves(ctx context.Context, who db.Actor, lot int64, before *in
 		} else if len(found) == 0 {
 			return ErrNoLot
 		}
-		all, err := s.movesOf(ctx, r, []int64{lot}, before, movesOnPage+1)
+		all, err := s.movesOf(ctx, r, []int64{lot}, before, movesOnPage+1, false)
 		if err != nil {
 			return err
 		}

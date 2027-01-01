@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
@@ -20,8 +21,8 @@ type Source struct {
 
 // Place is one part of the lot that a line of a receipt brought in.
 type Place struct {
-	Line int64 // the number in its Ref
-	Part Status
+	Line int64  // the number in its Ref
+	Part Status // empty: the whole line, which is there when somebody changed only the number or the days of the one lot that is its source
 }
 
 // Sources gives that for these lines of receipts. A line that is not there kept nothing apart.
@@ -34,6 +35,9 @@ func SourcesOf(ctx context.Context, r db.Reader, corrections []Correction) (map[
 	for i, p := range placings {
 		for at, source := range p.from {
 			all[Place{receiptLine(corrections[i].Goods[at.line].Ref), at.status}] = source
+		}
+		for line, lot := range p.renumbered {
+			all[Place{Line: receiptLine(corrections[i].Goods[line].Ref)}] = Source{Lots: []int64{lot}, IsSure: true}
 		}
 	}
 	return all, err
@@ -50,6 +54,42 @@ const (
 func receiptLine(ref string) int64 {
 	line, _ := strconv.ParseInt(strings.TrimPrefix(ref, "purchase.goods_receipt_line:"), 10, 64)
 	return line
+}
+
+// releasedLater says it of those of these lots, which were kept apart when their receipt was voided, of which somebody released for sure what came in their place, also some receipts later. The receipts say what came in place of what. Not when it
+// may have been of two lots, or when nobody can tell: then they stay as if nobody had looked at them.
+func (s *Service) releasedLater(ctx context.Context, r db.Reader, lots []int64) (map[int64]bool, error) {
+	if s.sources == nil || len(lots) == 0 {
+		return nil, nil
+	}
+	rows, err := stockdb.New(r).KeptOnArrival(ctx, stockdb.KeptOnArrivalParams{Shop: r.Actor().Shop, Lots: lots})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	lines, before, later, all := []int64{}, map[int64]int64{}, map[int64]int64{}, map[int64]bool{} // before: the one lot that it came in place of
+	for _, row := range rows {
+		lines, later[row.LotID] = append(lines, receiptLine(row.Ref)), row.Later
+	}
+	from, err := s.sources(ctx, r, lines)
+	for i, row := range rows {
+		its, isSure := []int64{}, true
+		for _, part := range []Status{"", Quarantined, ToDestroy} {
+			if source, is := from[Place{lines[i], part}]; is {
+				its, isSure = append(its, source.Lots...), isSure && (source.IsSure || from[Place{Line: lines[i]}].IsSure)
+			}
+		}
+		slices.Sort(its)
+		if its = slices.Compact(its); isSure && len(its) == 1 {
+			before[row.LotID] = its[0]
+		}
+	}
+	for _, row := range rows {
+		// What was put apart in between may be what they released, so that does not count for the lots before.
+		for lot, other := before[row.LotID], int64(0); lot != 0 && row.Released > other; lot = before[lot] {
+			all[lot], other = true, other+later[lot]
+		}
+	}
+	return all, err
 }
 
 // placeOf is where a move of KeepApart put its goods. Line 0: it is another move.
@@ -87,7 +127,7 @@ func (s *Service) explain(ctx context.Context, r db.Reader, moves map[int64][]st
 			lots = append(lots, source.Lots...)
 		}
 		slices.Sort(lots) // one may be the source of two parts, and each comes once
-		if next, err = s.movesOf(ctx, r, slices.Compact(lots), nil, movesOnPage+1); err != nil {
+		if next, err = s.movesOf(ctx, r, slices.Compact(lots), nil, movesOnPage+1, false); err != nil {
 			return err
 		}
 		maps.Copy(h.moves, next)
@@ -149,7 +189,10 @@ func (h *history) find(at Place) *stockapi.LotMoveOrigin {
 	}
 	if len(out.Causes) == 0 {
 		return nil
-	} else if len(out.Causes) > mostCauses {
+	} else if len(out.Causes) > mostCauses { // what customers brought back is left out first, as in movesOfSame
+		slices.SortStableFunc(out.Causes, func(a, b stockapi.LotMove) int {
+			return cmp.Compare(min(1, returnLine(a.Document)), min(1, returnLine(b.Document)))
+		})
 		out.Causes, out.HasMore = out.Causes[:mostCauses], true
 	}
 	out.IsSure = out.IsSure && came == 1 && !out.HasMore

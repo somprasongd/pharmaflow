@@ -47,7 +47,7 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 				return err
 			}
 		}
-		rows, err := q.ReadFills(ctx, in)
+		rows, err := s.readFills(ctx, r, in)
 		if err != nil {
 			return err
 		}
@@ -133,6 +133,23 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 	return out, err
 }
 
+// readFills leaves out of were_held what somebody has released since.
+func (s *Service) readFills(ctx context.Context, r db.Reader, in stockdb.ReadFillsParams) ([]stockdb.ReadFillsRow, error) {
+	rows, err := stockdb.New(r).ReadFills(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	lots := []int64{}
+	for _, f := range rows {
+		lots = append(lots, f.WereHeld...)
+	}
+	released, err := s.releasedLater(ctx, r, lots)
+	for i := range rows {
+		rows[i].WereHeld = slices.DeleteFunc(rows[i].WereHeld, func(lot int64) bool { return released[lot] })
+	}
+	return rows, err
+}
+
 // undoable is what of can is of this one: one, or none.
 func undoable(can []unfill, f stockdb.ReadFillsRow) []unfill {
 	return slices.DeleteFunc(slices.Clone(can), func(u unfill) bool { return u.backorder != f.BackorderID || u.lot != f.LotID || u.by != f.FilledBy })
@@ -147,7 +164,7 @@ func undoesTo(f stockdb.ReadFillsRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) 
 		return stockapi.LotPart(Quarantined), new(stockapi.LotHeld)
 	case f.IsSameHeld:
 		return stockapi.LotPart(Quarantined), new(stockapi.SameLotHeld)
-	case f.WasSameHeld:
+	case len(f.WereHeld) > 0:
 		return stockapi.LotPart(Quarantined), new(stockapi.SameLotWasHeld)
 	}
 	return stockapi.LotPart(Sellable), nil
@@ -170,7 +187,7 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 			return err
 		}
 		q, this := stockdb.New(tx), stockdb.ReadFillsParams{Shop: who.Shop, ID: &id, Most: 1}
-		found, err := q.ReadFills(ctx, this)
+		found, err := s.readFills(ctx, tx, this)
 		if err != nil {
 			return err
 		} else if len(found) == 0 {
@@ -206,7 +223,7 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 			no.Available = new(int32(0))
 			return no
 		}
-		if found, err = q.ReadFills(ctx, this); err != nil { // as the lot is now
+		if found, err = s.readFills(ctx, tx, this); err != nil { // as the lot is now
 			return err
 		}
 		to, because := undoesTo(found[0])
