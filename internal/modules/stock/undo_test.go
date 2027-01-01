@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -383,10 +383,10 @@ func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
 
 func TestOnlyOnePlaceAsksForTheSameLot(t *testing.T) {
 	sql, _ := os.ReadFile("internal/stockdb/queries.sql")
-	files, _ := filepath.Glob("*.go")
-	asks := 0
+	here, asks := os.DirFS("."), 0
+	files, _ := fs.Glob(here, "*.go")
 	for _, name := range files {
-		if text, _ := os.ReadFile(name); !strings.HasSuffix(name, "_test.go") {
+		if text, _ := fs.ReadFile(here, name); !strings.HasSuffix(name, "_test.go") {
 			asks += strings.Count(string(text), ".SameHeld(")
 		}
 	}
