@@ -11,6 +11,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -229,11 +230,12 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 		} else if len(things) == 0 {
 			return errNoEntry
 		}
-		now, closings, onlyCosts, open := seen{saw.entry, things[0].Bill, int64(len(things))}, []int64{}, true, saledb.AddClosedParams{}
+		now, closings, onlyCosts, isHere, open := seen{saw.entry, things[0].Bill, int64(len(things))}, []int64{}, true, false, saledb.AddClosedParams{}
 		for _, one := range things {
 			if closings = append(closings, one.Closing); one.Closing == 0 {
 				open.Checks, open.Others, open.Sents = append(open.Checks, one.CheckID), append(open.Others, one.OtherID), append(open.Sents, one.SentID)
-				onlyCosts = onlyCosts && one.Why == BelowCost
+				isShort := one.Why == string(stock.LacksStock) // which alone is not in the queue, so nobody sees it there
+				onlyCosts, isHere = onlyCosts && (isShort || one.Why == BelowCost), isHere || !isShort
 			}
 		}
 		was, err := readClosings(ctx, tx, closings...)
@@ -258,6 +260,9 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 				by = *last.name
 			}
 			return problem.New(problem.Conflict, "entry_closed", "รายการนี้ถูกปิดไปแล้วโดย "+by)
+		}
+		if !isHere {
+			return errNoEntry
 		}
 		if now != saw {
 			return errEntryChanged

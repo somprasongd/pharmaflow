@@ -204,6 +204,42 @@ test('BIL-01/S160 BIL-01/S164 who may refund finds what waits, why, and the way 
   expect(location.pathname).toBe('/sale/bill-queue')
 })
 
+const short = (waitsForLots?: boolean) => () => whole(bill(1, { check: { serverTotalSatang: 12000, isWaiting: false, isShort: true } }), { reasons: [{ why: 'short', line: 1 }], waitsForLots })
+
+test('BIL-01/S296 a bill of which the stock only had too few is not told as one without anything', async () => {
+  me.rights = ['sell', 'refund']
+  list = () => ({ bills: [short()().bill, bill(2, { check: { serverTotalSatang: 12050, isWaiting: false } })], ...days })
+  await open()
+  expect([...document.querySelectorAll('tbody tr')].map((row) => [...row.children].at(-1)!.textContent)).toEqual(['ตรวจของไม่พอตอนขาย', 'ตรวจไม่มีที่รอ'])
+})
+
+test('BIL-01/S295 its page says why, that the queue does not have it, and leads who receives goods to what waits', async () => {
+  me.rights = ['sell', 'refund', 'receive-goods']
+  one = short(true)
+  await open('/sale/bills?bill=1')
+  const words = find('[role=dialog]').textContent
+  for (const each of ['บิลนี้มีของที่ยังไม่รู้ว่ามาจาก Lot ใด', 'รายการที่ 1: ของในระบบไม่พอ', 'ไม่อยู่ในคิวตรวจบิล']) expect(words).toContain(each)
+  expect(words).not.toMatch(/รอคนตรวจ|ไปคิวตรวจบิล|คนที่มีสิทธิ์รับเข้า/)
+  await push('ไปแท็บค้างรับเข้า')
+  expect(location.pathname + location.search).toBe('/stock/receipts?view=backorders')
+})
+
+test('BIL-01/S295 who may not receive goods reads who can go on', async () => {
+  me.rights = ['sell', 'refund']
+  one = short(true)
+  await open('/sale/bills?bill=1')
+  const words = find('[role=dialog]').textContent
+  expect([words.includes('คนที่มีสิทธิ์รับเข้าดูต่อได้ที่แท็บค้างรับเข้าในหน้าใบรับ'), words.includes('ไปแท็บค้างรับเข้า'), words.includes('ไปคิวตรวจบิล')]).toEqual([true, false, false])
+})
+
+test('BIL-01/S295 BIL-01/S293 nothing of it waits any more', async () => {
+  me.rights = ['sell', 'refund', 'receive-goods']
+  one = short(false)
+  await open('/sale/bills?bill=1')
+  const words = find('[role=dialog]').textContent
+  expect([words.includes('ตอนนี้ไม่มีรายการค้างรับเข้าแล้ว'), words.includes('รายการที่ 1: ของในระบบไม่พอ'), /ไปแท็บค้างรับเข้า|ไปคิวตรวจบิล|ยังไม่รู้ว่ามาจาก/.test(words)]).toEqual([true, true, false])
+})
+
 test('BIL-01/S164 BIL-01/S108 every reason has the words of the queue, and without the time of the sale nobody says that the lot had expired by then', async () => {
   me.rights = ['sell', 'refund']
   one = (id) => whole(bill(id), { reasons: [...(id === 1 ? [{ why: 'sold_at_wrong' }] : []), { why: 'expired_when_sold', line: 1 }] })

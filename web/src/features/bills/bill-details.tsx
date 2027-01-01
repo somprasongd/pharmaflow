@@ -25,10 +25,10 @@ export type SameAs = (asked: { billId: number; line: BillLine; /** The line as i
 /** What there is to do with what a device added. sameAs: not there for who may not. */
 export type OfProducts = { sameAs?: SameAs | undefined; onProduct?: ((id: number) => void) | undefined }
 
-type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; /** Why a pharmacist went past a gate about the health of the patient. */ seesHealth: boolean; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
+type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; /** Why a pharmacist went past a gate about the health of the patient. */ seesHealth: boolean; onQueue: () => void; /** To what waits for a lot. Not there for who may not open it. */ onBackorders?: (() => void) | undefined; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
 
 /** All of one bill, to look at, and to return goods of it. */
-export function BillDetails({ id, rights, seesHealth, onQueue, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
+export function BillDetails({ id, rights, seesHealth, onQueue, onBackorders, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetBillQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBill(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -73,7 +73,7 @@ export function BillDetails({ id, rights, seesHealth, onQueue, onNoRight, onClos
           {!data && !error && <p role="status">กำลังโหลด…</p>}
           {code === 'not_found' ? <Notice kind="warn" title="ไม่พบบิลนี้">ไม่มีบิลนี้ในสาขานี้ หรือเป็นบิลที่คุณไม่มีสิทธิ์ดู</Notice>
             : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดบิลนี้ไม่ได้</Notice>}
-          {data && code !== 'not_found' && <Whole {...data} added={added} onQueue={onQueue} />}
+          {data && code !== 'not_found' && <Whole {...data} added={added} onQueue={onQueue} onBackorders={onBackorders} />}
           {data && code !== 'not_found' && <Part title="การคืนสินค้า">
             {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
               : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}
@@ -100,15 +100,19 @@ export function BillDetails({ id, rights, seesHealth, onQueue, onNoRight, onClos
 
 const askedWords = { all: 'ถามครบทุกเรื่อง', some: 'ถามบางเรื่อง', none: 'ไม่ได้ถาม', unknown: UNKNOWN }
 
-function Whole({ bill, lines, costs, costParts, payments, roundingSatang, reasons, asked, added, onQueue }: Details & { added: (line: BillLine) => ReactNode; onQueue: () => void }) {
+function Whole({ bill, lines, costs, costParts, payments, roundingSatang, reasons, waitsForLots, asked, added, onQueue, onBackorders }: Details & { added: (line: BillLine) => ReactNode; onQueue: () => void; onBackorders: (() => void) | undefined }) {
   const { check } = bill
+  const whys = <ul className="list-disc pl-5 wrap-anywhere">{reasons?.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{wordsIn({ reasonCounts: reasons }, why)[0]}</li>)}</ul>
   return (
     <>
-      {!!reasons?.length && (
-        <Notice kind="warn" title="บิลนี้รอคนตรวจ" actions={<Button variant="outline" onClick={onQueue}>ไปคิวตรวจบิล</Button>}>
-          <ul className="list-disc pl-5 wrap-anywhere">{reasons.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{wordsIn({ reasonCounts: reasons }, why)[0]}</li>)}</ul>
-        </Notice>
-      )}
+      {!!reasons?.length && (!check?.isShort ? <Notice kind="warn" title="บิลนี้รอคนตรวจ" actions={<Button variant="outline" onClick={onQueue}>ไปคิวตรวจบิล</Button>}>{whys}</Notice>
+        : waitsForLots === false ? <Notice kind="warn" title="ตอนขายของในระบบไม่พอ ตอนนี้ไม่มีรายการค้างรับเข้าแล้ว">{whys}</Notice>
+          : (
+            <Notice kind="warn" title="บิลนี้มีของที่ยังไม่รู้ว่ามาจาก Lot ใด" actions={onBackorders && <Button variant="outline" onClick={onBackorders}>ไปแท็บค้างรับเข้า</Button>}>
+              {whys}
+              <p>{onBackorders ? 'เรื่องนี้ไม่อยู่ในคิวตรวจบิล ดูต่อที่แท็บค้างรับเข้า' : 'เรื่องนี้ไม่อยู่ในคิวตรวจบิล คนที่มีสิทธิ์รับเข้าดูต่อได้ที่แท็บค้างรับเข้าในหน้าใบรับ'}</p>
+            </Notice>
+          ))}
       <List rows={[
         ['ยอดบิล', satang(bill.totalSatang)], ...(check && check.serverTotalSatang !== bill.totalSatang ? [['ยอดที่เซิร์ฟเวอร์คิด', satang(check.serverTotalSatang)] as [string, string]] : []),
         ['ขายเมื่อ', formatDateTime(bill.soldAt)], ['คนขาย', sellerOf(bill, false)], ['เครื่อง', called(bill.deviceName) || UNKNOWN], ['ถึงเซิร์ฟเวอร์', formatDateTime(bill.receivedAt)],

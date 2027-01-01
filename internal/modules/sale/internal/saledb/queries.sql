@@ -212,16 +212,16 @@ insert into sale.bill_series (n, name, store, epoch) values (sqlc.arg(n), sqlc.a
 
 -- name: ListQueue :many
 -- What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
--- bill is 0. since is when the first thing of it came that nobody closed, and key is its event. Neither changes while it waits, also when it
+-- bill is 0. What waits only for 'short' is not here: each such line has a backorder, which the stock tells of (BIL-01/S290). since is when the first other thing of it came that nobody closed, and key is its event. Neither changes while it waits, also when it
 -- becomes a bill, so a page goes on after them whatever came meanwhile. things counts all that ever came, closed too: no row of them ever
 -- goes, so it is another number whenever there is more, whichever id or time that has. closing: the last that was about any of them, or 0.
 -- hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
 select coalesce(t.bill_id, 0)::bigint as bill, (case when t.bill_id is null then min(t.sent_id) else 0 end)::bigint as sent, t.entry as key,
-  (min(t.created_at) filter (where t.closing_id is null))::timestamptz as since, count(*) as things, coalesce(max(t.closing_id), 0)::bigint as closing
+  (min(t.created_at) filter (where t.closing_id is null and t.why <> 'short'))::timestamptz as since, count(*) as things, coalesce(max(t.closing_id), 0)::bigint as closing
 from sale.queue_thing t
 where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and (sqlc.narg(seller)::bigint is null or t.seller_id = sqlc.narg(seller)::bigint)
 group by t.bill_id, t.entry
-having bool_or(t.closing_id is null) and (sqlc.narg(before)::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null), t.entry) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_key)::text))
+having bool_or(t.closing_id is null and t.why <> 'short') and (sqlc.narg(before)::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null and t.why <> 'short'), t.entry) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_key)::text))
 order by since desc, key desc limit sqlc.arg(most)::integer;
 
 -- name: QueueBills :many
@@ -300,10 +300,10 @@ insert into sale.queue_closed (closing_id, check_id, other_id, sent_id) select s
 from generate_subscripts(sqlc.arg(checks)::bigint[], 1) i;
 
 -- name: CountEntries :many
--- How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits.
+-- How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits, or 'short' with it.
 with waits as materialized (
-  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = sqlc.arg(costs)::text) as only_costs
-  from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and t.closing_id is null group by t.bill_id, t.entry),
+  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why in (sqlc.arg(costs)::text, 'short')) as only_costs
+  from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and t.closing_id is null group by t.bill_id, t.entry having bool_or(t.why <> 'short')),
 said as (
   select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = sqlc.arg(shop)::bigint and s.id = w.bill
   union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = sqlc.arg(shop)::bigint and o.sale_id = w.bill
@@ -321,7 +321,8 @@ select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.sel
   coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series,
   (select count(*) from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id) as items,
   array(select coalesce(m.method, '') from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id group by m.method order by min(m.id))::text[] as methods,
-  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) limit 1), false)::boolean as is_waiting -- exists would read all that came
+  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> 'short' and t.why <> all (sqlc.arg(hidden)::text[]) limit 1), false)::boolean as is_waiting, -- exists would read all that came
+  exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = 'short' and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) as is_short
 from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
 where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
@@ -332,7 +333,7 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::tim
   and (sqlc.narg(printed)::text is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and strpos(lower(l.printed_name), lower(sqlc.narg(printed)::text)) > 0))
   and (sqlc.narg(products)::bigint[] is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = any (sqlc.narg(products)::bigint[])))
   and (sqlc.narg(method)::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = sqlc.narg(method)::text))
-  and (sqlc.narg(waiting)::boolean is null or sqlc.narg(waiting)::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[])))
+  and (sqlc.narg(waiting)::boolean is null or sqlc.narg(waiting)::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> 'short' and t.why <> all (sqlc.arg(hidden)::text[])))
   and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
 order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
@@ -357,6 +358,9 @@ select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from 
 select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
   left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.bill_id = sqlc.arg(sale)::bigint and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2;
+
+-- name: ShortLines :many
+select c.line_id::bigint as line from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale)::bigint and c.why = 'short' and c.line_id is not null order by c.line_id;
 
 -- name: LockReturns :exec
 -- One return of a bill at a time, until the transaction ends. The bill itself cannot be locked: nobody may change it.

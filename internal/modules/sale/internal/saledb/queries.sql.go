@@ -1333,8 +1333,8 @@ func (q *Queries) CountBillsWith(ctx context.Context, arg CountBillsWithParams) 
 
 const countEntries = `-- name: CountEntries :many
 with waits as materialized (
-  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = $1::text) as only_costs
-  from sale.queue_thing t where t.shop_id = $2::bigint and t.why <> all ($3::text[]) and t.closing_id is null group by t.bill_id, t.entry),
+  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why in ($1::text, 'short')) as only_costs
+  from sale.queue_thing t where t.shop_id = $2::bigint and t.why <> all ($3::text[]) and t.closing_id is null group by t.bill_id, t.entry having bool_or(t.why <> 'short')),
 said as (
   select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = $2::bigint and s.id = w.bill
   union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = $2::bigint and o.sale_id = w.bill
@@ -1358,7 +1358,7 @@ type CountEntriesRow struct {
 	Entries   int64
 }
 
-// How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits.
+// How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits, or 'short' with it.
 func (q *Queries) CountEntries(ctx context.Context, arg CountEntriesParams) ([]CountEntriesRow, error) {
 	rows, err := q.db.Query(ctx, countEntries, arg.Costs, arg.Shop, arg.Hidden)
 	if err != nil {
@@ -2154,7 +2154,8 @@ select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.sel
   coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series,
   (select count(*) from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id) as items,
   array(select coalesce(m.method, '') from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id group by m.method order by min(m.id))::text[] as methods,
-  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[]) limit 1), false)::boolean as is_waiting -- exists would read all that came
+  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> 'short' and t.why <> all ($1::text[]) limit 1), false)::boolean as is_waiting, -- exists would read all that came
+  exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = 'short' and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) as is_short
 from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
 where s.shop_id = $2::bigint and s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz
   and ($5::bigint is null or s.seller_id = $5::bigint)
@@ -2165,7 +2166,7 @@ where s.shop_id = $2::bigint and s.listed_at >= $3::timestamptz and s.listed_at 
   and ($10::text is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and strpos(lower(l.printed_name), lower($10::text)) > 0))
   and ($11::bigint[] is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = any ($11::bigint[])))
   and ($12::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = $12::text))
-  and ($13::boolean is null or $13::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[])))
+  and ($13::boolean is null or $13::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> 'short' and t.why <> all ($1::text[])))
   and ($14::timestamptz is null or (s.listed_at, s.id) < ($14::timestamptz, $15::bigint))
 order by s.listed_at desc, s.id desc limit $16::integer
 `
@@ -2204,6 +2205,7 @@ type ListBillsRow struct {
 	Items       int64
 	Methods     []string
 	IsWaiting   bool
+	IsShort     bool
 }
 
 // One page of bills, the newest first, or one of them. Null: not asked. printed: a part of a name in the bill. only_of: who may see no other bill than those that they sold.
@@ -2249,6 +2251,7 @@ func (q *Queries) ListBills(ctx context.Context, arg ListBillsParams) ([]ListBil
 			&i.Items,
 			&i.Methods,
 			&i.IsWaiting,
+			&i.IsShort,
 		); err != nil {
 			return nil, err
 		}
@@ -2298,11 +2301,11 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 
 const listQueue = `-- name: ListQueue :many
 select coalesce(t.bill_id, 0)::bigint as bill, (case when t.bill_id is null then min(t.sent_id) else 0 end)::bigint as sent, t.entry as key,
-  (min(t.created_at) filter (where t.closing_id is null))::timestamptz as since, count(*) as things, coalesce(max(t.closing_id), 0)::bigint as closing
+  (min(t.created_at) filter (where t.closing_id is null and t.why <> 'short'))::timestamptz as since, count(*) as things, coalesce(max(t.closing_id), 0)::bigint as closing
 from sale.queue_thing t
 where t.shop_id = $1::bigint and t.why <> all ($2::text[]) and ($3::bigint is null or t.seller_id = $3::bigint)
 group by t.bill_id, t.entry
-having bool_or(t.closing_id is null) and ($4::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null), t.entry) < ($4::timestamptz, $5::text))
+having bool_or(t.closing_id is null and t.why <> 'short') and ($4::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null and t.why <> 'short'), t.entry) < ($4::timestamptz, $5::text))
 order by since desc, key desc limit $6::integer
 `
 
@@ -2325,7 +2328,7 @@ type ListQueueRow struct {
 }
 
 // What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
-// bill is 0. since is when the first thing of it came that nobody closed, and key is its event. Neither changes while it waits, also when it
+// bill is 0. What waits only for 'short' is not here: each such line has a backorder, which the stock tells of (BIL-01/S290). since is when the first other thing of it came that nobody closed, and key is its event. Neither changes while it waits, also when it
 // becomes a bill, so a page goes on after them whatever came meanwhile. things counts all that ever came, closed too: no row of them ever
 // goes, so it is another number whenever there is more, whichever id or time that has. closing: the last that was about any of them, or 0.
 // hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
@@ -3730,6 +3733,35 @@ func (q *Queries) ShiftsByProgram(ctx context.Context, arg ShiftsByProgramParams
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const shortLines = `-- name: ShortLines :many
+select c.line_id::bigint as line from sale.sale_check c where c.shop_id = $1::bigint and c.sale_id = $2::bigint and c.why = 'short' and c.line_id is not null order by c.line_id
+`
+
+type ShortLinesParams struct {
+	Shop int64
+	Sale int64
+}
+
+func (q *Queries) ShortLines(ctx context.Context, arg ShortLinesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, shortLines, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var line int64
+		if err := rows.Scan(&line); err != nil {
+			return nil, err
+		}
+		items = append(items, line)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

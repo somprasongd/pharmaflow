@@ -555,8 +555,10 @@ export interface BillCheck {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** People have to look at it. getBill says why */
+  /** It is in the queue, as people have to look at it. getBill says why */
   isWaiting: boolean;
+  /** true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it */
+  isShort?: boolean;
 }
 
 /**
@@ -990,8 +992,10 @@ export interface BillDetails {
   /** What to say about each of costs. There when costs is */
   costParts?: BillCostPart[];
   payments: BillPayment[];
-  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
+  /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
   /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
