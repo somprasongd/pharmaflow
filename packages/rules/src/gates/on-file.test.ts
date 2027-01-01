@@ -86,11 +86,19 @@ test('SAF-06/S4 SAF-06/S5 a file takes nothing away from what the bill says, and
   }
   expect(sold([five], { answers: nothingAsked, onFile: file() }).findings.find((f) => f.because === 'history_incomplete')!.gaps!.length).toBe(7)
 })
+const told = (all: Finding[]) => all.filter((f) => f.because.startsWith('allergy')).map((f) => `${f.gate} ${f.outcome} ${f.because} ${f.said?.join() ?? ''}`).toSorted()
 test('SAF-06/S6 words of an allergy warn and are told, and a code that nobody knows or what cannot be read stops', () => {
   const its = sold([five], { onFile: allergic({ text: 'ยาสมมติ' }) })
   expect([words(its.findings), its.findings.find((f) => f.onFile)!.said, its.stops]).toEqual([['6 warning allergy_unmatched 0 2026-05-01 denied'], ['ยาสมมติ'], []])
-  for (const answer of [yes(of(99)), yes({ group: 'made_up' }), yes({ made: 'up' }), yes(), { is: 'yes', these: [null] }, 'x', null, undefined, {}, { is: 'YES', these: [of(5)] }, { these: [of(5)] }, { is: 'none', these: [of(5)] }]) expect(says([five], file({ allergies: [on(null, answer)] })), JSON.stringify(answer)).toEqual(['6 blocked allergy_unmatched 0 null'])
+  for (const answer of [yes(of(99)), yes({ group: 'made_up' }), yes({ made: 'up' }), yes(), { is: 'yes', these: [null] }, { is: 'yes' }, { is: 'yes', these: 'x' }, 'x', null, undefined, {}, { is: 'YES', these: [of(5)] }, { these: [of(5)] }, { is: 'none', these: [of(5)] }]) expect(says([five], file({ allergies: [on(null, answer)] })), JSON.stringify(answer)).toEqual(['6 blocked allergy_unmatched 0 null'])
   expect(says([five], allergic(of(5)), undefined, { drugs: null, codes: null })).toContain('6 blocked allergy_unmatched 0 2026-05-01')
+  // What can be read is told, whatever else of it cannot. It finds all that the same answer in the bill does.
+  for (const [line, known, because] of [[one, of(1), 'allergy'], [four, { group: 'checked' }, 'allergy_topic'], [four, { group: 'draft' }, 'allergy_topic_unchecked']] as const) for (const answer of [yes(known), yes(known, { made: 'up' }), yes(null as never, known), { ...yes(known), more: 1 }, yes(known, { text: 'ยาสมมติ' })]) {
+    const ofFile = sold([line], { onFile: file({ allergies: [on(today, answer)] }) })
+    const ofAnswer = sold([line], { answers: { ...allNone, allergies: answer } })
+    expect(told(ofFile.findings), JSON.stringify(answer)).toEqual(told(ofAnswer.findings))
+    expect(told(ofFile.findings).join()).toContain(because)
+  }
   // The same words as now are said once.
   expect(says([five], allergic({ text: 'ก' }), { ...allNone, allergies: yes({ text: 'ก' }, { text: 'ข' }) })).toEqual([])
   const odd = sold([five], { onFile: file({ allergies: 'x', conditions: [on(today, yes({ text: 'โรคสมมติ' }))], medicines: [on(today, yes(of(99))), 'x'] }) })
@@ -166,6 +174,8 @@ test('SAF-06/S12 an approval is lost when the file brings another warning, and h
     expect([whyLost(fewer!, more!, 6), whyLost(more!, fewer!, 6), whyLost(fewer!, fewer!, 6)], topic).toEqual(['warning', null, null])
   }
   // The bill says it too, so nobody reads anything new.
+  // Also in a list of which a part cannot be read.
+  expect(whyLost(sealOf(allergic(of(5), { made: 'up' })), sealOf(allergic(of(5), { made: 'up' }, of(1))), 6)).toBe('warning')
   const said = { ...unasked, allergies: yes(text[0]!) }
   expect(whyLost(sealOf(file(), said), sealOf(allergic(text[0]!), said), 6)).toBeNull()
 })
