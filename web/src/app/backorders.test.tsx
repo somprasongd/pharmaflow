@@ -217,6 +217,15 @@ test('BUY-04/S45 it begins with what there is of the two, and takes no more than
   expect([dialogs().length, main()!.includes('บอก Lot แล้ว 4 เม็ด: Made-up A มาจาก Lot MADE-UP 1'), asked.includes('/api/backorders')]).toEqual([0, true, true])
 })
 
+test('BUY-04/S110 what customers brought back has to be moved from the lot that somebody chose, and it says how much and where', async () => {
+  await open()
+  await push('เลือก Lot')
+  await take('MADE-UP 1')
+  replies = [ok({ fillId: 1, at: '2026-12-31T03:00:00Z', toKeepApart: 1200 })]
+  await push('มาจาก Lot นี้ 5 เม็ด')
+  expect(main()).toContain('มาจาก Lot MADE-UP 1 · ต้องย้าย 1,200 เม็ด จาก Lot นี้ไปที่กัก')
+})
+
 test('BUY-04/S46 what speaks against a lot is accepted once, in the same dialog, and again for another lot', async () => {
   const other: BackorderLot = { ...lot, lotId: 13, lotNo: 'MADE-UP 3', isExpired: true, unfit: ['named_other_lot', 'box_day_differs', 'expired_before_sale'] }
   lots = lotsOf(unfit, other)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -312,8 +313,8 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 				no.Available = &was.Waits
 				return no
 			}
-			out = stockapi.BackorderFilled{FillId: was.ID, At: was.CreatedAt.Time}
-			return nil
+			out, err = s.filledByHand(ctx, tx, products, was.ID, was.CreatedAt.Time)
+			return err
 		} else if !db.NoRow(err) {
 			return err
 		} else if in.StaffId != who.Staff { // who works here now sends again what somebody else asked for
@@ -331,11 +332,19 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 		} else if err != nil {
 			return err
 		}
-		out = stockapi.BackorderFilled{FillId: added.ID, At: added.CreatedAt.Time}
-		_, err = s.FillBackorder(ctx, tx, Fill{Backorder: id, By: fmt.Sprintf("stock.backorder_fill:%d", added.ID), Lot: in.LotId, Qty: in.Qty})
+		if _, err = s.FillBackorder(ctx, tx, Fill{Backorder: id, By: fillRef(added.ID), Lot: in.LotId, Qty: in.Qty}); err != nil {
+			return err
+		}
+		out, err = s.filledByHand(ctx, tx, products, added.ID, added.CreatedAt.Time)
 		return err
 	})
 	return out, err
+}
+
+// filledByHand is the answer to who chose a lot, also when they ask again.
+func (s *Service) filledByHand(ctx context.Context, tx *db.Tx, products []int64, fill int64, at time.Time) (stockapi.BackorderFilled, error) {
+	apart, err := ToKeepApart(ctx, tx, products, []string{fillRef(fill)}, s.sources)
+	return stockapi.BackorderFilled{FillId: fill, At: at, ToKeepApart: apart[products[0]]}, err
 }
 
 // mayFill says how it is now when that is not what somebody saw. seen: what they accept, sorted.

@@ -121,20 +121,30 @@ func FilledSince(ctx context.Context, r db.Reader, refs []string) (map[string]Si
 	return all, err
 }
 
-// ToKeepApart is how many of each product somebody has to move to the quarantine after these lines of a document brought it in: customers brought it back without a lot before, nobody may
-// sell it, and the document counts it as for sale. Each document says no more than it still has for sale after FillReceived, and the next one says the rest. What a voided one said is for the next one
-// too. It goes through what happened in its order, so a document says the same whenever it is asked.
-func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int64, error) {
+// ToKeepApart is how many of each of these products somebody has to move to the quarantine because of these: lines of a document that brought some of it in, or requests of people who said that a lot was what
+// had been sold before (stock.backorder_fill). Of a line it is what its lot said whenever. Customers had brought it back without a lot by then, nobody may sell it, and the stock counts it as for sale. Each says no more than the lot still has for sale right then, and nothing that
+// another one said. The next one says the rest, and what a voided one said, without what stays apart in the receipt that came in its place: sources tells which that is. It goes through what happened in its order, so it is the same whenever it is asked.
+func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []string, sources Sources) (map[int64]int64, error) {
 	q, shop := stockdb.New(r), r.Actor().Shop
-	back, err := q.CameBackApart(ctx, stockdb.CameBackApartParams{Shop: shop, Refs: refs})
+	back, err := q.CameBackApart(ctx, stockdb.CameBackApartParams{Shop: shop, Products: products})
 	if err != nil || len(back) == 0 {
 		return nil, err
 	}
-	products := []int64{}
-	for _, b := range back {
-		products = append(products, b.ProductID)
-	}
 	lots, err := q.LotsCameSince(ctx, stockdb.LotsCameSinceParams{Shop: shop, Products: products, Since: back[0].CreatedAt})
+	if err != nil {
+		return nil, err
+	}
+	lines, from := []int64{}, map[Place]Source{}
+	for _, l := range lots {
+		if l.Kept > 0 {
+			lines = append(lines, receiptLine(l.Ref))
+		}
+	}
+	if len(lines) > 0 && sources != nil {
+		if from, err = sources(ctx, r, lines); err != nil {
+			return nil, err
+		}
+	}
 	type said struct {
 		lot *stockdb.LotsCameSinceRow
 		of  *stockdb.CameBackApartRow
@@ -147,12 +157,22 @@ func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int
 	// What was sold first is for the fewest documents, so it goes first: whatever came back first, no later one is left with goods that it cannot speak for.
 	slices.SortStableFunc(back, func(a, b stockdb.CameBackApartRow) int { return strings.Compare(a.SoldOn, b.SoldOn) })
 	all, now := map[int64]int64{}, []said{} // now: what each lot said, until it is voided
+	moved := map[int64]int64{}              // by lot, how many of what it said are apart already, less those that people had moved before it said anything. After it is voided: how many of them were
 	for n := range lots {
-		l, isFree := &lots[n], false
+		l, isFree, told := &lots[n], false, map[int64]int64{} // told: by lot, before this
+		for _, s := range now {
+			told[s.lot.LotID] += s.qty
+		}
 		now = slices.DeleteFunc(now, func(s said) bool {
-			isOver := s.lot.Voided > 0 && s.lot.Voided < l.Came
+			isVoided := s.lot.Voided > 0 && s.lot.Voided < l.Came
+			isOver := isVoided || s.lot.Undone > 0 && s.lot.Undone < l.Came
 			if isOver {
 				s.of.Qty, isFree = s.of.Qty+s.qty, true
+			}
+			if lot := s.lot.LotID; isVoided && told[lot] > 0 {
+				moved[lot], told[lot] = max(0, min(told[lot], moved[lot]+s.lot.MovedAtVoid)), 0
+			} else if isOver {
+				told[lot] = max(0, told[lot]-s.qty)
 			}
 			return isOver
 		})
@@ -165,17 +185,31 @@ func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int
 				}
 			}
 		}
+		if told[l.LotID] == 0 {
+			moved[l.LotID] = -l.Moved
+		}
+		for _, part := range []Status{Quarantined, ToDestroy} { // a lot that has nothing of it has no source
+			for _, lot := range from[Place{receiptLine(l.Ref), part}].Lots {
+				for i := len(back) - 1; i >= 0 && len(l.Fills) == 0; i-- { // what was sold last is what a receipt said most likely
+					b := &back[i]
+					if some := min(b.Qty, l.Kept, moved[lot]); some > 0 && b.ProductID == l.ProductID && !b.CreatedAt.Time.After(l.CreatedAt.Time) {
+						b.Qty, l.Kept, moved[lot], moved[l.LotID], now = b.Qty-some, l.Kept-some, moved[lot]-some, moved[l.LotID]+some, append(now, said{l, b, some})
+					}
+				}
+			}
+		}
+		l.Qty -= max(0, told[l.LotID]-moved[l.LotID]-l.Moved) // nobody has moved that yet
 		for i := range back {
 			b := &back[i]
 			if some := min(b.Qty, l.Qty); some > 0 && fits(l, b) {
 				b.Qty, l.Qty, now = b.Qty-some, l.Qty-some, append(now, said{l, b, some})
-				if slices.Contains(refs, l.Ref) {
+				if l.Undone == 0 && slices.ContainsFunc(append(l.Fills, l.Ref), func(ref string) bool { return slices.Contains(refs, ref) }) {
 					all[l.ProductID] += some
 				}
 			}
 		}
 	}
-	return all, err
+	return all, nil
 }
 
 // Filled counts what was sold before some goods came in, right after they did.

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import type { Backorder, BackorderConflict, BackorderFillRequest } from '@/api/api.gen.schemas'
+import type { Backorder, BackorderConflict, BackorderFilled, BackorderFillRequest } from '@/api/api.gen.schemas'
 import { fillBackorder, getListBackorderLotsQueryKey, listBackorderLots } from '@/api/stock'
 import { newKey } from '@/local/new-key'
 import { countOf, inTime, loaded, problemOf, resultOf } from '@/ui/answers'
@@ -107,7 +107,8 @@ export function ChooseLot({ backorder, staffId, focusAfter, onClose }: ChooseLot
     const isSure = isDone || (!isLost && (!unsure || sure.includes(problem.code ?? '')))
     if (isSure && unanswered.get(backorder.id) === mine) unanswered.delete(backorder.id)
     if (!isLost) void showNew(client)
-    if (isDone) return onClose(`บอก Lot แล้ว ${n(mine.request.qty)}: ${backorder.tradeName} มาจาก Lot ${mine.lotNo ?? UNKNOWN}`)
+    const apart = (answer?.data as Partial<BackorderFilled> | undefined)?.toKeepApart
+    if (isDone) return onClose(`บอก Lot แล้ว ${n(mine.request.qty)}: ${backorder.tradeName} มาจาก Lot ${mine.lotNo ?? UNKNOWN}${apart ? ` · ต้องย้าย ${n(apart)} จาก Lot นี้ไปที่กัก เพราะลูกค้าเคยคืนของที่ขายต่อไม่ได้หรือยังไม่ตรวจ แต่สต็อกนับเป็นของขายได้ · กักที่หน้า Lot และวันหมดอายุ ถ้าทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้` : ''}`)
     setUnsure(isSure ? undefined : mine)
     if (isLost) return
     void refetch()

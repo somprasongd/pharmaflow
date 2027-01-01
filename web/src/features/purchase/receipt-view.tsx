@@ -101,9 +101,9 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
       {status === 'voided' && taken + again > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(taken)} · ตอนยกเลิกใบ กลับไปค้าง {lines(again)}{again > taken && ' รวมที่มีคนเลือก Lot ของใบนี้ให้เอง'}</p>}
       {status === 'confirmed' && !!soldBefore?.toKeepApart?.length && (
-        <Notice kind="warn" title={`ของที่ลูกค้าคืนก่อนรับเข้า ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
+        <Notice kind="warn" title={`ของที่ลูกค้าคืน ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
           <ul className="list-disc pl-5 wrap-anywhere">{soldBefore.toKeepApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {qty.toLocaleString('en-US')} {details.lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
-          <p>ตอนคืนไม่ทราบล็อต และยังไม่ตรวจหรือขายต่อไม่ได้ แต่ตอนรับเข้าใบนี้นับเป็นของขายได้ · ถ้ายังไม่ได้ย้าย ให้กักที่หน้า Lot และวันหมดอายุ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
+          <p>ตอนคืนไม่ทราบล็อต และยังไม่ตรวจหรือขายต่อไม่ได้ แต่สต็อกของใบนี้นับเป็นของขายได้ · ถ้ายังไม่ได้ย้าย ให้กักที่หน้า Lot และวันหมดอายุ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
         </Notice>
       )}
       {status === 'confirmed' && !!unkept?.length && (

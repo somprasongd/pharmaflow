@@ -57,7 +57,11 @@ func (s *Service) fillSold(ctx context.Context, who db.Actor, id int64, key [16]
 		if err == nil && !isAgain {
 			n, err = s.stock.FillLate(ctx, tx, key, asked, came)
 		}
-		out = purchaseapi.GoodsReceiptSoldFilled{Closed: n.Closed, Partly: n.Partly, StillOpen: n.StillOpen}
+		if err != nil {
+			return err
+		}
+		apart, err := stock.LateToKeepApart(ctx, tx, key, came, KeptFrom)
+		out = purchaseapi.GoodsReceiptSoldFilled{Closed: n.Closed, Partly: n.Partly, StillOpen: n.StillOpen, ToKeepApart: byProduct(apart)}
 		return err
 	})
 	return out, err

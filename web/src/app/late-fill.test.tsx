@@ -60,6 +60,15 @@ test('BUY-04/S48 BUY-04/S72 one button says how many and when to use it, and one
   expect([document.querySelector('[role=dialog]'), button(fill), main()!.includes('ปิดค้างจากใบนี้แล้ว 1,198 รายการ · ปิดได้บางส่วน 2 รายการ · สินค้าในใบนี้ยังค้าง 4 รายการ')]).toEqual([null, undefined, true])
 })
 
+test('BUY-04/S110 what customers brought back has to be moved: the answer says so, and the receipt says how much', async () => {
+  await open()
+  expect(main()).not.toContain('กัก')
+  replies = [{ status: 200, body: { closed: 3, partly: 0, stillOpen: 0, toKeepApart: [{ productId: 7, qty: 4 }] } }]
+  receipt = { ...receipt!, toFill: undefined, soldBefore: { closed: 0, stillOpen: 3, partly: 0, toKeepApart: [{ productId: 7, qty: 4 }] } }
+  await push(fill)
+  for (const said of ['ต้องย้ายไปที่กักเพิ่ม 1 รายการ ดูจำนวนในใบนี้', 'ของที่ลูกค้าคืน ต้องย้ายไปที่กัก 1 รายการ', '4 หน่วยฐาน']) expect(main()).toContain(said)
+})
+
 test.each<[string, () => void]>([
   ['there is nothing to fill', () => { receipt!.toFill = undefined }],
   ['it cannot be loaded', () => { receipt = undefined }],

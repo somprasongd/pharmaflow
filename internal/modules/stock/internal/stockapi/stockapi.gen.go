@@ -314,6 +314,9 @@ type BackorderFillWasUndone struct {
 type BackorderFilled struct {
 	At     time.Time `json:"at"`
 	FillId int64     `json:"fillId"`
+
+	// ToKeepApart As GoodsReceiptSoldFilled.toKeepApart, of the product of this lot and in the base unit. Not there: nothing
+	ToKeepApart int64 `json:"toKeepApart,omitempty"`
 }
 
 // BackorderLot defines model for BackorderLot.

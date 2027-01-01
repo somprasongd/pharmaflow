@@ -15,6 +15,8 @@ let short: GoodsReceiptShortLine[]
 let prices: GoodsReceiptSetPrice[]
 /** How many of what was sold before the goods came in wait again when somebody voids it now. */
 let waitAgain: number | undefined
+/** What of its goods is kept apart now. */
+let keptApart: { productId: number; qty: number }[] | undefined
 /** Instead of what the server would say, once each. after: it does it all the same. */
 let replies: Record<string, (Reply | { after: Reply } | Promise<Reply>)[]>
 let sent: { path: string; key: string | null; body: { reason?: string } }[]
@@ -40,7 +42,7 @@ function answer(method: string, url: URL, reason?: string): Reply {
   const [, id, what] = /^\/api\/goods-receipts\/(\d+)\/?(\w*)/.exec(url.pathname) ?? []
   const it = receipts.find((each) => `${each.id}` === id)
   if (it && !what) return { status: 200, body: it }
-  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices, waitAgain } }
+  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices, waitAgain, keptApart } }
   if (it) {
     if (!it.voided && short.length) return refuse('goods_gone', 409, { short })
     const isAgain = !!it.voided
@@ -64,6 +66,7 @@ beforeEach(() => {
   short = []
   prices = []
   waitAgain = undefined
+  keptApart = undefined
   replies = {}
   sent = []
   shopRate = 700
@@ -192,6 +195,24 @@ test('BUY-04/S61 BUY-04/S64 in the same dialog it says how many wait again, and 
   await push(correctIt)
   await settle()
   expect(main()).toContain('ตอนยกเลิกใบเดิม 1 รายการกลับไปค้างรับเข้า')
+})
+
+test('BUY-05/S52 what is kept apart is said where somebody voids it, with the way that keeps it so, and one press is still all', async () => {
+  receipts = [one(1), one(2)]
+  await open('/stock/receipts?receipt=1')
+  await begin('ยกเลิกใบ')
+  expect(dialog()?.textContent).not.toContain('รอทำลาย')
+  await push('ไม่ทำ')
+  keptApart = [{ productId: 1, qty: 1200 }, { productId: 2, qty: 2 }]
+  await begin('ยกเลิกใบ')
+  for (const said of ['ในนี้กักหรือรอทำลายอยู่ 2 รายการ', 'Made-up 1 1 สมมติ · 1,200 เม็ด', 'Made-up 2 1 สมมติ · 2 เม็ด', 'ใช้ “แก้ใบ”', 'นับเป็นของขายได้ทั้งหมด']) expect(dialog()?.textContent).toContain(said)
+  await push(voidIt)
+  expect([dialog(), sent.length]).toEqual([null, 1])
+
+  await act(async () => { at('/stock/receipts?receipt=2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await settle()
+  await begin('แก้ใบ')
+  expect(dialog()?.textContent).not.toContain('รอทำลาย')
 })
 
 test('BUY-04/S64 a voided receipt also tells of those for which somebody chose its lot', async () => {

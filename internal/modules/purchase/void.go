@@ -57,6 +57,11 @@ func (s *Service) voidPreview(ctx context.Context, who db.Actor, id int64) (out 
 			return err
 		}
 		out.CanVoid, out.WaitAgain = len(short) == 0, int64(again)
+		held, err := stock.HeldOf(ctx, r, one.refs())
+		if err != nil {
+			return err
+		}
+		out.KeptApart = byProduct(held)
 		out.Prices, err = pricesSetBy(ctx, r, id)
 		return err
 	})
