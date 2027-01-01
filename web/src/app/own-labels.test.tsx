@@ -287,13 +287,13 @@ const unknown = 'ไม่ทราบว่าตอนเขียนมีค
 const [oldWords, refusedWords, centralWords] = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยนตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมดก่อนรับ', 'เริ่มจากฉบับที่ 3 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนรับมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนรับหมายเหตุของผู้ร่าง: หมายเหตุสมมติ']
 const warnedIn = (where: Element | undefined) => [unknown, oldWords, refusedWords, centralWords].filter((words) => where?.textContent.includes(words))
 test.each<[string, OwnWarned | null, string[]]>([
-  ['S37 nobody knows', null, [unknown]],
-  ['S37 there may be more', warned({ isOfOldDrug: true, isUnknown: true }), [unknown, oldWords]],
-  ['S30 nothing', warned(), []],
-  ['S31 from a label of the central data', warned({ label: begun }), [centralWords]],
-  ['S32 S33 from words of the drug as it was', warned({ isOfOldDrug: true }), [oldWords]],
-  ['S34 from what was refused', warned({ refused: { number: 3, reason: 'เหตุสมมติ' } }), [refusedWords]],
-])('LBL-05/%s: the card and both dialogs say it', async (_, its, want) => {
+  ['LBL-05/S37 nobody knows', null, [unknown]],
+  ['LBL-05/S37 there may be more', warned({ isOfOldDrug: true, isUnknown: true }), [unknown, oldWords]],
+  ['LBL-05/S30 nothing', warned(), []],
+  ['LBL-05/S31 from a label of the central data', warned({ label: begun }), [centralWords]],
+  ['LBL-05/S32 LBL-05/S33 from words of the drug as it was', warned({ isOfOldDrug: true }), [oldWords]],
+  ['LBL-05/S34 from what was refused', warned({ refused: { number: 3, reason: 'เหตุสมมติ' } }), [refusedWords]],
+])('%s: the card and both dialogs say it', async (_, its, want) => {
   pages[12] = page(12, [own(5, 7, [draft(5, { warned: its }), revision(1)])])
   await open()
   await says('ร่างฉบับที่ 5')

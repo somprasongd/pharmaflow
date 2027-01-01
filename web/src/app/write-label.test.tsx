@@ -490,12 +490,12 @@ test.each(['2000000000022', '/จจจจจจจจจจ//'])('LBL-03/S92 a 
 
 const unsure = 'แก้ต่อจากฉบับที่ 2 ฉลากร้านสมมติ'
 test.each<[string, string, object, (() => void)?]>([
-  ['S30 nothing', write, { code: null, release: null }],
-  ['S31 a label of the central data', 'คัดลอก ฉลากสมมติ LBL-B แล้วแก้', { code: 'LBL-B', release: 4 }],
-  ['S30 a copy of one of the shop', 'คัดลอก ฉลากร้านสมมติ แล้วแก้', { code: 'OWN-5', release: 4 }],
-  ['S30 what is used', edit, { code: 'OWN-5', release: 1 }],
-  ['S35 a draft', unsure, { code: 'OWN-5', release: 2 }, () => { has.own = [own(5, 8, draft(2), revision(1))] }],
-])('LBL-05/%s: it sends where the words began, and of which drug, also when that changed while somebody typed', async (_, by, want, first) => {
+  ['LBL-05/S30 nothing', write, { code: null, release: null }],
+  ['LBL-05/S31 a label of the central data', 'คัดลอก ฉลากสมมติ LBL-B แล้วแก้', { code: 'LBL-B', release: 4 }],
+  ['LBL-05/S30 a copy of one of the shop', 'คัดลอก ฉลากร้านสมมติ แล้วแก้', { code: 'OWN-5', release: 4 }],
+  ['LBL-05/S30 what is used', edit, { code: 'OWN-5', release: 1 }],
+  ['LBL-05/S35 a draft', unsure, { code: 'OWN-5', release: 2 }, () => { has.own = [own(5, 8, draft(2), revision(1))] }],
+])('%s: it sends where the words began, and of which drug, also when that changed while somebody typed', async (_, by, want, first) => {
   first?.()
   await open(by)
   await fill()
@@ -510,12 +510,12 @@ test.each<[string, string, object, (() => void)?]>([
 const all: OwnWarned = { isOfOldDrug: true, refused: { number: 1, reason: 'เหตุก่อนสมมติ' }, label: { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }, here: null, isUnknown: false }
 const toRead = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยา', 'เริ่มจากฉบับที่ 1 ที่เภสัชกรไม่รับเหตุผล: เหตุก่อนสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนบันทึกมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนบันทึกหมายเหตุของผู้ร่าง: หมายเหตุสมมติ', 'เริ่มจากฉบับที่ 2 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'ไม่ทราบว่าตอนเขียนมีคำเตือนอะไรตรวจความแรงก่อนบันทึก']
 test.each<[string, Partial<OwnRevision>, number[]]>([
-  ['S35 a draft with all of them', { warned: all }, [0, 1, 2]],
-  ['S34 one that was refused, with others of before', { isAccepted: false, reason: 'เหตุสมมติ', warned: all }, [0, 2, 3]],
-  ['S35 one that is accepted', { isAccepted: true, warned: all }, []],
-  ['S37 a draft of which nobody knows', { warned: null }, [4]],
-  ['S37 a draft of one of which nobody knew', { warned: { ...all, isOfOldDrug: false, refused: null, label: null, isUnknown: true } }, [4]],
-])('LBL-05/%s: who goes on from it reads what its writer did', async (_, rest, want) => {
+  ['LBL-05/S35 a draft with all of them', { warned: all }, [0, 1, 2]],
+  ['LBL-05/S34 one that was refused, with others of before', { isAccepted: false, reason: 'เหตุสมมติ', warned: all }, [0, 2, 3]],
+  ['LBL-05/S35 one that is accepted', { isAccepted: true, warned: all }, []],
+  ['LBL-05/S37 a draft of which nobody knows', { warned: null }, [4]],
+  ['LBL-05/S37 a draft of one of which nobody knew', { warned: { ...all, isOfOldDrug: false, refused: null, label: null, isUnknown: true } }, [4]],
+])('%s: who goes on from it reads what its writer did', async (_, rest, want) => {
   has.own = [own(5, 8, { ...draft(2), ...rest })]
   await open(unsure)
   expect(toRead.flatMap((one, at) => (form()!.textContent.includes(one) ? [at] : []))).toEqual(want)

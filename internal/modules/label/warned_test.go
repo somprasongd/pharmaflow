@@ -89,7 +89,7 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 	is := func(name, got, want string) {
 		t.Helper()
 		if got != want {
-			t.Errorf("LBL-05/%s: %q, want %q", name, got, want)
+			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
 	first := key()
@@ -107,16 +107,16 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 		there int64
 		want  string
 	}{
-		{"S30 from nothing", at(first, "", 0), 0, ""},
-		{"S31 from a label for just this strength", at(first, "L1", 2), 0, ""},
-		{"S31 from one that says no strength", at(first, "L4", 2), 0, central},
-		{"S31 from one for just the strength of the other drug", at(first, "L3", 2), 2, "here สมมติ 1 of 2"},
-		{"S31 from one of the other drug that says no strength", at(first, "L4", 2), 2, central + ", here สมมติ 1 of 2"},
-		{"S37 a page that does not say it", nil, 0, "nobody knows"},
-		{"S37 words of another release", at(first, "L1", 1), 0, "unknown"},
-		{"S37 no such label", at(first, "L99", 1), 0, "unknown"},
-		{"S37 a code that no label has", at(first, "L\x00", 1), 0, "unknown"},
-		{"S37 no such revision", at(first, "OWN-999", 1), 0, "unknown"},
+		{"LBL-05/S30 from nothing", at(first, "", 0), 0, ""},
+		{"LBL-05/S31 from a label for just this strength", at(first, "L1", 2), 0, ""},
+		{"LBL-05/S31 from one that says no strength", at(first, "L4", 2), 0, central},
+		{"LBL-05/S31 from one for just the strength of the other drug", at(first, "L3", 2), 2, "here สมมติ 1 of 2"},
+		{"LBL-05/S31 from one of the other drug that says no strength", at(first, "L4", 2), 2, central + ", here สมมติ 1 of 2"},
+		{"LBL-05/S37 a page that does not say it", nil, 0, "nobody knows"},
+		{"LBL-05/S37 words of another release", at(first, "L1", 1), 0, "unknown"},
+		{"LBL-05/S37 no such label", at(first, "L99", 1), 0, "unknown"},
+		{"LBL-05/S37 a code that no label has", at(first, "L\x00", 1), 0, "unknown"},
+		{"LBL-05/S37 no such revision", at(first, "OWN-999", 1), 0, "unknown"},
 	} {
 		got, _ := writes(owner, 0, c.began, c.there)
 		is(c.name, got, c.want)
@@ -124,21 +124,21 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 
 	_, draft := writes(owner, 0, at(first, "L4", 2), 2)
 	got, _ := writes(owner, draft, at(first, own(draft), 1), 0)
-	is("S35 it goes on and leaves out that it is a copy", got, central+", here สมมติ 1 of 2")
+	is("LBL-05/S35 it goes on and leaves out that it is a copy", got, central+", here สมมติ 1 of 2")
 	decides(draft, labelapi.Refuse)
 	got, _ = writes(owner, draft, at(first, own(draft), 2), 2)
-	is("S34 from what was refused", got, "refused 2 เหตุผลสมมติ, "+central+", here สมมติ 1 of 2")
+	is("LBL-05/S34 from what was refused", got, "refused 2 เหตุผลสมมติ, "+central+", here สมมติ 1 of 2")
 	got, _ = writes(owner, draft, at(first, own(draft), 3), 2)
-	is("S35 and once more", got, "refused 2 เหตุผลสมมติ, "+central+", here สมมติ 1 of 2")
+	is("LBL-05/S35 and once more", got, "refused 2 เหตุผลสมมติ, "+central+", here สมมติ 1 of 2")
 	decides(draft, labelapi.Accept)
 	got, _ = writes(owner, draft, at(first, own(draft), 4), 0)
-	is("S35 from what was accepted", got, "")
+	is("LBL-05/S35 from what was accepted", got, "")
 
 	_, old := writes(owner, 0, nil, 0)
 	got, _ = writes(owner, old, at(first, own(old), 1), 0)
-	is("S37 from a draft of which nobody knows", got, "unknown")
+	is("LBL-05/S37 from a draft of which nobody knows", got, "unknown")
 	got, _ = writes(owner, old, at(first, own(old), 2), 0)
-	is("S37 and once more", got, "unknown")
+	is("LBL-05/S37 and once more", got, "unknown")
 	_, ended := writes(owner, 0, at(first, "L4", 2), 0)
 	_, replaced := writes(owner, 0, at(first, "L4", 2), 0)
 	if err := db.New(d.App).Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error { return DrugChanged(ctx, tx, 1) }); err != nil {
@@ -146,27 +146,27 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 	}
 	now := key()
 	got, _ = writes(owner, 0, at(first, "", 0), 0)
-	is("S32 the drug changed while somebody typed", got, "old")
+	is("LBL-05/S32 the drug changed while somebody typed", got, "old")
 	got, _ = writes(owner, 0, at(first, "L4", 2), 0)
-	is("S32 and while somebody copied", got, "old, "+central)
+	is("LBL-05/S32 and while somebody copied", got, "old, "+central)
 	decides(ended, labelapi.End)
 	got, next := writes(owner, 0, at(now, own(ended), 1), 0)
-	is("S33 from a draft of a label that was ended meanwhile", got, "old, "+central)
+	is("LBL-05/S33 from a draft of a label that was ended meanwhile", got, "old, "+central)
 	got, _ = writes(owner, next, at(now, own(next), 1), 0)
-	is("S35 from a draft that is of now, with words that are not", got, "old, "+central)
+	is("LBL-05/S35 from a draft that is of now, with words that are not", got, "old, "+central)
 	got, _ = writes(pharm, replaced, at(now, "", 0), 0)
-	is("S33 a pharmacist writes", got, "")
+	is("LBL-05/S33 a pharmacist writes", got, "")
 	got, _ = writes(owner, replaced, at(now, own(replaced), 1), 0)
-	is("S33 from a draft after which another was accepted", got, "old, "+central)
+	is("LBL-05/S33 from a draft after which another was accepted", got, "old, "+central)
 	got, _ = writes(owner, draft, at(now, own(draft), 4), 0)
-	is("S32 from what was accepted for the drug before", got, "old")
+	is("LBL-05/S32 from what was accepted for the drug before", got, "old")
 
 	for n, who := range []db.Actor{pharm, owner} { // of the other drug, one that is used and one that is a draft
 		if err := s.write(t.Context(), who, n == 0, 2, labelapi.OwnLabelWritten{DrugKey: s.page(t, pharm, 2).DrugKey, Text: ownText(fmt.Sprint("ของอีกตัวสมมติ ", n))}); err != nil {
 			t.Fatal(err)
 		}
 		got, _ = writes(owner, 0, at(now, own(s.page(t, pharm, 2).Own[n].Id), 1), 2)
-		is("S31 from a label of the shop for the other drug", got, []string{"here สมมติ 1 of 2", "here สมมติ 1 of 2, unknown"}[n])
+		is("LBL-05/S31 from a label of the shop for the other drug", got, []string{"here สมมติ 1 of 2", "here สมมติ 1 of 2, unknown"}[n])
 	}
 
 	told, err := json.Marshal(s.set(t, till, labelapi.LabelSet{}))
@@ -175,7 +175,7 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 	}
 	before = s.device(t, d)
 	writes(owner, 0, at(now, "L4", 2), 0)
-	is("S38 a draft changes nothing there", s.device(t, d), before)
+	is("LBL-05/S38 a draft changes nothing there", s.device(t, d), before)
 	if err := dbtest.Exec(t, d.App, "update label.own_revision set warned = null"); err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("LBL-05/S38 it stays as it was saved: %v", err)
 	}
