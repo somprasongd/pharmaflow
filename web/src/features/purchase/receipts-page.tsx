@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { GoodsReceipt, GoodsReceiptLink, GoodsReceiptSetPrice, GoodsReceiptStatus } from '@/api/api.gen.schemas'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { CheckboxField, RadioField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { Tabs } from '@/ui/tabs'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { voidedText } from './receipt-draft'
 import { ReceiptList } from './receipt-list'
@@ -30,11 +31,13 @@ type ReceiptsPageProps = {
   /** Goes on with a draft. */
   onDraft?: (id: number) => void
   lotEditor?: LotEditor
+  /** What was sold and waits for a lot. The page that puts this together with the stock gives it. */
+  backorders?: ReactNode
 }
 
 const shows: [GoodsReceiptStatus | 'all', string, string][] = [['confirmed', 'รับเข้าแล้ว', 'ใบรับที่รับเข้าแล้ว'], ['voided', 'ยกเลิกแล้ว', 'ใบรับที่ยกเลิกแล้ว'], ['all', 'ทั้งหมดรวมร่าง', 'ใบรับทั้งหมดรวมร่าง']]
 
-export function ReceiptsPage({ title, mayReceive, search, onSearch, ...rest }: ReceiptsPageProps) {
+export function ReceiptsPage({ title, mayReceive, search, onSearch, backorders, ...rest }: ReceiptsPageProps) {
   const id = idIn(search, 'receipt')
   const typed = new URLSearchParams(search)
   const lotIncomplete = typed.get('lotIncomplete') === 'true'
@@ -44,15 +47,20 @@ export function ReceiptsPage({ title, mayReceive, search, onSearch, ...rest }: R
   const onOpen = (receipt: number) => onSearch(`?${filter && `${filter}&`}receipt=${receipt}`)
   if (!mayReceive) return <Page title={title}><Empty><p className="font-semibold">ยังดูใบรับจากหน้านี้ไม่ได้</p><p>ใบรับดูได้เฉพาะคนที่มีสิทธิ์รับเข้า ส่วนยอดค้างจ่ายและการจ่ายผู้ขายยังไม่ได้สร้าง</p></Empty></Page>
   if (id) return <Page title={title}><One key={id} id={id} onBack={() => onSearch(filter && `?${filter}`)} onOpen={onOpen} {...rest} /></Page>
-  return (
-    <Page title={title}>
+  const receipts = (
+    <>
       <p className="text-md text-muted-foreground">เลข Lot และวันแก้ได้ในใบ อย่างอื่นต้องให้คนที่มีสิทธิ์ปรับสต็อกยกเลิกหรือแก้ทั้งใบ · ยังไม่มียอดค้างจ่ายในโปรแกรมรุ่นนี้</p>
       <RadioField label="แสดงใบที่" options={shows.map(([value, text]) => [value, text])} value={show} onChange={(next) => onSearch(next === 'confirmed' ? '' : `?status=${next}`)} />
       {show === 'confirmed' && <CheckboxField label="เฉพาะใบที่ขาดเลข Lot หรือวันหมดอายุ" hint="เปิดใบแล้วเติมที่บรรทัดนั้น" checked={lotIncomplete} onChange={(next) => onSearch(next ? '?lotIncomplete=true' : '')} />}
       <ReceiptList label={label} status={show === 'all' ? undefined : show} lotIncomplete={lotIncomplete} empty={lotIncomplete ? 'ไม่มีใบที่ขาดเลข Lot หรือวันหมดอายุ' : show === 'voided' ? 'ไม่มีใบที่ยกเลิก' : 'ยังไม่มีใบรับ เริ่มที่หน้ารับเข้า'} onOpen={onOpen} />
-    </Page>
+    </>
   )
+  if (!backorders) return <Page title={title}>{receipts}</Page>
+  const view = typed.get('view') === waits ? waits : 'receipts'
+  // Only what is shown is loaded.
+  return <Page title={title}><Tabs label="ส่วนของหน้าใบรับ" value={view} onChange={(next) => onSearch(next === waits ? `?view=${waits}` : '')} tabs={[{ id: 'receipts', title: 'ใบรับ', content: view !== waits && receipts }, { id: waits, title: 'ค้างรับเข้า', content: view === waits && backorders }]} /></Page>
 }
+const waits = 'backorders'
 
 const says = { draft: 'ใบนี้ยังเป็นร่าง ยังไม่มีอะไรเข้าสต็อก ทำต่อที่หน้ารับเข้า', confirmed: 'รับเข้าแล้ว ดูได้อย่างเดียว', voided: 'ใบนี้ถูกยกเลิกแล้ว ของออกจากสต็อกแล้ว ดูได้อย่างเดียว' }
 

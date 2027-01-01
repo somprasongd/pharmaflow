@@ -923,7 +923,7 @@ export interface BillLine {
  * In the base unit. Both are 0 when the cost is not known
  */
 export interface BillCostPart {
-  /** How many got their lot, and with it their cost, from a receipt after the sale */
+  /** How many got their lot, and with it their cost, after the sale: from a receipt that was confirmed later, or from a lot that somebody chose, whenever it came in */
   laterQty: number;
   /** How many came back before they had a lot. They are not in the cost */
   returnedQty: number;

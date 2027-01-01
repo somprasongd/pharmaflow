@@ -194,6 +194,17 @@ test('BUY-04/S61 BUY-04/S64 in the same dialog it says how many wait again, and 
   expect(main()).toContain('ตอนยกเลิกใบเดิม 1 รายการกลับไปค้างรับเข้า')
 })
 
+test('BUY-04/S64 a voided receipt also tells of those for which somebody chose its lot', async () => {
+  const voided = { at: '2026-12-30T05:00:00Z', waitAgain: 2 }
+  receipts = [one(1, { status: 'voided', voided } as object), one(2, { status: 'voided', voided, soldBefore: { closed: 1, stillOpen: 0, partly: 0 } } as object)]
+  await open('/stock/receipts?receipt=1')
+  const chosen = 'กลับไปค้าง 2 รายการ รวมที่มีคนเลือก Lot ของใบนี้ให้เอง'
+  expect(main()).toContain(`ใบนี้ตัดให้ของที่ค้างรับเข้า 0 รายการ · ตอนยกเลิกใบ ${chosen}`)
+  await act(async () => { at('/stock/receipts?receipt=2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await settle()
+  expect(main()).toContain(`ใบนี้ตัดให้ของที่ค้างรับเข้า 1 รายการ · ตอนยกเลิกใบ ${chosen}`)
+})
+
 test.each([
   ['receipt_of_other', 403, 'ให้คนที่มีสิทธิ์เห็นทุนแก้ หรือยกเลิกใบแล้วเริ่มใบใหม่'], ['receipt_not_found', 404, 'ร่างที่มาแทนอาจเพิ่งถูกทิ้ง ลองอีกครั้ง'], ['forbidden', 403, 'คำของเซิร์ฟเวอร์ forbidden'],
 ])('BUY-05/S28 a refusal %s says why and what to do, and what was typed stays', async (code, status, says) => {
