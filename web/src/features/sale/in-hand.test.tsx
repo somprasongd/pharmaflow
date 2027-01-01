@@ -5,7 +5,7 @@ import { setAnswer } from '@/local/cart'
 import { drugSet, made } from '@/local/drug-sample'
 import { openBills } from '@/local/open-bill'
 import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
-import { click, mount, pass, press, scan } from '@/ui/testing'
+import { choose, click, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import type { Sale } from './use-sale'
 
@@ -96,6 +96,34 @@ test('POS-02/S121 POS-02/S178 what is held is named by the number on the box, an
   expect(panel()).toContain('Lot DEMO-999')
   await click(button(words)!)
   expect([onPay.mock.calls.length, sale.cart.inDate?.items]).toEqual([1, [{ productId: 22, quantity: 1, held: [{ lotId: 222, quantity: 3 }, { lotId: 223, quantity: 1 }] }, { productId: 21, quantity: 1, held: [] }]])
+})
+test('POS-02/S180 a day on the box alone does not sell a product with a lot that is held: one press says that the numbers were compared, and the day stays', async () => {
+  const giveDay = async () => {
+    await click(document.querySelector<HTMLElement>('[data-does=lot]')!)
+    await choose(document.querySelector<HTMLInputElement>('[role=dialog] input[type=date]')!, '2028-01-31')
+    await click(button('ใช้ตามนี้')!)
+    await pass(20)
+  }
+  const { onPay, open, show, close } = await selling([22], with222())
+  await giveDay()
+  await open()
+  expect([onPay.mock.calls.length, panel().includes('มี Lot ที่กักไว้'), panel().includes('มี Lot หมดอายุ')]).toEqual([0, true, false])
+  await click(button(`${inDate} ไม่ใช่ Lot ที่ห้ามขาย และรับเงิน`)!)
+  const [{ checked }] = onPay.mock.calls[0]!
+  expect([onPay.mock.calls.length, checked.bill.lines[0]!.newLotExpiresOn, checked.bill.inDate?.items[0]!.held.length]).toEqual([1, '2028-01-31', 2])
+  // Its number is not known: nobody can compare it, and the day is still no way around that.
+  await show(with222({ lotNo: null, quarantined: 4 }))
+  await open()
+  expect([onPay.mock.calls.length, button(inDate), panel().includes('ไม่ทราบเลข Lot นั้นให้เทียบ')]).toEqual([1, undefined, true])
+  await close()
+  // Nothing is held, or there is enough: not one press more.
+  for (const lots of [expired, [...expired, lot(222, 22, { sellable: 1, quarantined: 3 })]]) {
+    const other = await selling([22], { set: setWith(lots) })
+    await giveDay()
+    await click(button(pay)!)
+    expect([panel(), other.onPay.mock.calls.length]).toEqual(['', 1])
+    await other.close()
+  }
 })
 test('POS-02/S122 what is not as the panel showed it is not said and not paid, also when the page has not drawn it yet', async () => {
   let now = clock.now()

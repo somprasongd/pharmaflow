@@ -423,6 +423,7 @@ test('BIL-01/S235 a bill says who said that goods had not expired, and only of t
     ['all of the product', careful, [expired], said, { by: 1, lines: [2, 3] }],
     ['a day on one box', careful, [expired], box(3), { by: 1, lines: [2] }],
     ['a day on each box', careful, [expired], box(2, 3), undefined],
+    ['a day on each box, and a lot that is held', careful, [expired, { ...lot(8, 2, 0), quarantined: 4 }], (cart, around) => ok(sayInDate(box(2, 3)(cart, around), around, [{ ...all[0]!, held: [{ lotId: 8, quantity: 4 }] }])), { by: 1, lines: [2, 3] }],
     ['goods that came since', careful, [expired, enough], said, undefined],
     ['it was taken out', careful, [expired], (cart, around) => [2, 3].reduce((now, key) => ok(removeLine(now, around, key)), said(cart, around)), undefined],
     ['goods that are only warned of', its, [expired], said, undefined],

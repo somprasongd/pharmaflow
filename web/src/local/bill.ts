@@ -75,7 +75,7 @@ export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<numb
 /** cash: what is left for it (cashFor). tendered: what the buyer gave in cash. */
 export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tendered: number }
 
-/** What somebody said counts for a line only when gate 12 stops it without that: not when there is enough by now, or a day on the box. */
+/** What somebody said counts for a line only when gate 12 stops it without that: not when there is enough by now, or a day on the box and nothing held. */
 function inDateOf({ bill, facts }: CheckedCart): BillContent['inDate'] {
   if (!bill.inDate) return undefined
   const stopped = checkSale({ ...bill, inDate: null }, facts).findings.filter(({ gate, outcome }) => gate === 12 && outcome === 'blocked')
