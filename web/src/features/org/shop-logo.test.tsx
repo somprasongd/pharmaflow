@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { click, find, mount } from '@/ui/testing'
+import { click, find, mount, settled } from '@/ui/testing'
 import { ShopLogo } from './shop-logo'
 import { ShopForms } from './shop-page'
 
@@ -57,7 +57,7 @@ beforeEach(() => {
 })
 
 let client: QueryClient
-const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
+const settle = () => act(settled)
 async function open() {
   client = new QueryClient()
   const show = await mount(<QueryClientProvider client={client}><ShopForms shows={() => false} /><ShopLogo /></QueryClientProvider>)

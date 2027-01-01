@@ -459,7 +459,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 	if err := dbtest.Exec(t, owner, madeUpGoods+`; update org.staff set sales_scope = 'own' where id = 2;
 		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id) select 1, legal_entity_id, gen_random_uuid(), 1, '{"customer": "สมมติ ลูกค้า"}', 'MADE-UP 1', 1 from org.shop where id = 1;
 		insert into sale.sale_line (shop_id, sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base) values (1, 1, 1, 1, 'x', 'x', 1, 3, 3);
-		insert into stock.lot (shop_id, product_id, unit_cost, received_on) values (1, 1, 777, '2026-01-31'); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 1, 'sellable', 2, 'receive', 'a.b:1');
+		insert into stock.lot (shop_id, product_id, unit_cost, received_on) values (1, 1, 7770001, '2026-01-31'); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 1, 'sellable', 2, 'receive', 'a.b:1');
 		insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) values (1, 'sale.sale_line:1', 1, 3, 'short', '2026-02-01T03:00Z')`); err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 	} {
 		status, body := c.send(t, step.who, "GET", step.path, "")
 		body = strings.ReplaceAll(body, "2026-02-01T10:00:00+07:00", "2026-02-01T03:00:00Z")
-		if status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "777") || strings.Contains(strings.ToLower(body), "cost") || strings.Contains(body, "ลูกค้า") {
+		if status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "7770001") || strings.Contains(strings.ToLower(body), "cost") || strings.Contains(body, "ลูกค้า") {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
 	}
@@ -527,8 +527,18 @@ func TestBackordersThroughHTTP(t *testing.T) {
 		{"BUY-04/S90 not where they saw it go", at(1, boss, nextKey), "POST", filled + "/2/undo", strings.Replace(undo, "sellable", "quarantined", 1), 409, `"undoesTo":"sellable"}`},
 		{"BUY-04/S66", at(1, boss, nextKey), "POST", filled + "/2/undo", undo, 200, `"to":"sellable"}`},
 		{"BUY-04/S65 why it was undone, for who may not adjust stock", at(1, helper, ""), "GET", filled, "", 200, `"undone":{"at":`},
+		{"BUY-04/S56 may only receive", at(1, helper, nextKey), "POST", list + "/1/end", `{"staffId":2,"qty":1,"reason":"made up"}`, 403, ""},
+		{"BUY-04/S55 BUY-04/S99 more than waits after the undo", at(1, boss, nextKey), "POST", list + "/1/end", `{"staffId":1,"qty":4,"reason":"made up"}`, 409, `{"available":3,"code":"backorder_filled","message":"`},
+		{"BUY-04/S55", at(1, boss, nextKey), "POST", list + "/1/end", `{"staffId":1,"qty":1,"reason":"made up"}`, 200, `"endId":1,"qty":1}`},
+		{"BUY-04/S56 may only receive, the list", at(1, helper, ""), "GET", "/api/backorder-ends", "", 403, ""},
+		{"BUY-04/S98 the list", at(1, boss, ""), "GET", "/api/backorder-ends", "", 200, `"canUndoQty":1,"id":1,"productId":1,"qty":1,"reason":"made up",`},
+		{"BUY-04/S59 the owner", at(1, boss, ""), "GET", "/api/owner-list", "", 200, `"backorderEnds":{"count":1,"latest":[{`},
+		{"BUY-04/S56 another shop", at(2, 4, firstKey), "POST", "/api/backorder-ends/1/undo", `{"staffId":4,"reason":"made up"}`, 404, `"backorder_end_not_found"`},
+		{"BUY-04/S56 may only receive, back again", at(1, helper, firstKey), "POST", "/api/backorder-ends/1/undo", `{"staffId":2,"reason":"made up"}`, 403, ""},
+		{"BUY-04/S95 the number of the end", at(1, boss, nextKey), "POST", "/api/backorder-ends/1/undo", `{"staffId":1,"reason":"made up"}`, 409, `"request_reused"`},
+		{"BUY-04/S58", at(1, boss, firstKey), "POST", "/api/backorder-ends/1/undo", `{"staffId":1,"reason":"made up"}`, 200, `"endId":2,"qty":1}`},
 	} {
-		if status, body := c.send(t, step.who, step.method, step.path, step.body); status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "777") || strings.Contains(strings.ToLower(body), "cost") {
+		if status, body := c.send(t, step.who, step.method, step.path, step.body); status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "7770001") || strings.Contains(strings.ToLower(body), "cost") {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
 	}

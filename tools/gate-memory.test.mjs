@@ -365,7 +365,10 @@ test('gate/S63 a new test that passes only in UTC gives no pass, and the next ru
     assert.match(bad.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
     const again = r.script(false, verifies)
     assert.match(again.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
-    for (const name of [...Object.values(step).filter((s) => s !== step[kind] && (s !== goRound || !onWindows)), 'การทดสอบเว็บ', 'ช่องโหว่']) assert.ok(again.text.includes(`ผ่าน    ${name} (ผลเดิม)`), `${name}: ${again.text}`)
+    // Those of the web come first, and when they fail the others do not begin (gate/S68).
+    const others = Object.values(step).filter((s) => s !== step[kind] && (s !== goRound || !onWindows))
+    if (kind === 'web') for (const name of others) assert.ok(!bad.text.includes(name) && !again.text.includes(name), `gate/S68 ${name}: ${again.text}`)
+    for (const name of [...(kind === 'web' ? [] : others), 'การทดสอบเว็บ', 'ช่องโหว่']) assert.ok(again.text.includes(`ผ่าน    ${name} (ผลเดิม)`), `${name}: ${again.text}`)
     write(file, thai)
     assert.match(r.script(false, verifies).text, /has a pass/)
   }

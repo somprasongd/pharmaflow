@@ -436,6 +436,34 @@ type AllergyWarning struct {
 	WarnsAgainst []WarnedIngredient `json:"warnsAgainst"`
 }
 
+// BackorderEnd Nothing of it says what something cost or who bought it
+type BackorderEnd struct {
+	At          time.Time `json:"at"`
+	BackorderId int64     `json:"backorderId"`
+	BaseUnit    string    `json:"baseUnit"`
+
+	// CanUndoQty What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back
+	CanUndoQty int32 `json:"canUndoQty"`
+	Id         int64 `json:"id"`
+	ProductId  int64 `json:"productId"`
+
+	// Qty In the base unit: what ended, or what waits again
+	Qty int32 `json:"qty"`
+
+	// Reason What somebody typed
+	Reason  string    `json:"reason"`
+	SoldAt  time.Time `json:"soldAt"`
+	StaffId int64     `json:"staffId"`
+
+	// StaffName Null: nobody with this number ever had a role in this shop
+	StaffName    *string `json:"staffName"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Undoes The id of the one that this took back. Not there: this says that no receipt will bring it in
+	Undoes *int64 `json:"undoes,omitempty"`
+}
+
 // BarcodeInSet defines model for BarcodeInSet.
 type BarcodeInSet struct {
 	Barcode string `json:"barcode"`
@@ -474,7 +502,10 @@ type BillAddedProduct struct {
 
 // BillCheck Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
 type BillCheck struct {
-	// IsWaiting People have to look at it. getBill says why
+	// IsShort true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it
+	IsShort bool `json:"isShort,omitempty"`
+
+	// IsWaiting It is in the queue, as people have to look at it. getBill says why
 	IsWaiting bool `json:"isWaiting"`
 
 	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
@@ -509,11 +540,14 @@ type BillDetails struct {
 	Lines          []BillLine    `json:"lines"`
 	Payments       []BillPayment `json:"payments"`
 
-	// Reasons All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
+	// Reasons All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
 	Reasons *[]BillQueueReason `json:"reasons,omitempty"`
 
 	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
 	RoundingSatang *int64 `json:"roundingSatang"`
+
+	// WaitsForLots Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back
+	WaitsForLots *bool `json:"waitsForLots,omitempty"`
 }
 
 // BillDetailsAsked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for
@@ -726,6 +760,12 @@ type BillQueueEntry struct {
 	BillId     *int64 `json:"billId"`
 	DeviceId   int64  `json:"deviceId"`
 	DeviceName string `json:"deviceName"`
+
+	// GateReasonCount How many, with hasGateReasons. Not there for who may not see health data
+	GateReasonCount *int64 `json:"gateReasonCount,omitempty"`
+
+	// HasGateReasons true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it
+	HasGateReasons *bool `json:"hasGateReasons,omitempty"`
 
 	// Kept What came and is not the bill, the newest first
 	Kept []BillQueueKept `json:"kept"`
@@ -962,7 +1002,7 @@ type BillReturnRequest struct {
 
 // BillReturnable defines model for BillReturnable.
 type BillReturnable struct {
-	// LacksQty What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below
+	// LacksQty What has no lot, because it was sold before the goods came in, and did not come back, whether it still waits for one or endBackorder ended that. It is the lot 0 below
 	LacksQty int32 `json:"lacksQty"`
 
 	// Line That of BillLine
@@ -1511,6 +1551,15 @@ type OwnerListAsked struct {
 	UnknownCount int64 `json:"unknownCount"`
 }
 
+// OwnerListEnds What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+type OwnerListEnds struct {
+	// Count All of them, also those that are not in latest
+	Count int64 `json:"count"`
+
+	// Latest Up to 50, the newest first
+	Latest []BackorderEnd `json:"latest"`
+}
+
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
 	// AmountSatang Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of new_product: the price that was set for one of the unit. Of below_cost: how much less than the cost, of what the device and the server made it the larger
@@ -1555,6 +1604,9 @@ type OwnerListItem struct {
 type OwnerListPage struct {
 	// Asked Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts
 	Asked *[]OwnerListAsked `json:"asked,omitempty"`
+
+	// BackorderEnds What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+	BackorderEnds *OwnerListEnds `json:"backorderEnds,omitempty"`
 
 	// From The first day that was looked at, such as 2026-12-31
 	From  string          `json:"from"`
@@ -2249,6 +2301,12 @@ type ListBillQueueParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// GetKeptGateReasonsParams defines parameters for GetKeptGateReasons.
+type GetKeptGateReasonsParams struct {
+	// Ref ref of an entry without billId
+	Ref string `form:"ref" json:"ref"`
+}
+
 // GetKeptLabelsParams defines parameters for GetKeptLabels.
 type GetKeptLabelsParams struct {
 	// Ref ref of an entry without billId
@@ -2374,6 +2432,9 @@ type ServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(c fiber.Ctx) error
+	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/gate-reasons)
+	GetKeptGateReasons(c fiber.Ctx, params GetKeptGateReasonsParams) error
 	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/labels)
 	GetKeptLabels(c fiber.Ctx, params GetKeptLabelsParams) error
@@ -2487,6 +2548,43 @@ func (siw *ServerInterfaceWrapper) CloseBillQueueEntry(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.CloseBillQueueEntry(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetKeptGateReasons operation middleware
+func (siw *ServerInterfaceWrapper) GetKeptGateReasons(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetKeptGateReasonsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ref", query, &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ref: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetKeptGateReasons(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3266,6 +3364,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bill-queue/labels", wrapper.GetKeptLabels)
 
+	router.Get(options.BaseURL+"/api/bill-queue/gate-reasons", wrapper.GetKeptGateReasons)
+
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
 
 	router.Get(options.BaseURL+"/api/owner-list", wrapper.ListForOwner)
@@ -3342,6 +3442,35 @@ type CloseBillQueueEntrydefaultJSONResponse struct {
 }
 
 func (response CloseBillQueueEntrydefaultJSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetKeptGateReasonsRequestObject struct {
+	Params GetKeptGateReasonsParams
+}
+
+type GetKeptGateReasonsResponseObject interface {
+	VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error
+}
+
+type GetKeptGateReasons200JSONResponse GateReasons
+
+func (response GetKeptGateReasons200JSONResponse) VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetKeptGateReasonsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetKeptGateReasonsdefaultJSONResponse) VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3957,6 +4086,9 @@ type StrictServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(ctx context.Context, request CloseBillQueueEntryRequestObject) (CloseBillQueueEntryResponseObject, error)
+	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/gate-reasons)
+	GetKeptGateReasons(ctx context.Context, request GetKeptGateReasonsRequestObject) (GetKeptGateReasonsResponseObject, error)
 	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/labels)
 	GetKeptLabels(ctx context.Context, request GetKeptLabelsRequestObject) (GetKeptLabelsResponseObject, error)
@@ -4098,6 +4230,33 @@ func (sh *strictHandler) CloseBillQueueEntry(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(CloseBillQueueEntryResponseObject); ok {
 		if err := validResponse.VisitCloseBillQueueEntryResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetKeptGateReasons operation middleware
+func (sh *strictHandler) GetKeptGateReasons(ctx fiber.Ctx, params GetKeptGateReasonsParams) error {
+	var request GetKeptGateReasonsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetKeptGateReasons(ctx.Context(), request.(GetKeptGateReasonsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeptGateReasons")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetKeptGateReasonsResponseObject); ok {
+		if err := validResponse.VisitGetKeptGateReasonsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
