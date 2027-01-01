@@ -12,7 +12,7 @@ import { CheckboxField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { productName, UNKNOWN } from '@/ui/unknown'
-import { unfitText } from './backorder-words'
+import { mainText, unfitText } from './backorder-words'
 
 /** The server looked for the key before it said one of these, so nothing was recorded with it before either. Of fill_undone nothing is left of what was. */
 const sure = ['fill_undone', 'backorder_filled', 'not_enough', 'unfit_other', 'backorder_merged', 'lot_not_found', 'asked_before', 'request_reused']
@@ -108,7 +108,7 @@ export function ChooseLot({ backorder, staffId, focusAfter, onClose }: ChooseLot
     if (isSure && unanswered.get(backorder.id) === mine) unanswered.delete(backorder.id)
     if (!isLost) void showNew(client)
     const apart = (answer?.data as Partial<BackorderFilled> | undefined)?.toKeepApart
-    if (isDone) return onClose(`บอก Lot แล้ว ${n(mine.request.qty)}: ${backorder.tradeName} มาจาก Lot ${mine.lotNo ?? UNKNOWN}${apart ? ` · ต้องย้าย ${n(apart)} จาก Lot นี้ไปที่กัก เพราะลูกค้าเคยคืนของที่ขายต่อไม่ได้หรือยังไม่ตรวจ แต่สต็อกนับเป็นของขายได้ · กักที่หน้า Lot และวันหมดอายุ ถ้าทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้` : ''}`)
+    if (isDone) return onClose(`บอก Lot แล้ว ${n(mine.request.qty)}: ${backorder.tradeName} มาจาก Lot ${mine.lotNo ?? UNKNOWN}${apart ? ` · ต้องย้าย ${apart.toLocaleString('en-US')} ${(now.main ?? now).baseUnit} จาก Lot นี้ไปที่กัก เพราะลูกค้าเคยคืนของที่ขายต่อไม่ได้หรือยังไม่ตรวจ แต่สต็อกนับเป็นของขายได้ · กักที่หน้า Lot และวันหมดอายุ ถ้าทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้` : ''}`)
     setUnsure(isSure ? undefined : mine)
     if (isLost) return
     void refetch()
@@ -124,7 +124,7 @@ export function ChooseLot({ backorder, staffId, focusAfter, onClose }: ChooseLot
   }
 
   return (
-    <ConfirmDialog title={`เลือก Lot: ${productName(backorder)}`} description={<><span className="block font-semibold text-foreground">ค้าง {isGone ? '0' : n(now.qty)} · วันบนกล่อง {formatDate(now.boxExpiresOn)}</span>ขาย {formatDateTime(now.soldAt)}</>}
+    <ConfirmDialog title={`เลือก Lot: ${productName(backorder)}`} description={<><span className="block font-semibold text-foreground">ค้าง {isGone ? '0' : n(now.qty)} · วันบนกล่อง {formatDate(now.boxExpiresOn)}</span>{now.main && <span className="block">นับเป็น {mainText(now.main)}</span>}ขาย {formatDateTime(now.soldAt)}</>}
       confirm={unsure ? 'ส่งอีกครั้ง' : mayConfirm ? (lot && count ? `มาจาก Lot นี้ ${n(count)}` : 'มาจาก Lot นี้') : undefined} cancel={mayConfirm ? 'ไม่ทำ' : 'ปิด'} onConfirm={send} onCancel={close} focusAfter={focusAfter}>
       <div ref={body} tabIndex={-1} className="flex flex-col gap-4">
         {unsure ? (
@@ -134,7 +134,7 @@ export function ChooseLot({ backorder, staffId, focusAfter, onClose }: ChooseLot
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching && (data ? 'กำลังดูข้อมูลล่าสุด…' : 'กำลังโหลด Lot…')}</p>
             {error && (isGone ? <Notice kind="warn" title="รายการนี้ไม่ค้างแล้ว">มีคนบอก Lot หรือลูกค้าคืนไปก่อน</Notice>
               : <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลด Lot ล่าสุดไม่ได้ จึงยังเลือกไม่ได้</Notice>)}
-            {data?.lots.length === 0 && !error && <Notice kind="warn" title="ตอนนี้ไม่มี Lot ที่เลือกได้">ของสินค้านี้หมด ถูกกัก หรือสินค้ารวมเข้ากับตัวอื่นแล้ว</Notice>}
+            {data?.lots.length === 0 && !error && <Notice kind="warn" title="ตอนนี้ไม่มี Lot ที่เลือกได้">ของสินค้านี้หมดหรือถูกกัก{now.main && ' และนับรวมของตัวหลักแล้ว'}</Notice>}
             {!!data?.lots.length && !error && (
               <div className="flex flex-col gap-1">
                 <RadioCards aria-label="Lot ที่ขายไป" isList value={lot ? `${lot.lotId}` : ''} onChange={(id) => choose(Number(id))}>

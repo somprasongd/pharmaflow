@@ -14,6 +14,7 @@ import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { showNew } from './backorder-lot'
+import { mainText } from './backorder-words'
 
 type FilledProps = { staffId: number; /** May put goods back into their lots. */ mayUndo: boolean; /** Not there: this person opens no bills. */ onBill: ((id: number) => void) | undefined }
 
@@ -64,13 +65,14 @@ const whyNot = ({ undone }: BackorderFill) => !undone ? 'ลูกค้าค�
   : `${undone.isByHand ? `${undone.byName ?? `${UNKNOWN}ว่าใคร`} ถอนเมื่อ` : 'ถอนเพราะยกเลิกใบรับเมื่อ'} ${formatDateTime(undone.at)}${undone.reason ? ` · เหตุผล: ${undone.reason}` : ''}`
 
 function Row({ one, onUndo, onBill }: { one: BackorderFill; onUndo: (() => void) | undefined } & Pick<FilledProps, 'onBill'>) {
-  const { qty, soldAt, filledAt, expiresOn, isExpired, receipt, byName, bill, canUndo, undone } = one
+  const { qty, soldAt, filledAt, expiresOn, isExpired, receipt, byName, bill, canUndo, undone, main } = one
   const name = productName(one)
   return (
     <li data-id={one.id} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 wrap-anywhere">
       <div className="flex flex-col gap-1">
         <h2 className="font-semibold">{name}</h2>
         <p className="font-semibold tabular-nums">{n(qty, one)} · {lotOf(one)}</p>
+        {main && <p className="text-md">ตัดจาก {mainText(main)}</p>}
         <p className="text-md">หมดอายุ {formatDate(expiresOn)}{isExpired && ' (หมดอายุแล้ว)'} · ขาย {formatDateTime(soldAt)}{bill && !onBill && ` · บิล ${bill.billNo ?? UNKNOWN}`}</p>
         <p className="text-md">ปิด {formatDateTime(filledAt)} · {receipt ? `โปรแกรมปิดให้ตอนยืนยันใบ ${receipt.receiptNo ?? UNKNOWN}` : `${byName ?? `${UNKNOWN}ว่าใคร`} เลือก Lot`}</p>
       </div>
@@ -174,7 +176,7 @@ function UndoFill({ fill, staffId, onClose }: { fill: BackorderFill; staffId: nu
         {unsure && <Notice kind="unknown" title="ไม่ทราบว่าถอนแล้วหรือยัง">ส่งเมื่อ {formatDateTime(unsure.at)} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ถอนครั้งเดียว · {lost}</Notice>}
         {refused && mayConfirm && <Notice kind="block" title={refused}>{!unsure && 'ครั้งนี้ยังไม่ได้ถอน'}</Notice>}
         {!mayConfirm && <Notice kind="warn" title="ไม่มีอะไรให้ถอนแล้ว">{fill.canUndo > 0 ? refused : `${whyNot(fill)} · ครั้งนี้ไม่ได้ถอน`}</Notice>}
-        {mayConfirm && fill.isMerged && <Notice kind="warn" title="ถอนแล้วยังเลือก Lot ใหม่ให้ไม่ได้">สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว รายการจะค้างไว้</Notice>}
+        {mayConfirm && fill.isMerged && <Notice kind="warn" title="ถอนแล้วต้องใช้ Lot ของตัวหลัก">สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว รายการจะค้างจนกว่าจะมีของของตัวหลัก</Notice>}
         {mayConfirm && qty < fill.qty && <p className="text-md">ปิดไว้ {n(fill.qty, fill)} ถอนได้เท่านี้ เพราะลูกค้าคืนเข้า Lot นี้แล้วบางส่วน</p>}
         {mayConfirm && <TextField label="เหตุผลที่ถอน" hint="แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือเรื่องของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong} readOnly={isUnsure} onChange={(next) => { setReason(next); setWrong(undefined) }} />}
       </div>

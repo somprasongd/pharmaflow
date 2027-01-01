@@ -5809,7 +5809,7 @@ components:
     BackorderWhy:
       type: string
       enum: [merged, not_received, only_held, undone_by_hand, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale, not_enough, fits_now]
-      description: "The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough"
+      description: "The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough"
     LotUnfit:
       type: string
       enum: [undone_by_hand, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale]
@@ -5828,6 +5828,16 @@ components:
         boxExpiresOn: { type: [string, "null"], description: "The last day on the box as the seller typed it, such as 2026-12-31. Null: they did not" }
         why: { $ref: "#/components/schemas/BackorderWhy" }
         bill: { $ref: "#/components/schemas/BackorderBill" }
+        main: { $ref: "#/components/schemas/BackorderMain" }
+    BackorderMain:
+      type: object
+      description: "Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself"
+      required: [tradeName, strengthText, baseUnit, qty]
+      properties:
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        baseUnit: { type: string }
+        qty: { type: integer, format: int64, description: "As much as the other qty, in this base unit" }
     BackorderBill:
       type: object
       description: Only there for who may open it with getBill
@@ -5864,7 +5874,7 @@ components:
         isExpired: { type: boolean, description: Now }
         receivedOn: { type: [string, "null"], description: "As its receipt says. Null: not known, and then received_after_sale goes by recordedOn" }
         recordedOn: { type: string, description: "The Thai day on which it was recorded" }
-        qty: { type: integer, format: int32, description: "What can be sold of it now, in the base unit" }
+        qty: { type: integer, format: int32, description: "What can be sold of it now, in the base unit of the backorder. A lot with less than one of those is not there" }
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "All of them. Empty: the program could take it by itself" }
     BackorderFillRequest:
       type: object
@@ -5908,7 +5918,8 @@ components:
         canUndo: { type: integer, format: int32, description: "So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot" }
         undoesTo: { $ref: "#/components/schemas/LotPart", description: "Where they would go: sellable, or quarantined when there is a heldBecause" }
         heldBecause: { $ref: "#/components/schemas/UndoHeldWhy" }
-        isMerged: { type: boolean, description: "The product counts as another one now: when this is undone, nobody can choose another lot for it" }
+        isMerged: { type: boolean, description: "The product counts as another one now than the lot is of: when this is undone, it waits for a lot of that one" }
+        main: { $ref: "#/components/schemas/BackorderMain" }
         undone: { $ref: "#/components/schemas/BackorderFillWasUndone" }
     UndoHeldWhy:
       type: string

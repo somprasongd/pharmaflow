@@ -513,7 +513,8 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err != nil {
 			return err
 		}
-		if err := stock.Lock(ctx, tx, productsOf(now.details)); err != nil {
+		merged, err := stock.LockToFill(ctx, tx, productsOf(now.details))
+		if err != nil {
 			return err
 		}
 		checks, err := reviewOf(ctx, tx, now, units)
@@ -565,7 +566,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err != nil {
 			return err
 		}
-		if err := s.stock.FillReceived(ctx, tx, productsOf(now.details), lots); err != nil {
+		if err := s.stock.FillReceived(ctx, tx, productsOf(now.details), lots, merged...); err != nil {
 			return err
 		}
 		if out.SoldBefore, err = now.soldBefore(ctx, tx); err != nil || len(asks) == 0 {

@@ -171,7 +171,7 @@ func (s *Service) Take(ctx context.Context, tx *db.Tx, soldAt time.Time, sales [
 			continue
 		}
 		for _, l := range all[i].Lots {
-			if err := q.AddSale(ctx, stockdb.AddSaleParams{Lot: l.Lot, Qty: l.Qty, Ref: one.Ref, InHand: len(one.Picked) > 0, Look: known(string(l.Look)), By: by(tx)}); err != nil {
+			if err := q.AddSale(ctx, stockdb.AddSaleParams{Lot: l.Lot, Qty: l.Qty, Ref: one.Ref, InHand: len(one.Picked) > 0, Factor: 1, Look: known(string(l.Look)), By: by(tx)}); err != nil {
 				return nil, err
 			}
 		}

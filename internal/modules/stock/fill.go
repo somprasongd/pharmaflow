@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -43,7 +46,7 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
 		{UnfitUndone, slices.Contains(b.UndoneLots, l.ID) || plain(l.LotNo) != "" && slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
-		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld},
+		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld && !(isNamed && Why(b.Why) == LotOfAnother)}, // since then the two count as one
 		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},
 		{UnfitNoDay, b.OnBox != "" && l.Expires == ""},
@@ -60,17 +63,35 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 // fits is for what fills by itself.
 func fits(all []Unfit) bool { return len(all) == 0 }
 
-// share gives what waits the lots that may be it, as FillReceived says.
-func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, may func([]Unfit) bool, give func(backorder, lot int64, qty int32)) {
+// waitingFor is what still waits of these products, and of those that count as one of them now.
+func waitingFor(ctx context.Context, r db.Reader, products []int64, merged []catalog.Merged) ([]stockdb.WaitingForRow, error) {
+	in := stockdb.WaitingForParams{Shop: r.Actor().Shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))}
+	in.Mains, in.Factors = slices.Clone(in.Products), slices.Repeat([]int32{1}, len(in.Products))
+	for _, m := range merged {
+		in.Products, in.Mains, in.Factors = append(in.Products, m.Product), append(in.Mains, m.Into), append(in.Factors, m.Factor)
+	}
+	return stockdb.New(r).WaitingFor(ctx, in)
+}
+
+// canFill is how many of what waits are in qty of a lot. What is left of less than one of them fills nothing.
+func canFill(b stockdb.WaitingForRow, lot int64, qty int32) int32 {
+	if slices.Contains(b.NotBy, lot) {
+		return 0
+	}
+	return qty / b.Factor
+}
+
+// share gives what waits the lots that may be it, as FillReceived says. qty is of what waits.
+func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, may func([]Unfit) bool, give func(b stockdb.WaitingForRow, lot int64, qty int32)) {
 	of, left := map[int64][]stockdb.LotsToFillRow{}, map[int64]int32{} // by product, so that a long receipt is not read again for each
 	for _, l := range lots {
 		of[l.ProductID], left[l.ID] = append(of[l.ProductID], l), l.Qty
 	}
 	for _, b := range waiting {
 		for _, l := range of[b.ProductID] {
-			if some := min(b.Qty, left[l.ID]); some > 0 && may(unfits(b, l)) {
-				b.Qty, left[l.ID] = b.Qty-some, left[l.ID]-some
-				give(b.ID, l.ID, some)
+			if some := min(b.Qty, canFill(b, l.ID, left[l.ID])); some > 0 && may(unfits(b, l)) {
+				b.Qty, left[l.ID] = b.Qty-some, left[l.ID]-some*b.Factor
+				give(b, l.ID, some)
 			}
 		}
 	}
@@ -79,11 +100,25 @@ func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, may fu
 // plain is the number of a lot as SameLots compares it.
 func plain(no string) string { return strings.ToLower(strings.ReplaceAll(no, " ", "")) }
 
+// LockToFill is Lock for who brings these products in, or says what was sold of what came in: also of those that count as one of them now, which nobody splits until the transaction ends.
+// The catalog comes before the stock, as for a bill, and all of the stock at once, so that two never wait for each other.
+func LockToFill(ctx context.Context, tx *db.Tx, products []int64) ([]catalog.Merged, error) {
+	merged, err := catalog.KeepMerged(ctx, tx, products)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Clone(products)
+	for _, m := range merged {
+		all = append(all, m.Product)
+	}
+	return merged, Lock(ctx, tx, all)
+}
+
 // FillReceived takes what bills sold of these products before the goods came in from these lots, as far as they may be it. What was sold first
-// comes first, and so does what expires first. Call it in the transaction of Receive, after KeepApart. What it cannot fill goes on waiting, and that is no error.
-func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64, received []Received) error {
+// comes first, and so does what expires first. Call it in the transaction of Receive, after KeepApart. merged: from LockToFill, before Receive. What it cannot fill goes on waiting, and that is no error.
+func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64, received []Received, merged ...catalog.Merged) error {
 	q, shop, ids := stockdb.New(tx), tx.Actor().Shop, []int64{}
-	waiting, err := q.WaitingFor(ctx, stockdb.WaitingForParams{Shop: shop, Products: products})
+	waiting, err := waitingFor(ctx, tx, products, merged)
 	if err != nil || len(waiting) == 0 {
 		return err
 	}
@@ -95,8 +130,8 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 		return err
 	}
 	fills := stockdb.AddFillsParams{Shop: shop, By: by(tx)}
-	share(waiting, lots, fits, func(backorder, lot int64, qty int32) {
-		fills.Lots, fills.Backorders, fills.Quantities = append(fills.Lots, lot), append(fills.Backorders, backorder), append(fills.Quantities, qty)
+	share(waiting, lots, fits, func(b stockdb.WaitingForRow, lot int64, qty int32) {
+		fills.Lots, fills.Backorders, fills.Quantities, fills.Factors = append(fills.Lots, lot), append(fills.Backorders, b.ID), append(fills.Quantities, qty), append(fills.Factors, b.Factor)
 	})
 	if len(fills.Lots) == 0 {
 		return nil
@@ -126,7 +161,22 @@ func FilledSince(ctx context.Context, r db.Reader, refs []string) (map[string]Si
 // another one said. The next one says the rest, and what a voided one said, without what stays apart in the receipt that came in its place: sources tells which that is. It goes through what happened in its order, so it is the same whenever it is asked.
 func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []string, sources Sources) (map[int64]int64, error) {
 	q, shop := stockdb.New(r), r.Actor().Shop
-	back, err := q.CameBackApart(ctx, stockdb.CameBackApartParams{Shop: shop, Products: products})
+	ever, err := catalog.EverMergedInto(ctx, r, products)
+	if err != nil {
+		return nil, err
+	}
+	ask := stockdb.CameBackApartParams{Shop: shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))}
+	ask.Mains, ask.Factors = slices.Clone(ask.Products), slices.Repeat([]int32{1}, len(ask.Products))
+	ask.Sinces, ask.Untils = make([]pgtype.Timestamptz, len(ask.Products)), make([]pgtype.Timestamptz, len(ask.Products))
+	for _, m := range ever {
+		until := pgtype.Timestamptz{}
+		if m.Until != nil {
+			until = pgtype.Timestamptz{Time: *m.Until, Valid: true}
+		}
+		ask.Products, ask.Mains, ask.Factors = append(ask.Products, m.Product), append(ask.Mains, m.Into), append(ask.Factors, m.Factor)
+		ask.Sinces, ask.Untils = append(ask.Sinces, pgtype.Timestamptz{Time: m.Since, Valid: true}), append(ask.Untils, until)
+	}
+	back, err := q.CameBackApart(ctx, ask)
 	if err != nil || len(back) == 0 {
 		return nil, err
 	}
@@ -150,9 +200,14 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 		of  *stockdb.CameBackApartRow
 		qty int64
 	}
-	// It came back before the lot did, and the lot was in the shop by the day of the sale.
+	// It came back before the lot did, and was of the product of the lot then.
+	isBefore := func(l *stockdb.LotsCameSinceRow, b *stockdb.CameBackApartRow) bool {
+		at := l.CreatedAt.Time
+		return b.ProductID == l.ProductID && !b.CreatedAt.Time.After(at) && !(b.Since.Valid && b.Since.Time.After(at)) && !(b.Until.Valid && b.Until.Time.Before(at))
+	}
+	// And the lot was in the shop by the day of the sale.
 	fits := func(l *stockdb.LotsCameSinceRow, b *stockdb.CameBackApartRow) bool {
-		return b.ProductID == l.ProductID && !b.CreatedAt.Time.After(l.CreatedAt.Time) && l.ReceivedOn <= b.SoldOn
+		return isBefore(l, b) && l.ReceivedOn <= b.SoldOn
 	}
 	// What was sold first is for the fewest documents, so it goes first: whatever came back first, no later one is left with goods that it cannot speak for.
 	slices.SortStableFunc(back, func(a, b stockdb.CameBackApartRow) int { return strings.Compare(a.SoldOn, b.SoldOn) })
@@ -200,7 +255,7 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 					was := with[lot]
 					for i := len(back) - 1; i >= 0; i-- { // what was sold last is what a receipt said most likely
 						b := &back[i]
-						if some := min(b.Qty, o.Kept, moved[was]); some > 0 && b.ProductID == o.ProductID && !b.CreatedAt.Time.After(o.CreatedAt.Time) {
+						if some := min(b.Qty, o.Kept, moved[was]); some > 0 && isBefore(o, b) {
 							b.Qty, o.Kept, moved[was], moved[l.CameWith], now = b.Qty-some, o.Kept-some, moved[was]-some, moved[l.CameWith]+some, append(now, said{o, b, some})
 						}
 					}
