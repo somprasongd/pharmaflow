@@ -122,6 +122,37 @@ func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
 		"3 return_held 1, 3 return_no_lot 1, 4 return_no_lot 1|1:2, 2:1, 3:1, 4:0, 5:0|0")
 }
 
+func TestTheLotThatTheSellerNamedIsKeptApart(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 2, nil, nil)
+	s.receive(t, 2, 1, 2, nil, nil)
+	n := 0
+	hold := func(from, to string) {
+		n++
+		for lot := range 2 {
+			s.run(t, fmt.Sprintf("select set_config('pf.staff_id', '1', true); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, %[1]d, '%[2]s', -1, 'adjust', 'stock.made_up:%[4]d', 'x'), (1, %[1]d, '%[3]s', 1, 'adjust', 'stock.made_up:%[4]d', 'x')", lot+1, from, to, n))
+		}
+	}
+	hold("sellable", "quarantined")
+	for i, l := range []Line{pieces(2, 4, 1, 4), pieces(2, 4, 2, 4), pieces(2, 4)} { // lot 2 is of another product
+		s.record(t, till, byte(i+1), bill(i+1, l))
+	}
+	held := func() (all []bool) {
+		for i := range 3 {
+			lots := s.returnsOf(t, int64(i+1)).Lines[0].Lots
+			all = append(all, lots[len(lots)-1].IsHeld)
+		}
+		return all
+	}
+	equal(t, "BUY-04/S71 named, of another product, not named", fmt.Sprint(held()), "[true false false]")
+	equal(t, "BUY-04/S71 it stops nothing, and the stock knows how many may not be sold", s.gives(t, till, 1, 1, asks(2000, without(1, 1, sellable), without(1, 1, unchecked)))+" "+s.gives(t, till, 2, 2, asks(2000, without(1, 2, unsellable)))+" "+s.gives(t, till, 3, 3, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, "select concat_ws(' ', qty, apart) from stock.backorder_drop order by id"),
+		"RF-RX-2569-12-A-000001-1 2000 RF-RX-2569-12-A-000002-1 2000 RF-RX-2569-12-A-000003-1 1000 2 1, 2 2, 1 0")
+	hold("quarantined", "to_destroy")
+	equal(t, "BUY-04/S71 it waits to be destroyed", fmt.Sprint(held()[:1]), "[true]")
+	hold("to_destroy", "sellable")
+	equal(t, "BUY-04/S71 for sale again", fmt.Sprint(held()[:1]), "[false]")
+}
+
 func TestWithoutALotAtOnce(t *testing.T) {
 	const refused = "returned_too_many 1"
 	one := func(s shop, key byte) string {

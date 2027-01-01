@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -158,6 +159,11 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			}
 			if out.Unkept, err = showUnkept(ctx, r, id); err != nil {
 				return err
+			}
+			if !one.isVoided() {
+				if out.SoldBefore, err = one.soldBefore(ctx, r); err != nil {
+					return err
+				}
 			}
 		}
 		if who.seesCost {
@@ -478,7 +484,10 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		}
 		if out.IsAgain = again; again {
 			out.ReceiptNo, out.PriceOutcomes = *now.ReceiptNo, now.became
-			out.Unkept, err = showUnkept(ctx, tx, id)
+			if out.Unkept, err = showUnkept(ctx, tx, id); err != nil {
+				return err
+			}
+			out.SoldBefore, err = now.soldBefore(ctx, tx)
 			return err
 		}
 		units, wrong, err := namesIn(ctx, tx, now.details)
@@ -525,7 +534,9 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, IsCostUnusual: isUnusual, By: who.Staff}); err != nil {
 				return err
 			}
-			goods = append(goods, goodsOf(l, cost))
+			one := goodsOf(l, cost)
+			one.On = now.details.ReceivedOn
+			goods = append(goods, one)
 		}
 		apart, reason, err := now.staysApart(ctx, tx, goods)
 		if err != nil {
@@ -548,7 +559,13 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		if err == nil && len(apart) > 0 {
 			err = s.stock.KeepApart(ctx, tx, goods, lots, apart, reason)
 		}
-		if err != nil || len(asks) == 0 {
+		if err != nil {
+			return err
+		}
+		if err := s.stock.FillReceived(ctx, tx, productsOf(now.details), lots); err != nil {
+			return err
+		}
+		if out.SoldBefore, err = now.soldBefore(ctx, tx); err != nil || len(asks) == 0 {
 			return err
 		}
 		return catalog.SetRetail(ctx, tx, checks.basis.at, asks)
@@ -557,6 +574,31 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		return purchaseapi.GoodsReceiptConfirmed{}, refusal
 	}
 	return out, err
+}
+
+// soldBefore is what bills sold of the products of a confirmed receipt before it, also as a product that counts as one of them now. Nil: nothing.
+func (r receipt) soldBefore(ctx context.Context, from db.Reader) (*purchaseapi.GoodsReceiptSoldBefore, error) {
+	merged, err := catalog.MergedInto(ctx, from, productsOf(r.details))
+	if err != nil {
+		return nil, err
+	}
+	others := []int64{}
+	for _, m := range merged {
+		others = append(others, m.Product)
+	}
+	n, err := stock.FilledAtReceipt(ctx, from, r.refs(), others)
+	if err != nil {
+		return nil, err
+	}
+	apart, err := stock.ToKeepApart(ctx, from, r.refs())
+	if err != nil || n == (stock.Filled{}) && len(apart) == 0 {
+		return nil, err
+	}
+	out := &purchaseapi.GoodsReceiptSoldBefore{Closed: n.Closed, StillOpen: n.StillOpen, Partly: n.Partly}
+	for _, product := range slices.Sorted(maps.Keys(apart)) {
+		out.ToKeepApart = append(out.ToKeepApart, purchaseapi.GoodsReceiptToKeepApart{ProductId: product, Qty: apart[product]})
+	}
+	return out, nil
 }
 
 // goodsOf is what a line brings in. Everything about it has to be known, as missing says.

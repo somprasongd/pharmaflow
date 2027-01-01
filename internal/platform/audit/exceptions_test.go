@@ -480,6 +480,7 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_line.is_cost_unusual": "it says something about the cost before, which not everybody may see (BUY-02/S13). It changes once, and the row keeps it",
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
+	"stock.lot.received_on":                        "a day, as in the receipt. The server may not change it, and the row keeps it",
 	"stock.lot_move.reason":                        "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"stock.lot_move.event_id":                      "a number that the screen made up. The server may not change it, and the row keeps it",
 	"stock.lot_change.reason":                      "free text, in which somebody may write a name. The server may not change it, and the row keeps it",

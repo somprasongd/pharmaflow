@@ -160,6 +160,15 @@ test.each(['when it opens', 'when it is sent'])('BUY-05/S27 goods that are gone,
   expect(button(correctIt)).toBeDefined()
 })
 
+test('BUY-04/S24 of a line that is short it says what was sold before the goods came in', async () => {
+  short = [{ ...lacks, soldBefore: 20 }, { ...lacks, line: 0, productId: 1 }]
+  await open('/stock/receipts?receipt=1')
+  await push('ยกเลิกใบ')
+  const [first, second] = [...dialog()!.querySelectorAll('[role=alert] li')].map((each) => each.textContent)
+  expect(first).toContain('ขาด 2 กล่อง 3 เม็ด (23 เม็ด) · ตอนรับเข้าตัดให้ของที่ขายไปก่อนแล้ว 2 กล่อง (20 เม็ด)')
+  expect(second).not.toContain('ขายไปก่อน')
+})
+
 test.each([
   ['receipt_of_other', 403, 'ให้คนที่มีสิทธิ์เห็นทุนแก้ หรือยกเลิกใบแล้วเริ่มใบใหม่'], ['receipt_not_found', 404, 'ร่างที่มาแทนอาจเพิ่งถูกทิ้ง ลองอีกครั้ง'], ['forbidden', 403, 'คำของเซิร์ฟเวอร์ forbidden'],
 ])('BUY-05/S28 a refusal %s says why and what to do, and what was typed stays', async (code, status, says) => {

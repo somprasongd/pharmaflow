@@ -135,7 +135,7 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, o
         {!isVoided && !isTooLate && !isNamed && noNames && <Notice kind="block" title={`โหลดชื่อสินค้าไม่ได้ จึงยัง${did}ไม่ได้`}>{noNames.message}</Notice>}
         {!error && short.length > 0 && (
           <Notice kind="block" title={`${did}ไม่ได้ ของออกจากร้านไปแล้ว ${n(short.length)} บรรทัด`}>
-            <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}</li>)}</ul>
+            <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, soldBefore, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}{soldBefore && ` · ตอนรับเข้าตัดให้ของที่ขายไปก่อนแล้ว ${amountOf(soldBefore, unit)}`}</li>)}</ul>
             <p>ยังไม่มีอะไรเปลี่ยน ทำได้เมื่อของกลับมาครบ ถ้าผิดแค่เลข Lot หรือวัน แก้ที่บรรทัดนั้นได้โดยไม่ต้องยกเลิกใบ</p>
           </Notice>
         )}
