@@ -898,6 +898,25 @@ test('OFF-01/S286 a bill from before there were approvals goes byte for byte as 
   await until(() => expect(has()).toEqual([uuid(1)]))
   expect([JSON.stringify(server.bills.get(uuid(1))), before.includes('approvals'), server.order]).toEqual([before, false, [uuid(1)]])
 })
+test('BIL-01/S273 a reason goes with its bill each time that it is tried, and a bill without one is byte for byte as it was kept', async () => {
+  const page = await withApprover()
+  for (const n of [1, 2]) await page.sell(n)
+  const reasons = [{ event: uuid(9), gates: [6], code: null, text: 'เหตุผลสมมติ' }]
+  await page.db.table('bills').update(uuid(1), { reasons })
+  const [withReasons, without] = [JSON.stringify({ ...(await page.kept(1)), reasons }), JSON.stringify(await page.kept(2))]
+  const bodies: string[] = []
+  const fetched = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => { if (url.startsWith('/api/bills?')) bodies.push(await (init.body as Blob).text()); return fetched(url, init) })
+  server.says = down
+  page.start()
+  await until(() => expect(bodies).toHaveLength(1))
+  await asleep()
+  expect(await page.db.table('bills').get(uuid(1))).toMatchObject({ state: 'waiting', reasons })
+  server.says = undefined
+  await until(async () => { await later(); expect(await page.states()).toEqual(['sent', 'sent']) })
+  expect(bodies).toEqual([withReasons, withReasons, without])
+  expect((await page.db.table('bills').get(uuid(1))) as object).not.toHaveProperty('reasons')
+})
 test('OFF-01/S287 what was approved is on the server before its bill, also when only the bill has its turn, and is not sent twice', async () => {
   const page = await withApprover()
   const event = await page.sellApproved(1)

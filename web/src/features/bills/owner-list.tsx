@@ -93,7 +93,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }:
         </div>
         <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
     </Page>
   )

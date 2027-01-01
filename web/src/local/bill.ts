@@ -1,6 +1,6 @@
 import { checkSale, lookedAt, takeLots, type Looked, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
-import { discountOf, overrideOf, toSend, type Proven, type SentApproval } from './approval'
+import { discountOf, overrideOf, toSend, type Proven, type SentApproval, type SentReason } from './approval'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay, thaiTime } from './clock'
@@ -61,8 +61,9 @@ export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
  *  another device before a restore. soldWith: the epoch and the serverTime of the set that it was sold with. Unlike epoch it never changes, so the
  *  server can tell what its numbers meant (BIL-01/S68). Missing: made before that was kept. isNoShift: no shift could be opened or read when it was sold (shift.ts).
  *  serverId: billId of the server that took it last. Missing: none did, or it was before that was kept.
+ *  reasons: why somebody went past gate 6 or 7. Of health, and no part of the bill: nothing shows it, and it goes once the server has the bill.
  *  hasReceipt: a receipt may have been printed, so the next one is a copy (receipt.ts). round: of the cart as it was sold (label-print.ts). */
-export interface KeptBill extends Till { round?: string; isSeen?: true; isNoShift?: true; hasReceipt?: true; serverId?: number; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
+export interface KeptBill extends Till { round?: string; reasons?: SentReason[]; isSeen?: true; isNoShift?: true; hasReceipt?: true; serverId?: number; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 type Placed = Pick<KeptBill, 'series' | 'seq'>
 /** Whoever gets another series gets a later one. */

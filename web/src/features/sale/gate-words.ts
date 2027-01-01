@@ -17,8 +17,6 @@ const beforeNext = 'และให้เภสัชกรบอกคนใช
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
 const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล'
-/** Why a pharmacist goes past gate 6 or 7. A pharmacist writes them (docs/design/02-flows-rules.md section 1), and none has: never make one up. */
-export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
 const manage = 'ทำตามวิธีจัดการที่บอกไว้ ไม่แน่ใจให้ถามเภสัชกร'
