@@ -22,7 +22,7 @@ func (s *Service) likeDrugs(ctx context.Context, r db.Reader, d catalogapi.Produ
 	if isDrug(d) {
 		return &[]catalogapi.LikeDrug{}, false, nil
 	}
-	like, cut, err := compareNames(ctx, r, s.drugs, 2*time.Second, [][]*string{{&d.TradeName, d.NameTh, d.GenericName}})
+	like, cut, err := compareNames(ctx, r, s.drugs, s.likeWithin, [][]*string{{&d.TradeName, d.NameTh, d.GenericName}})
 	if like == nil {
 		return nil, false, err
 	}

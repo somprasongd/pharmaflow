@@ -201,7 +201,7 @@ test('merge/S12 a report counts when its reviewer has closed it', async (t) => {
   for (const text of [undefined, '', passed, `ตรวจทานแล้ว: code-review\n${passed}`, `${passed}ยังไม่ได้ตรวจทานแล้ว: code-review`, `${passed}ตรวจทานแล้ว: code-review\nเพิ่มทีหลัง`]) assert.ok(!closedBy(text, 'code-review'), text)
 })
 
-test('merge/S13 what GitHub found last in main is told and stops nothing', async (t) => {
+test('merge/S13 merge/S25 what GitHub found last in main is told and stops nothing', async (t) => {
   const run = (n, conclusion, status = 'completed') => ({ status, conclusion, url: `https://github.test/runs/${n}`, displayTitle: `Merge pull request #${n} from a/b` })
   const say = (...runs) => resultOfMain(() => JSON.stringify(runs))
   assert.match(say(run(8, 'success'), run(7, 'failure')), /ผ่าน: PR #8 https:\/\/github\.test\/runs\/8$/)
@@ -213,6 +213,10 @@ test('merge/S13 what GitHub found last in main is told and stops nothing', async
   assert.match(say(run(8, 'timed_out')), /ไม่ผ่าน/)
   assert.match(say({ ...run(8, 'failure'), displayTitle: 'Fix main' }), /"Fix main" https/)
   for (const text of [say(), say(run(9, '', 'queued')), resultOfMain(() => 'no'), resultOfMain(() => { throw new Error('away') })]) assert.match(text, /^ไม่ทราบผลตรวจของ main/)
+  // merge/S25
+  const stopped = (minutes) => ({ ...run(8, 'cancelled'), startedAt: '2027-01-01T06:19:22Z', updatedAt: new Date(Date.parse('2027-01-01T06:19:22Z') + minutes * 60_000).toISOString() })
+  assert.match(say(stopped(15), run(7, 'success')), /^เตือน: .*ไม่ผ่าน \(ถูกหยุดก่อนจบ.*\): PR #8 /)
+  assert.match(say(stopped(2), run(7, 'success')), /^ผลตรวจล่าสุดของ main ผ่าน: PR #7 /)
   const w = await ready(t)
   w.github.run = () => JSON.stringify([run(7, 'failure')])
   assert.equal((await w.merge()).number, 7)
