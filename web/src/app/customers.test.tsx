@@ -27,7 +27,8 @@ function save(one: File, name = '', phone: string | null = null) {
 function answer(path: string, body: Body): Reply {
   if (path === '/api/customers/search') {
     const q = body.q ?? ''
-    const customers = files.filter((each) => each.name.includes(q) || each.phone?.includes(q)).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null }))
+    const digits = /^[\d-]+$/.test(q) ? q.replaceAll('-', '') : undefined
+    const customers = files.filter((each) => (digits === undefined ? each.name.includes(q) : digits.length === 4 ? each.phone?.endsWith(digits) : each.phone === digits)).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null }))
     return { status: 200, body: { customers, isMore } }
   }
   if (path === '/api/customers') {
@@ -104,7 +105,7 @@ const send = async () => { await press('Enter'); await settle() }
 
 test('CUS-01/S10 it asks only for enough, and shows a name with the end of a phone', async () => {
   await open()
-  for (const q of ['ก', '123', '1-2 3', ' ก ']) await search(q)
+  for (const q of ['ก', '123', '1-2 3', ' ก ', 'ก า']) await search(q)
   expect(asked).toEqual([])
   await search('สมมติ')
   expect(asked).toEqual([{ path: '/api/customers/search', body: { q: 'สมมติ' } }])
@@ -235,7 +236,8 @@ test('CUS-01/S21 a phone of another file warns, and the next press saves it', as
   // The list behind the file is asked again. Nothing asked about a phone that is the same.
   expect([changes().length, asked.slice(-3).some(({ body }) => body?.q === '000-000-0001'), searches() - before]).toEqual([1, false, 1])
   await push('แก้ชื่อหรือเบอร์')
-  await choose(field('เบอร์'), '000000001') // a part of the phone that this file has itself
+  if (files[0]) files[0].phone = '0000000005' // somebody else just saved the same, so this file has the phone itself
+  await choose(field('เบอร์'), '0000000005')
   await push('บันทึก')
   expect(changes()).toHaveLength(2)
 
@@ -272,4 +274,33 @@ test('CUS-01/S22 who saves after somebody else is told, and loses nothing', asyn
   expect(text()).toContain('ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก')
   await push('ไม่บันทึก')
   expect([find('[role=dialog] h2').textContent, files[0]?.changes.length]).toEqual(['คนหลังสมมติ', 2])
+})
+
+test('CUS-01/S23 a phone of another country that nobody changed is sent as it is there, and asks nothing', async () => {
+  files = [made(1, 'ลูกค้าสมมติ ก', '685000000')]
+  await edit()
+  await choose(field('ชื่อ'), 'คนใหม่สมมติ')
+  const before = asked.length
+  await push('บันทึก')
+  expect(asked[before]).toMatchObject({ path: `/api/customers/${files[0]?.key}/change`, body: { name: 'คนใหม่สมมติ', phone: '685000000' } })
+})
+
+test('CUS-01/S24 a phone that lacks some digits is not called not found', async () => {
+  const notYet = 'เบอร์ยังไม่ครบ พิมพ์ให้ครบ หรือใช้แค่ 4 ตัวท้าย'
+  files.push(made(3, 'ลูกค้าสมมติ ค', '0800000000'))
+  await open()
+  expect(main()).toContain('เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์')
+  for (const q of ['00000', '080-0000']) {
+    await search(q)
+    expect([main().includes(notYet), main().includes('ไม่พบ')]).toEqual([true, false])
+  }
+  expect(asked).toEqual([])
+  await search('080000000') // one less, and a phone at a place may be as long
+  expect([asked.length, main().includes(notYet), main().includes('ไม่พบ')]).toEqual([1, true, false])
+  for (const q of ['0800000000', '0000']) {
+    await search(q)
+    expect([rows().at(-1)?.[0], main().includes(notYet)]).toEqual(['ลูกค้าสมมติ ค', false])
+  }
+  await search('0000000009')
+  expect(main()).toContain('ไม่พบในแฟ้มลูกค้าของร้าน')
 })

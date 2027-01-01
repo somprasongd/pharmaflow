@@ -165,21 +165,29 @@ func TestFindCustomers(t *testing.T) {
 	s, owner := setup(t)
 	s.has(t, here, asked(1, "ลูกค้าสมมติ ข Madeup", phone), asked(2, "ลูกค้าสมมติ ก"), asked(3, "ลูกค้าสมมติ ค", "0100012345"))
 	for q, want := range map[string]string{
-		"สมมติ":       "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
-		"สม มติข":     "ลูกค้าสมมติ ข Madeup 0001",
-		"MADE ลูกค้า": "ลูกค้าสมมติ ข Madeup 0001",
-		"00-0001":     "ลูกค้าสมมติ ข Madeup 0001",
-		"๑๒๓๔":        "ลูกค้าสมมติ ค 2345",
-		"ไม่มีคนนี้":  "",
-		"%%":          "invalid q",
-		"สม%ติ":       "",
-		"ก":           "invalid q",
-		"ก ":          "invalid q",
-		"123":         "invalid q",
-		"1-2-3":       "invalid q",
-		"":            "invalid q",
-		"--":          "invalid q",
-		"+66 10 001":  "ลูกค้าสมมติ ค 2345",
+		"สมมติ":           "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
+		"สม มติข":         "ลูกค้าสมมติ ข Madeup 0001",
+		"MADE ลูกค้า":     "ลูกค้าสมมติ ข Madeup 0001",
+		"000-000-0001":    "ลูกค้าสมมติ ข Madeup 0001",
+		"00-01":           "ลูกค้าสมมติ ข Madeup 0001",
+		"๒๓๔๕":            "ลูกค้าสมมติ ค 2345",
+		"1234":            "", // not at its end
+		"00012345":        "invalid q",
+		"00-0001":         "invalid q",
+		"000000001":       "", // all but one of its digits
+		"ก า":             "invalid q",
+		"ก า ข":           "invalid q",
+		"ก สมมติ":         "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
+		"ไม่มีคนนี้":      "",
+		"%%":              "invalid q",
+		"สม%ติ":           "",
+		"ก":               "invalid q",
+		"ก ":              "invalid q",
+		"123":             "invalid q",
+		"1-2-3":           "invalid q",
+		"":                "invalid q",
+		"--":              "invalid q",
+		"+66 10 001 2345": "ลูกค้าสมมติ ค 2345",
 	} {
 		equal(t, "CUS-01/S5 "+q, s.finds(t, here, q), want)
 	}
@@ -192,6 +200,29 @@ func TestFindCustomers(t *testing.T) {
 		found, err := s.find(t.Context(), here, "คนที่")
 		equal(t, "CUS-01/S5 no more than 20", fmt.Sprint(len(found.Customers), found.IsMore, err), fmt.Sprint(20, more, nil))
 	}
+}
+
+// The same as in web/src/features/customer/phone.test.ts.
+func TestOnePhone(t *testing.T) {
+	for typed, want := range map[string]string{
+		"080-000-0000": "0800000000", "+66 80 000 0000": "0800000000", "+66 (0)80 000 0000": "0800000000", "66800000000": "0800000000", "660800000000": "0800000000",
+		"0066 80 000 0000": "0800000000", "๘๐๐๐๐๐๐๐๐": "0800000000", "6620000000": "020000000", "006620000000": "020000000", "660000000": "0660000000",
+		"66100000000": "66100000000", "6680000000": "6680000000", "200000000": "200000000", "080000000": "080000000", "+1 200 000 0000": "12000000000", "+685 000000": "685000000",
+	} {
+		digits, isAbroad, ok := digitsOf(typed)
+		equal(t, "CUS-01/S23 "+typed, fmt.Sprintf("%s %t", phoneOf(digits, isAbroad), ok), want+" true")
+	}
+	s, owner := setup(t)
+	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", "66800000000"), asked(2, "ลูกค้าสมมติ ข", "+685 000000"))
+	for q, want := range map[string]string{
+		"0800000000": "ลูกค้าสมมติ ก 0000", "800000000": "ลูกค้าสมมติ ก 0000", "0066800000000": "ลูกค้าสมมติ ก 0000", "+66800000000": "ลูกค้าสมมติ ก 0000",
+		"+685000000": "ลูกค้าสมมติ ข 0000", "685000000": "ลูกค้าสมมติ ข 0000", "0685000000": "",
+	} {
+		equal(t, "CUS-01/S23 found by "+q, s.finds(t, here, q), want)
+	}
+	equal(t, "CUS-01/S23 as the file shows it", s.changes(t, here, 2, changed(1, "คนใหม่สมมติ", "685000000")), "")
+	equal(t, "CUS-01/S23 one of Thailand after all", s.changes(t, here, 2, changed(2, "คนใหม่สมมติ", "0685000000")), "")
+	equal(t, "CUS-01/S23 what it was", rows(t, owner, before+" desc"), "2 คนใหม่สมมติ 685000000 1, 2 ลูกค้าสมมติ ข 685000000 1")
 }
 
 func TestOfTheLegalEntity(t *testing.T) {
@@ -214,6 +245,9 @@ func TestOfTheLegalEntity(t *testing.T) {
 	change(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (2, 2, 'view-customers', false)")
 	for n, name := range map[int]string{1: "ลูกค้าสมมติ ก", 2: "ลูกค้าสมมติ ข"} {
 		equal(t, "CUS-01/S7 taken away after the request was let in, with a file and without", s.add(t.Context(), branch, asked(n, name)), org.ErrForbidden)
+		_, err := s.open(t.Context(), branch, pgtype.UUID{Bytes: key(n), Valid: true})
+		equal(t, "CUS-01/S7 nor opened", err, org.ErrForbidden)
+		equal(t, "CUS-01/S7 nor found", s.finds(t, branch, name), "forbidden")
 	}
 }
 
