@@ -118,13 +118,14 @@ func TestTheOwnerSeesWhoChoseALot(t *testing.T) {
 	}
 	who := body(s.rows(t, "select name from org.staff where id = 1"))
 	first, other, last := ", 1 "+who+" Made-up A null 1เม็ด [expired_before_sale named_other_lot]", ", 2 null Made-up A null 2เม็ด [box_day_differs]", ", 1 "+who+" Made-up A null 4เม็ด [received_after_sale]" // 2 has no role in this shop
-	equal(t, "BUY-04/S124 BUY-04/S126 by the Thai day on which they chose, the last first, whatever is filtered", say(manager, "2026-12-27", "2026-12-28"), "3"+last+other+first)
-	equal(t, "BUY-04/S126 one day", say(manager, "2026-12-27", "2026-12-27")+"|"+say(manager, "2026-12-28", "2026-12-28"), "1"+first+"|2"+last+other)
+	equal(t, "BUY-04/S124 BUY-04/S126 by the Thai day on which they chose, the last first, and after them what only came after the sale, whatever is filtered", say(manager, "2026-12-27", "2026-12-28"), "3"+other+first+last)
+	equal(t, "BUY-04/S126 one day", say(manager, "2026-12-27", "2026-12-27")+"|"+say(manager, "2026-12-28", "2026-12-28"), "1"+first+"|2"+other+last)
 	own := manager
 	own.onlyOwn = true
-	equal(t, "BUY-04/S126 only what they chose themselves, though they sold all of it", say(own, "2026-12-27", "2026-12-28"), "2"+last+first)
+	equal(t, "BUY-04/S126 only what they chose themselves, though they sold all of it", say(own, "2026-12-27", "2026-12-28"), "2"+first+last)
 	equal(t, "BUY-04/S126 another shop", say(viewer{Actor: db.Actor{Shop: 2, Staff: 2}}, "2026-12-27", "2026-12-28"), "0")
 	equal(t, "BUY-04/S127 no more than 50, and how many there are", fmt.Sprint(strings.Count(say(manager, "2026-12-29", "2026-12-29"), ", "), " ", say(manager, "2026-12-29", "2026-12-29")[:2]), "50 51")
+	equal(t, "BUY-04/S127 what one press for a receipt added hides none of the others", fmt.Sprint(strings.HasPrefix(say(manager, "2026-12-27", "2026-12-29"), "54"+other+first+", ")), "true")
 	if next := s.forOwner(t, manager, now, saleapi.ListForOwnerParams{Page: new("1798426800000000.5.3.discount")}); next.LotChoices != nil {
 		t.Error("BUY-04/S127 it is also on the next page")
 	}
