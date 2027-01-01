@@ -74,7 +74,7 @@ type ClassProof struct {
 	Content string `json:"content"` // the text whose hash the event has: see classText. Empty: it did not say the same as the product, and is not kept
 }
 
-// InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read (gate 12).
+// InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read, or that it was of no lot that is held or waits to be destroyed (gate 12).
 // Only lines that could not have been sold without it. Empty: it could not be read, and is not kept.
 type InDate struct {
 	By    *int64 `json:"by"`

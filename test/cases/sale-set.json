@@ -54,9 +54,9 @@
       }
     ],
     "lots": [
-      {"id": 3, "productId": 3, "expiresOn": "2026-01-31", "sellable": 1, "quarantined": 0, "toDestroy": 4},
-      {"id": 1, "productId": 3, "expiresOn": "2099-12-31", "sellable": 10, "quarantined": 0, "toDestroy": 0},
-      {"id": 2, "productId": 3, "expiresOn": null, "sellable": 2, "quarantined": 3, "toDestroy": 0}
+      {"id": 3, "productId": 3, "lotNo": "L3", "expiresOn": "2026-01-31", "sellable": 1, "quarantined": 0, "toDestroy": 4},
+      {"id": 1, "productId": 3, "lotNo": "L1", "expiresOn": "2099-12-31", "sellable": 10, "quarantined": 0, "toDestroy": 0},
+      {"id": 2, "productId": 3, "lotNo": null, "expiresOn": null, "sellable": 2, "quarantined": 3, "toDestroy": 0}
     ]
   }
 }

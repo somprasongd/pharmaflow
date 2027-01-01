@@ -113,6 +113,14 @@ test('OFF-01/S421 what the shop wants stricter is what the server says, and what
   }
 })
 
+test('OFF-01/S428 the number on the box of a lot is kept, one that is missing or null is not known, and the set can be used without it', () => {
+  const [first, ...rest] = file.set.lots
+  const numbers = (lot: object) => { const { data } = readSent({ ...file.set, lots: [lot, ...rest] }); return data && [...onDay(data, '2026-06-15').lotNos] }
+  const { lotNo: _, ...older } = first!
+  expect([numbers(first!), numbers(older), numbers({ ...older, lotNo: null })]).toEqual([[[3, 'L3'], [1, 'L1']], [[1, 'L1']], [[1, 'L1']]])
+  for (const lotNo of [5, '', ' ']) expect(numbers({ ...older, lotNo }), `${lotNo}`).toBeNull()
+})
+
 test('POS-03/S129 a field of a product that this program does not know, as replaces was to the one before, leaves the set as it was', () => {
   const [first, ...rest] = file.set.products
   const replacesLater = [{ productId: 90, tillId: '00000000-0000-4000-8000-000000000101', unitId: 4, factor: 10 }]

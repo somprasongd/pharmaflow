@@ -126,7 +126,7 @@ test('POS-10/S4 POS-10/S12 without a choice the keys are for the last line, whic
   expect([chosen(), document.activeElement]).toEqual([1, lines()[1]!.querySelector('input')])
   await does('search')
   await press('ArrowUp')
-  expect([chosen(), keysOf(), text().includes('เลือกบรรทัดที่ 1 Demo Alpha')]).toEqual([0, [['Alt+U', 'Alt+Q', 'Alt+P', 'Alt+X'], []], true])
+  expect([chosen(), keysOf(), text().includes('เลือกบรรทัดที่ 1 Demo Alpha')]).toEqual([0, [['Alt+U', 'Alt+Q', 'Alt+L', 'Alt+P', 'Alt+X'], []], true])
   for (const [arrow, at] of [['ArrowUp', 0], ['ArrowDown', 1], ['ArrowDown', 1]] as const) { await press(arrow); expect(chosen()).toBe(at) }
   await press('ArrowUp')
   await scan(codeOf(21))
@@ -408,7 +408,7 @@ test('POS-10/S12 POS-10/S14 all keys are in one place, where anybody who sells c
   expect(isBack()).toBe(true)
   await key('Alt+1', { letter: 'ๅ' })
   expect(document.activeElement).toBe(find('[data-line] input'))
-  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+P', 'Alt+Z', 'Alt+K', 'Alt+A', 'Alt+B', 'Alt+M'])
+  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+L', 'Alt+P', 'Alt+Z', 'Alt+K', 'Alt+A', 'Alt+B', 'Alt+M'])
   // Another page of this browser, and then another tab.
   await show(null)
   await show(page())
@@ -457,9 +457,15 @@ test.each([[{}, 'Alt+W'], [{ quantity: 'Alt+W', unit: 'Alt+N' }, 'Alt+M']])('SYS
 })
 
 test.each([[{}, 'Alt+T'], [{ quantity: 'Alt+T', unit: 'Alt+L' }, 'Alt+G']])('LBL-01/S25 keys that were changed before there was one for the labels still count: %o', (own, free) => {
-  const { labels: _, ...old } = { ...firstKeys, ...own }
+  const { labels: _, lot: __, ...old } = { ...firstKeys, ...own }
   localStorage.setItem('pharmaflow-sale-keys', asKept(old))
-  expect(saleKeys()).toEqual({ ...old, labels: free })
+  expect(saleKeys()).toEqual({ ...old, labels: free, lot: 'unit' in own ? 'Alt+O' : 'Alt+L' })
+})
+
+test.each([[{}, 'Alt+L'], [{ quantity: 'Alt+L', unit: 'Alt+O' }, 'Alt+V']])('POS-02/S177 keys that were changed before there was one for the lot still count: %o', (own, free) => {
+  const { lot: _, ...old } = { ...firstKeys, ...own }
+  localStorage.setItem('pharmaflow-sale-keys', asKept(old))
+  expect(saleKeys()).toEqual({ ...old, lot: free })
 })
 
 test('POS-10/S17 what is damaged, missing, taken twice, not allowed or of a later version gives the first keys, and the page opens', async () => {

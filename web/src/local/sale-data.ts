@@ -100,9 +100,11 @@ export interface SetInfo extends Till {
   settings: SaleSettings
   shop: ShopInSet
 }
+/** lotNo: as it is printed on the box. Null, or missing as with showPictures: not known. It is only shown, and gets into no cart and no bill. */
+export interface LotInSet extends LotInShop { lotNo?: string | null | undefined }
 export interface SaleSet extends SetInfo {
   products: readonly ProductInShop[]
-  lots: readonly LotInShop[]
+  lots: readonly LotInSet[]
   /** Only in what a page holds (sale-pull.ts), as it comes and is kept apart. Null or missing: no drug can be checked. */
   drugs?: Drugs | null
 }
@@ -138,7 +140,7 @@ const product = fields<Omit<ProductInShop, 'added'>>({
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
 const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: day, lots: [], lines: [] }).lines !== null
-const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
+const lot = fields<LotInSet>({ id, productId: id, lotNo: orNone(orNull(text)), expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
 const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), showPictures: orNone(yesOrNo), blocksOverCeiling: ifYesOrNo, asksPinAgain: ifYesOrNo, cutoffs: ifCutoffs, payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
@@ -232,7 +234,7 @@ export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settin
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
-    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, blocksOverCeiling, asksPinAgain,
+    today, lots, lotNos: new Map(lots.flatMap((l): [number, string][] => (isObject(l) && l.lotNo ? [[l.id, l.lotNo]] : []))), drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, blocksOverCeiling, asksPinAgain,
     // null: not known, which is not the same as a shop that does not round.
     cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: channelsOf(settings),
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),

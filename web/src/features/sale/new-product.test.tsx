@@ -601,7 +601,8 @@ const general = { kind: 'drug', legalClass: 'general', hasIngredient: true } as 
 const merge = (product: Parameters<typeof asA>[0], of: Partial<ProductDrugs> = {}) => { server.drugs = [{ ...allIn(1), ...of }]; return newer([{ ...asA(product, 1), replaces: [{ productId: 20, unitId: 10, factor: 1 }] }]) }
 const allIn = (id: number): ProductDrugs => ({ id, ingredientsKnown: 'complete', ingredientIds: [1], area: 'systemic', isChecked: true })
 const noneIn: Partial<ProductDrugs> = { ingredientsKnown: 'unknown', ingredientIds: [] }
-const shown = () => find('[data-line]').textContent
+/** Without its lot: what the set has of that is another one after it. */
+const shown = () => find('[data-line]').textContent.replace(/Lot \S+ หมดอายุ (ไม่ทราบ|[\d/]+)/, '')
 
 const unsaid = (kind: 'herbal' | 'supplement') => ({ kind, hasIngredient: null })
 test.each([['is being paid', true], ['has no known end', false]].flatMap(([what, isPaying]) => [

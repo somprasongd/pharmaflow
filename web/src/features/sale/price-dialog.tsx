@@ -118,8 +118,8 @@ export function AskNotice({ isStopped, why, approvers, staffName }: { isStopped:
   return <Notice kind="warn" title={`${why} ${isStopped ? 'ต้องมีคนยืนยันก่อนรับเงิน' : askWords(false)}`} quiet>{approvers.length ? `${isStopped ? '' : 'หรือให้ยืนยันก่อนรับเงิน '}ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : isStopped && 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
 }
 /** Instead of the fields, for whoever does not sell this bill. */
-export function NotYours(its: { title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
-  return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้" quiet>รับช่วงบิลก่อน</Notice></ConfirmDialog>
+export function NotYours({ because = 'บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้', ...its }: { because?: string; title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
+  return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind="block" title={because} quiet>รับช่วงบิลก่อน</Notice></ConfirmDialog>
 }
 
 /** Less or more than normal, when that is known. asked: what somebody wants off the line, which it may not come to. */

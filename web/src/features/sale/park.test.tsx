@@ -186,9 +186,9 @@ test('POS-08/S2 a quantity that cannot be used stops it, and what waits in the s
   expect(total()).toBe('45.00')
 })
 test.each([[{ quantity: 'Alt+S' }, 'Alt+H'], [{ quantity: 'Alt+H', remove: 'Alt+J' }, 'Alt+L']])('POS-08/S24 keys that were changed before there was one for this still count: %o', (own, free) => {
-  const { park: _, ...old } = { ...firstKeys, ...own }
+  const { park: _, lot: __, ...old } = { ...firstKeys, ...own }
   localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: old }))
-  expect(saleKeys()).toEqual({ ...old, park: free })
+  expect(saleKeys()).toEqual({ ...old, park: free, lot: free === 'Alt+L' ? 'Alt+O' : 'Alt+L' })
 })
 test('POS-08/S3 no more than thirty wait, none of them goes for another, and one still comes back in place of the bill on the screen', async () => {
   await open()
