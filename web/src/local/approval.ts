@@ -6,11 +6,11 @@ import { numbersFor } from './new-product'
 // internal/modules/sale/approvals.go reads it, and test/cases/sent-bill.json holds both to the same. Bills are never deleted there, so no
 // answer, name, warning or reason may get in here (ADR 0039). Why somebody went past a gate goes next to the bill, and the server keeps it apart.
 
-/** event: the event_id of the PIN. content: the very text whose hash that is sealed for. It goes with the bill as it is. at: when, as in ToApprove. */
-export interface Proof { event: string; content: string; at: number }
+/** event: the event_id of the PIN. content: the very text whose hash that is sealed for. It goes with the bill as it is. at: when, as in ToApprove. isDuty: this device put them on duty with it. */
+export interface Proof extends ToApprove { event: string }
 export interface Proven extends Approval { proof: Proof }
-/** Before the PIN. at: the time by which the bill is sold, which the server compares the two by. */
-export interface ToApprove { content: string; at: number }
+/** Before the PIN. at: the time by which the bill is sold, which the server compares the two by. isDuty: whoever gives it also goes on duty with it, or neither comes of it. */
+export interface ToApprove { content: string; at: number; isDuty?: true }
 /** In a bill. gates: those of content for which it still holds. */
 export interface SentApproval { event: string; staff: number; gates: number[]; content: string }
 

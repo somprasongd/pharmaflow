@@ -18,6 +18,7 @@ import { seriesStore } from '@/local/series-store'
 import { shiftStore, watchShift, type ShiftSeen, type ToAdd } from '@/local/shift-store'
 import { printStore, withPrints } from '@/local/label-print'
 import { openStore } from '@/local/store'
+import type { GoesOnDuty } from '@/local/unlock-store'
 import { LastLabels } from './label-dialog'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -209,7 +210,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   /** Why somebody whose PIN confirmed a bill is not on duty after all. */
   const [noDuty, setNoDuty] = useState<{ id: number; title: string; text: string } | null>(null)
   if (noDuty && on?.some(({ staffId }) => staffId === noDuty.id)) setNoDuty(null)
-  const goOnDuty = (staffId: number, at: number, isNew: boolean) => void duty?.goOn(staffId, at, isNew).then((why) => { if (isNew) setNoDuty(why === null ? null : { id: staffId, title: `${sale.staffName(staffId) ?? `คนเลข ${staffId}`} ยังไม่ได้ลงเวร`, text: why }) })
+  const goOnDuty = (staffId: number, at: number, isNew: GoesOnDuty) => void duty?.goOn(staffId, at, isNew).then((why) => { if (isNew) setNoDuty(why === null ? null : { id: staffId, title: `${sale.staffName(staffId) ?? `คนเลข ${staffId}`} ยังไม่ได้ลงเวร`, text: why }) })
   const { onPay, ...payment } = usePayment({ sell, bills, era: era.n, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
   async function lookFor(id: string, isHere: () => boolean) {
     const bill = await find(set!, id)

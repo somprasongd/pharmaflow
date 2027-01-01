@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { watchQueue } from '@/local/bill-send'
+import { sendBillsOnce, watchQueue } from '@/local/bill-send'
 import { lostLabels } from '@/local/sale-store'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
@@ -45,4 +45,25 @@ export function UnsentBills() {
   return <>{count > 0 && <Notice kind="warn" title={`มีบิล ${count.toLocaleString('en-US')} ใบที่ยังไม่ถึงเซิร์ฟเวอร์`}>บิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{left > 0 && ` · ${left.toLocaleString('en-US')} ใบเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับบิลเหล่านี้`}{count > left && ` · ${ifSame}`}</Notice>}
     {lost > 0 && <Notice kind="warn" title={title} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>{text}</Notice>}
     {events.all > 0 && <Notice kind="warn" actions={events.left > 0 && <Button variant="outline" onClick={seeLeft}>รับทราบ</Button>} title={`มีรายการของรอบขาย ${events.all.toLocaleString('en-US')} รายการที่ยังไม่ถึงเซิร์ฟเวอร์`}>{!!events.returns && <p className="font-semibold">ในนี้เป็นใบคืนสินค้า {events.returns.toLocaleString('en-US')} ใบที่ยังไม่รู้ผล ห้ามจ่ายเงินคืนจนกว่าจะรู้ผล</p>}เช่น เปิดรอบ นับเงิน หรือเงินเข้า–ออก ยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{events.left > 0 && ` · ${events.left.toLocaleString('en-US')} รายการเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับ กดรับทราบแล้วไม่เตือนอีก และยังเก็บไว้`}</Notice>}</>
+}
+
+/** For the box to leave the shop account with: tries to send the bills once, and says what is left of them. */
+export function LeavingBills() {
+  const [its, setIts] = useState<{ unsent: number; withReasons: number } | null>()
+  const [isTrying, setTrying] = useState(true)
+  useEffect(() => {
+    const [opened, gone] = [openStore(), new AbortController()]
+    const stop = watchQueue(opened, setIts, () => setIts(null))
+    void sendBillsOnce(gone.signal).catch(() => { /* They wait as before. */ }).then(() => { if (!gone.signal.aborted) setTrying(false) })
+    return () => { gone.abort(); stop(); opened.db.close() }
+  }, [])
+  if (its === null) return <Notice kind="unknown" title="ไม่ทราบว่ามีบิลที่ยังไม่ถึงเซิร์ฟเวอร์หรือไม่">อ่านข้อมูลในเบราว์เซอร์นี้ไม่ได้</Notice>
+  if (!its?.unsent) return null
+  return (
+    <Notice kind="warn" title={`มีบิล ${its.unsent.toLocaleString('en-US')} ใบที่ยังไม่ถึงเซิร์ฟเวอร์`}>
+      {isTrying && <p>กำลังลองส่งอีกครั้ง…</p>}
+      <p>ออกจากบัญชีแล้วบิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}</p>
+      {its.withReasons > 0 && <p className="font-semibold">เหตุผลของเภสัชกรในบิล {its.withReasons.toLocaleString('en-US')} ใบจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอจนบิลส่งถึง</p>}
+    </Notice>
+  )
 }

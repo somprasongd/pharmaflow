@@ -8,7 +8,7 @@ import { UnlessNoShop } from '@/features/org/no-shop'
 import { SignIn } from '@/features/org/sign-in'
 import type { Why } from '@/features/org/own-unlock'
 import type { Leaving } from '@/features/org/who'
-import { UnsentBills } from '@/features/sale/unsent-bills'
+import { LeavingBills, UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
 import { keepAskingForReturns, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
@@ -416,7 +416,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
       )
       case 'who': case 'lock-failed': case 'no-answer': return (
         <Locked
-          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChoose={onChoose} onChange={onChange} onLeaving={onLeaving} onLost={onLost}
+          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChoose={onChoose} onChange={onChange} onLeaving={onLeaving} onLost={onLost} beforeLeaving={<LeavingBills />}
           covered={state.at === 'who' ? (isAway ? { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => void ask(false), text: 'จอล็อกอยู่ และยังไม่มีใครใช้เครื่องนี้ได้ โปรแกรมจะลองใหม่เอง' } : undefined) : state.at === 'lock-failed' ? { title: 'ยังล็อกไม่สำเร็จ', action: 'ลองล็อกอีกครั้ง', onAction: lock, text: 'บังจอไว้แล้ว แต่ติดต่อเซิร์ฟเวอร์ให้ล็อกยังไม่ได้ โปรแกรมจะส่งซ้ำเองจนสำเร็จ แล้วจึงเลือกคนได้' }
             : { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => { change((now) => go(now, { at: 'asking' })); void askAgain() }, text: 'จึงไม่รู้ว่าใครใช้เครื่องนี้อยู่ และยังขายหรือดูข้อมูลไม่ได้ หน้านี้ไม่ได้แปลว่าถูกออกจากระบบ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่ แล้วกดลองใหม่' }}
         />
