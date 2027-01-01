@@ -91,8 +91,8 @@ export interface Approved { refused: 'changed' | 'not_allowed' | 'no_reason' | n
 
 /** Before the PIN of this person: what it is sealed for. shown: as in approveAs. Null: it approves nothing, as when somebody only goes on duty with it. */
 export function toApprove(cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = []): ToApprove | null {
-  const gates = tryAs(cart, around, staffId, shown, approvals, 'any').approval?.gates ?? []
-  return gates.length ? { content: approvedText(shown, staffId, gates), at: around.at } : null
+  const { goesOnDuty, approval } = tryAs(cart, around, staffId, shown, approvals, 'any')
+  return approval?.gates.length ? { content: approvedText(shown, staffId, approval.gates), at: around.at, ...(goesOnDuty && { isDuty: true }) } : null
 }
 
 /** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. proof: of the PIN, which counts only for

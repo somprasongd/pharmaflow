@@ -40,6 +40,12 @@ async function send({ id, series, seq, soldWith, content, reasons }: KeptBill, s
   return trouble(status ? 'server_error' : 'no_answer')
 }
 
+/** Keeps what the server said of it. */
+const keep = (store: ReturnType<typeof billStore>, bill: KeptBill, its: Exclude<Answer, { is: 'trouble' }>, at: number) => (its.is === 'stuck'
+  ? store.mark(bill, bill.id, 'stuck', at, { why: its.why, epoch: bill.epoch })
+  // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
+  : store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch: bill.epoch, serverId: its.serverId }))
+
 /** Set apart here. One that the server refused only goes again when this begins, as somebody has to do something about it. */
 const isApart = ({ state, why }: KeptBill) => state === 'stuck' && why === 'server_error'
 /** It is nothing about the bill. */
@@ -92,10 +98,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     // Once more the next time that this begins, when somebody may have looked at it.
     if (its.is === 'stuck') retried.add(bill.id)
     else taken = bill
-    const { epoch } = bill
-    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, epoch })
-      // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
-      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch, serverId: its.serverId })
+    const kept = await keep(store, bill, its, at)
     if (kept.is === 'failed') { miss(bill); return 'storage' }
     failed.delete(bill.id)
     failures = 0
@@ -220,6 +223,27 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   if (!locks) begin()
   else locks.request(lock, { signal }, () => { begin(); return new Promise<void>((done) => signal.addEventListener('abort', () => done())) }).catch(() => { /* It was stopped before its turn. */ })
   return stop
+}
+
+/** Once, before this browser leaves the shop account, as keepSending may wait for minutes. Until the first one that does not get through, and it always ends in
+ *  time. The tab that keeps sending may send the same one, and the server keeps it once. */
+export async function sendBillsOnce(stopped: AbortSignal, within = 5_000, opened = openStore()) {
+  const store = billStore(opened)
+  const signal = AbortSignal.any([stopped, AbortSignal.timeout(within)])
+  const events = eventsFirst(opened, signal, within, returnHereStore(opened).events)
+  async function all() {
+    const queue = await store.queue()
+    if ('is' in queue) return
+    for (const bill of queue.ready) {
+      if ((await events.before(bill)) || signal.aborted) return
+      const isNext = await store.isNext(bill)
+      if (isNext === false) continue
+      const its = isNext === true && await send(bill, signal)
+      if (!its || its.is === 'trouble') return
+      await keep(store, bill, its, queue.at)
+    }
+  }
+  await Promise.race([all().finally(() => opened.db.close()), new Promise((done) => signal.addEventListener('abort', done))])
 }
 
 /** For a page that shows it: at the beginning, and whenever it is not the same. unread: what was told last may not hold any more. Gives what stops it. */

@@ -61,11 +61,15 @@ export const described = (element: Element) =>
 export const click = (element: HTMLElement, init: MouseEventInit = {}) =>
   act(async () => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })))
 
+/** React looks at the property of the element itself, and would say that nothing changed. */
+function put(field: HTMLInputElement | HTMLSelectElement, value: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, value)
+  field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+}
+
 /** Puts something else in a field, the way a person does. */
 export async function choose(field: HTMLInputElement | HTMLSelectElement, value: string) {
-  // React looks at the property of the element itself, and would say that nothing changed.
-  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, value)
-  await act(async () => field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })))
+  await act(async () => put(field, value))
 }
 
 let clock = 0
@@ -118,7 +122,8 @@ export async function press(key: string, options: Key = {}) {
 function whatTheBrowserDoes(key: string, target: Element | null, shift = false) {
   if (key === 'Tab') nextStop(target, shift)?.focus()
   else if (target instanceof HTMLButtonElement && key === 'Enter') target.click()
-  else if (target instanceof HTMLInputElement && key.length === 1) target.value += target.readOnly ? '' : key
+  // The page hears of each letter. Without that it puts back what it knows as soon as it draws the field again, which on a slow machine is in the middle of a code.
+  else if (target instanceof HTMLInputElement && key.length === 1) { if (!target.readOnly) put(target, target.value + key) }
   else if (target instanceof HTMLSelectElement && (key === 'ArrowDown' || key === 'ArrowUp')) {
     // As Chrome and Edge do in Windows while the list is closed. On a Mac it opens the list, and nothing changes yet.
     const next = target.options[target.selectedIndex + (key === 'ArrowDown' ? 1 : -1)]

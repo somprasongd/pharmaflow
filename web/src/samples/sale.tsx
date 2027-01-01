@@ -48,7 +48,7 @@ export const drug = thing(10, 'Demo Drug A (สมมติ)', { product: { ...g
 export const withDrug = (first = 100) => setOf([...goods, drug], [...setOf().lots, lot(101, 10, { sellable: first }), lot(102, 10, { expiresOn: '2099-06-30' })])
 export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
 /** Of no PIN: nobody keeps an event of it. */
-export const madeUp = (what: ToApprove | null): Proof | null => what && { event: 'made-up', ...what }
+export const madeUp = (what: ToApprove | null): Proof | null => what && { event: 'made-up', content: what.content, at: what.at }
 export const rightPin: CheckPin = async (_, __, what) => ({ proof: madeUp(what) })
 /** Of this page alone. Everybody has the PIN 246810 here, 111111 starts a pause, and 000000 cannot be checked. */
 export const demoPin: CheckPin = async (_, pin, what) => {

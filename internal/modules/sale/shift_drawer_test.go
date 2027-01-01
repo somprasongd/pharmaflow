@@ -9,9 +9,10 @@ import (
 // A device that says all that it has to, and a drawer that has what it should, or 70 less from some time on. What the server makes of it is that or nothing, whatever the order.
 // A shift that somebody closed before the outcome of a return was known is over by that return, as PAY-03/S150 has it. One where somebody said what was there at first with the money of a return in it lacks that once it is paid, and none after it does (BIL-03/S54).
 func TestADrawerThatLacksNothing(t *testing.T) {
-	known := 0
+	known, s := 0, setupCuts(t, setupReturns(t))
+	first := s.has(t)
 	for seed := range 6 {
-		s, random, isStolen, isGone := setupCuts(t, setupReturns(t)), seed+1, seed >= 4, false
+		random, isStolen, isGone := seed+1, seed >= 4, false
 		oneOf := func(n int) int { // the same ones every time
 			random = (random*1103515245 + 12345) % (1 << 31)
 			return random >> 12 % n
@@ -98,7 +99,9 @@ func TestADrawerThatLacksNothing(t *testing.T) {
 				drawer, isGone = drawer-70, true
 			}
 		}
+		s.beginsAgain(t)
 	}
+	equal(t, "what the seeds leave", s.has(t), first)
 	if known < 100 {
 		t.Errorf("only %d differences were known", known)
 	}

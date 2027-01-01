@@ -116,7 +116,11 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   const [reason, setReason] = useState('')
   const needsReason = waiting(confirms, ...gatesWithReason).length > 0
   useEffect(() => { if (attempt.refusal) pad.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.refusal])
-  const send = usePinCheck(attempt, (pin, signal) => checkPin(staffId, pin, result, signal), (proof) => onRight(reason, proof))
+  const name = names.staffName(staffId)
+  const send = usePinCheck(attempt, async (pin, signal) => {
+    const answer = await checkPin(staffId, pin, result, signal)
+    return goesOnDuty && typeof answer === 'object' && 'cannot' in answer ? { cannot: `${name} ยังไม่ได้ลงเวร · ${answer.cannot}` } : answer
+  }, (proof) => onRight(reason, proof))
 
   const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], listed: [], changes: [], raised: [], wrongLots: [] }, names)
   // A discount that is confirmed is among the items above.
@@ -125,7 +129,6 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
   const covered = useMemo(() => coverageIn(result), [result])
   const coverage = waiting(confirms, ...gatesOfDrugs).length ? covered : null
-  const name = names.staffName(staffId)
   const until = [
     ...(needsReason || waiting(confirms, 8).length || (waiting(confirms, 4).length && staffId !== result.cart.sellerId) ? ['เพิ่มยา เพิ่มจำนวนยา หรือเปลี่ยนชื่อหรือคำตอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),
     ...(waiting(confirms, 15).length ? ['เปลี่ยนราคา ส่วนลด หรือรายการหลังจากนี้ ต้องยืนยันส่วนลดใหม่'] : []),

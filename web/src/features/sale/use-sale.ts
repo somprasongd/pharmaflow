@@ -17,6 +17,7 @@ import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, isRefused, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import type { Saved } from '@/local/sale-store'
+import type { GoesOnDuty } from '@/local/unlock-store'
 import { UNKNOWN } from '@/ui/unknown'
 import { clearedWords, cut, formInShort, nameInSale, notPaying, refusals, soldAs, twinsOf, wasWords, whyNot, type NamedInSale } from './sale-words'
 
@@ -38,7 +39,7 @@ export interface SaleInput {
   /** Whose PIN checkPin can look at. whyNobody: when that is nobody who may confirm a discount, why, and what to do about it. Missing: that of everybody in shop. classify: those of them who may say the legal class of a new product. */
   pins?: { of: readonly number[]; whyNobody?: string | undefined; classify?: readonly { id: number; name: string }[] } | undefined
   /** This person just gave a PIN that counts here, at that time, and isNew: went on duty with it. Then shop says at once that they are. Missing: it ends with this page. */
-  onDutyPin?: ((staffId: number, at: number, isNew: boolean) => void) | undefined
+  onDutyPin?: ((staffId: number, at: number, isNew: GoesOnDuty) => void) | undefined
   /** Where the bill is while this page is away. Missing: it goes with the page. */
   bills?: OpenBills | undefined
   /** Keeps a product that somebody adds while they sell, and gives a set that has it. Missing: none can be added here. */
@@ -329,7 +330,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const did = approveAs(cart, forBill(its), staffId, shown, proof, approvals, reason)
     const { goesOnDuty, approval, refused } = did
     const { onDutyPin } = input
-    if (!refused) onDutyPin?.(staffId, its.at, goesOnDuty)
+    if (!refused) onDutyPin?.(staffId, its.at, goesOnDuty && (proof?.isDuty ? 'kept' : true))
     const isOwn = staffId === cart.sellerId
     // Then gate 4 waits for nobody else.
     const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))

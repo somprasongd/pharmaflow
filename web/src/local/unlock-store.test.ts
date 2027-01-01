@@ -692,3 +692,37 @@ test('SYS-04/S55 when the server says that the PIN of a duty was wrong the duty 
   await hears('enter_pin')
   expect([(await dutyOf(page))?.map((d) => d.staffId), (await page.unlock(2, right)).is, await kinds(page)]).toEqual([[1], 'go_online', []])
 })
+
+const forBoth = { ...toApprove, isDuty: true as const }
+test('SYS-04/S72 SYS-04/S75 one PIN for a bill and a duty is one event, sealed for its place and for what is approved', async () => {
+  const page = await withPosts()
+  const bound = vi.spyOn(crypto.subtle, 'encrypt')
+  await miss(page, most - 1)
+  const is = await page.approve(1, right, forBoth)
+  const [event, ...others] = await page.events()
+  expect([is, others]).toEqual([{ is: 'approved', proof: { event: event!.eventId, ...forBoth } }, []])
+  const hash = Buffer.from(bills.contentHashes[0]!, 'hex')
+  expect(event).toEqual({ eventId: expect.any(String), series: 'A', seq: event!.seq, kind: 'duty_approve', at: thaiTime(toApprove.at), staffId: 1, keyId: pins.key.id, contentHash: hash.toString('base64'), sealedPin: expect.any(String) })
+  const [params] = bound.mock.calls[0]!
+  expect(Buffer.from((params as AesGcmParams).additionalData as Uint8Array).toString().split('\n')).toEqual(['duty_approve', `${deviceId}`, event!.eventId, `${event!.seq as number}`, bills.contentHashes[0]])
+  expect(await dutyOf(open())).toEqual([{ staffId: 1, since: toApprove.at, seen: toApprove.at }])
+  // The count of wrong ones begins anew, as after any approval, and the PIN does for no other duty.
+  expect([await page.unlock(1, wrong), (await page.goOnDuty(1, clock)).is]).toEqual([{ is: 'wrong', left: most - 1 }, 'cannot'])
+  const its = await page.toSend()
+  if ('is' in its) throw new Error(its.because)
+  await page.answered(its, ['enter_pin'])
+  expect([await dutyOf(page), (await page.unlock(1, right)).is]).toEqual([[], 'go_online'])
+})
+test.each([['events', 'add'], ['unlock', 'put']] as const)('SYS-04/S73 when %s cannot be written there is neither an approval nor a duty', async (table, how) => {
+  const page = await withPosts()
+  const before = IDBObjectStore.prototype[how]
+  const broken = vi.spyOn(IDBObjectStore.prototype, how).mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === table && (table === 'events' || (its[0] as { duty?: true }).duty)) throw new DOMException('', 'QuotaExceededError'); return before.apply(this, its) })
+  const is = await page.approve(1, right, forBoth)
+  broken.mockRestore()
+  expect([is.is, await dutyOf(page), await kinds(page)]).toEqual(['cannot', [], []])
+})
+test('SYS-04/S73 nor for who is not in charge, with a wrong PIN, or when nobody waits for it any more', async () => {
+  const page = await withPosts()
+  expect([(await page.approve(2, right, forBoth)).is, (await page.approve(1, wrong, forBoth)).is, (await page.approve(1, right, forBoth, () => false)).is]).toEqual(['not_in_charge', 'wrong', 'no_data'])
+  expect([await dutyOf(page), await kinds(page)]).toEqual([[], []])
+})

@@ -125,7 +125,7 @@ func (d *tills) duty(t *testing.T) string {
 	t.Helper()
 	got := d.rows(t, fmt.Sprintf("select coalesce(string_agg(c.why || case when c.line_id is null then '' else ' of a line' end, '+' order by c.id), '-') from sale.sale s join sale.sale_check c on c.sale_id = s.id where s.event_id = '%s' and c.why in ('%s')",
 		event(d.bills), strings.Join(byDuty, "', '")))
-	return strings.NewReplacer(NoPharmacist, "none", DutyUnproven, "?").Replace(got)
+	return strings.NewReplacer(NoPharmacist, "none", DutyUnproven, "?", PharmacistNotOnDuty, "not them", PharmacistDutyUnknown, "them?").Replace(got)
 }
 
 func TestABillNeedsAPharmacistOnDuty(t *testing.T) {
@@ -389,4 +389,87 @@ func TestABillOfADrugThatIsRightWaitsForNobody(t *testing.T) {
 		equal(t, c.what, d.rows(t, fmt.Sprintf("select coalesce(string_agg(c.why, ' ' order by c.id), '') from sale.sale s left join sale.sale_check c on c.sale_id = s.id where s.event_id = '%s'", event(d.bills))), c.want)
 		equal(t, c.what+", as the device hears", fmt.Sprint(is.Result, is.Checks == 0), fmt.Sprint("recorded", c.want == "" || c.want == NoPharmacist)) // which is not told of the duty
 	}
+}
+
+// A bill with the drug when 4 is on duty, and mostly 6, who is in charge too, confirmed or sold it. onePIN: of 4, who is on duty only since that.
+func TestWhoConfirmedWasOnDuty(t *testing.T) {
+	d := newTills(t)
+	d.run(t, `insert into org.staff (organization_id, name, license_no, created_at, updated_at) values (1, 'สมมติ เภสัชหก', 'สมมติ 6', '2026-01-01Z', '2026-01-01Z'); insert into org.staff_shop (shop_id, staff_id, role, updated_at) values (1, 6, 'pharmacist', '2026-01-01Z');
+		insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, created_by, created_at) values (1, 6, 'in_charge', org.today() - 60, 1, now() - interval '60 days')`)
+	send := func(b Bill) string {
+		t.Helper()
+		is, err := d.Send(t.Context(), db.Actor{Shop: 1, Device: 1}, event(d.bills), "A", strconv.Itoa(d.seqs[1]), SoldWith{}, "", []byte(body(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(is.Result, " ", is.Checks)
+	}
+	// sells gives the bill too. by 0: nobody confirmed it, and with the kind "old" its device cannot say so. pin: of which kind that event is.
+	sells := func(class, steps string, seller, by int64, kind, pin string, gates ...int) (Bill, string) {
+		t.Helper()
+		d.begin(t)
+		d.run(t, "update catalog.product set legal_class = '"+class+"', updated_at = '2026-01-01Z' where id = 1")
+		d.does(t, steps)
+		d.bills++
+		d.at = d.at.Add(2 * time.Minute)
+		b := with(bill(d.bills, soaps(1, 1000), pieces(1, 1)), func(b *Bill) { b.SoldAt, b.Seller, b.Approvals = d.at.Format(time.RFC3339), &seller, []Approval{} })
+		if kind == "old" {
+			b.Approvals = nil
+		}
+		if by != 0 {
+			d.seqs[1]++
+			of := asSeen(event(d.bills), b, by, gates...)
+			d.run(t, fmt.Sprintf(`insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, approved_hash) values (1, 1, '%s', 'A', %d, '%s', '%s', %d, sha256('x'), '%s', sha256(convert_to('%s', 'UTF8')))`,
+				pinEvent(d.bills), d.seqs[1], kind, b.SoldAt, by, pin, body(of)))
+			b.Approvals = of.with(d.bills)
+		}
+		d.seqs[1]++
+		return b, send(b)
+	}
+	for _, c := range []struct {
+		what, steps string
+		seller, by  int64
+		kind        string
+		gates       []int
+		want        string
+	}{
+		{"BIL-01/S280 one PIN for the bill and the duty", "revoked@2 lock", 5, 4, "duty_approve", []int{4}, "-"},
+		{"BIL-01/S280 one PIN when the other device says nothing", "gap@2", 5, 4, "duty_approve", []int{4, 7}, "-"},
+		{"BIL-01/S280 on duty before", "on4 b", 5, 4, "approve", []int{4}, "-"},
+		{"BIL-01/S280 two on duty", "on4 on6", 5, 6, "approve", []int{4}, "-"},
+		{"BIL-01/S280 on another device", "on4 on6@2 later@2", 5, 6, "approve", []int{4}, "-"},
+		{"BIL-01/S280 they sell it", "on4", 4, 0, "", nil, "-"},
+		{"BIL-01/S281 who never was", "revoked@2 on4", 5, 6, "approve", []int{4}, "not them"},
+		{"BIL-01/S281 who left before the sale", "revoked@2 on4 on6 left6", 5, 6, "approve", []int{4}, "not them"},
+		{"BIL-01/S281 who is not in charge any more", "on4 on3", 5, 3, "approve", []int{4}, "not them"},
+		{"BIL-01/S281 gate 6", "revoked@2 on4", 4, 6, "approve", []int{6}, "not them"},
+		{"BIL-01/S281 gate 7", "revoked@2 on4", 4, 6, "approve", []int{7}, "not them"},
+		{"BIL-01/S281 gate 8, and a discount", "revoked@2 on4", 4, 6, "approve", []int{8, 15}, "not them"},
+		{"BIL-01/S281 who sold it", "revoked@2 on4", 6, 0, "", nil, "not them"},
+		{"BIL-01/S281 who sold it, and confirmed only gate 7", "revoked@2 on4", 6, 4, "approve", []int{7}, "not them"},
+		{"BIL-01/S282 who left here, and the other device says nothing", "on4 on6 left6", 5, 6, "approve", []int{4}, "them?"},
+		{"BIL-01/S282 the other device says nothing", "on4", 5, 6, "approve", []int{4}, "them?"},
+		{"BIL-01/S282 their PIN for the duty", "on4 on6/unknown", 5, 6, "approve", []int{4}, "them?"},
+		{"BIL-01/S283 only a discount", "revoked@2 on4", 4, 6, "approve", []int{15}, "-"},
+		{"BIL-01/S283 who may not hand over sells it", "revoked@2 on4", 5, 0, "", nil, "-"},
+		{"BIL-01/S283 who sold it with an older program", "revoked@2 on4", 6, 0, "old", nil, "-"},
+		{"BIL-01/S284 nobody is", "revoked@2 lock", 5, 6, "approve", []int{4}, "none"},
+		{"BIL-01/S284 nobody can tell", "lock", 5, 6, "approve", []int{4}, "?"},
+	} {
+		sells("dangerous", c.steps, c.seller, c.by, c.kind, "right", c.gates...)
+		equal(t, c.what, d.duty(t), c.want)
+	}
+	sells("general", "revoked@2 on4", 5, 6, "approve", "right", 7)
+	equal(t, "BIL-01/S283 a general drug", d.duty(t), "-")
+	sells("dangerous", "revoked@2 lock", 5, 4, "duty_approve", "wrong", 4)
+	equal(t, "BIL-01/S284 one PIN that was wrong", d.duty(t), "none")
+
+	_, right := sells("dangerous", "revoked@2 on4 on6", 5, 6, "approve", "right", 4)
+	_, away := sells("dangerous", "revoked@2 on4", 5, 6, "approve", "right", 4)
+	equal(t, "BIL-01/S285 what the device hears", away, right)
+	b, _ := sells("dangerous", "revoked@2 gap on4", 5, 6, "approve", "right", 4)
+	equal(t, "BIL-01/S285 before all came", d.duty(t), "them?")
+	d.event(t, "duty", 1, d.at.Add(-time.Hour), "right")
+	d.run(t, "alter table org.device_event disable trigger user; update org.device_event set staff_id = 6 where device_seq = 1 and series = 'A'; alter table org.device_event enable trigger user")
+	equal(t, "BIL-01/S285 sent again after they turn out to be on duty", strings.Fields(send(b))[0]+" "+d.duty(t), "same them?")
 }
