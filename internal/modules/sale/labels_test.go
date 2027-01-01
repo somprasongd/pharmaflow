@@ -293,12 +293,12 @@ func TestPrintedNextToNow(t *testing.T) {
 		"somebody wrote all":     {alone, saleapi.LabelNowUnknown},
 		"of no line of the bill": {stray, saleapi.LabelNowUnknown},
 	} {
-		if got := nowOf(c.its, nil, inUse); got != c.want {
+		if got := nowOf(saleapi.LabelPrint{}, c.its, inUse); got != c.want {
 			t.Errorf("LBL-04/S36 %s: %s, want %s", what, got, c.want)
 		}
 	}
 	for months, want := range map[int32]saleapi.LabelNow{30: saleapi.LabelNotChosen, 300: saleapi.LabelSame} {
-		if got := nowOf(of(5, "L1", nil, nil), &saleapi.LabelPerson{Months: &months}, inUse); got != want {
+		if got := nowOf(saleapi.LabelPrint{Person: &saleapi.LabelPerson{Months: &months}}, of(5, "L1", nil, nil), inUse); got != want {
 			t.Errorf("LBL-04/S36 of %d months, when one for children was chosen: %s, want %s", months, got, want)
 		}
 	}

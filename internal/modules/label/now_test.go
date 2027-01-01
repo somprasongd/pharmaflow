@@ -66,6 +66,8 @@ func TestLabelsNow(t *testing.T) {
 	})
 	c := its[2].Chosen[0]
 	check("for whom", fmt.Sprintf("%s %s %s %v %d %d", c.Code, c.For, c.Of, c.IsForSymptom, *c.From, *c.Below), "L4 child child true 24 144")
+	exec(t, d, "delete from label.product_label where product_id = 1; insert into label.drug_change (organization_id, product_id, created_by) values (1, 1, 1)")
+	check("one of the shop for what the drug was", now(owner, 1), "1: [L1 L4] chosen []. To choose again. ")
 	exec(t, d, "update catalog.shop_product set suspended = true, suspended_reason = 'x' where product_id = 1")
 	check("not sold", now(owner, 1, 2), "2: [L3 L4] chosen [L4]. ")
 }
@@ -105,5 +107,14 @@ func TestAnotherLabelChosen(t *testing.T) {
 	now := InUse{Chosen: []Chosen{usual("B", "child")}}
 	if got := fmt.Sprint(now.IsOtherChosen("A", new(int32(11)), nil), now.IsOtherChosen("A", new(int32(12)), nil), now.IsOtherChosen("A", nil, new(int32(3)))); got != "true false true" {
 		t.Errorf("LBL-04/S36 until when somebody is a child: %s", got)
+	}
+	// Of 11 years, and nobody knows how many months: it may be for them.
+	now.Chosen[0].From, now.Chosen[0].Below = new(int32(138)), new(int32(140))
+	if !now.IsOtherChosen("A", new(int32(11)), nil) {
+		t.Error("LBL-04/S36 one that may be for them")
+	}
+	ofBabies.Of, ofBabies.Below = "child", nil
+	if now.Chosen = []Chosen{ofBabies}; now.IsOtherChosen("A", new(int32(30)), nil) {
+		t.Error("LBL-04/S36 one that says for children, to an adult")
 	}
 }

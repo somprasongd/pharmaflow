@@ -129,7 +129,7 @@ func (s *Service) printsOf(ctx context.Context, who viewer, find func(context.Co
 				}
 				one.Labels = append(one.Labels, saleapi.PrintedLabel{Line: l.Line, Copies: l.Copies, IsReprint: l.IsReprint, Drug: l.Drug, Generic: l.Generic, Strength: l.Strength, Quantity: l.Quantity, UsedFor: l.UsedFor, Dose: l.Dose, Frequency: l.Frequency,
 					Meal: l.Meal, Warning: l.Warning, Edited: edited, Code: l.LabelCode, Release: l.LabelRelease, IsChecked: l.IsChecked})
-				one.Now = append(one.Now, nowOf(l, one.Person, inUse))
+				one.Now = append(one.Now, nowOf(*one, l, inUse))
 			}
 		}
 		if err := nameEach(ctx, r, names); err != nil {
@@ -170,8 +170,8 @@ func productsOf(printed []saledb.PrintedLabelsOfRow) (ids []int64) {
 	return ids
 }
 
-// nowOf compares a label that was printed with what the shop uses now, but for the fields that somebody wrote over. whom: nil also when whoever asks may not know it.
-func nowOf(l saledb.PrintedLabelsOfRow, whom *saleapi.LabelPerson, inUse map[int64]label.InUse) saleapi.LabelNow {
+// nowOf compares a label that was printed with what the shop uses now, but for the fields that somebody wrote over. An age that whoever asks may not see is not in p, and counts as not known.
+func nowOf(p saleapi.LabelPrint, l saledb.PrintedLabelsOfRow, inUse map[int64]label.InUse) saleapi.LabelNow {
 	if l.LabelCode == nil || l.ProductID == nil {
 		return saleapi.LabelNowUnknown
 	}
@@ -183,7 +183,7 @@ func nowOf(l saledb.PrintedLabelsOfRow, whom *saleapi.LabelPerson, inUse map[int
 		return saleapi.LabelGone
 	} else if its.IsToChooseAgain { // then nothing that was chosen is used, as on the page to sell on
 		return saleapi.LabelToChoose
-	} else if whom = cmp.Or(whom, &saleapi.LabelPerson{}); its.IsOtherChosen(*l.LabelCode, whom.Years, whom.Months) {
+	} else if whom := cmp.Or(p.Person, &saleapi.LabelPerson{}); its.IsOtherChosen(*l.LabelCode, whom.Years, whom.Months) {
 		return saleapi.LabelNotChosen
 	}
 	for field, was := range map[string]*string{"used_for": l.UsedFor, "dose": l.Dose, "frequency": l.Frequency, "meal": l.Meal, "warning": l.Warning} {
