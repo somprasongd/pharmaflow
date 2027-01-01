@@ -315,6 +315,8 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	b, err := readReturnable(ctx, tx, bill.ID)
 	if err != nil {
 		return "", err
+	} else if b, err = b.locked(ctx, tx, bill.ID); err != nil {
+		return "", err
 	}
 	parts, without, products, room := []part{}, []part{}, []int64{}, make([]int32, len(b.lines)) // room: what of each line did not come back
 	for i, l := range b.lines {

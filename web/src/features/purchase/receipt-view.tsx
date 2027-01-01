@@ -70,7 +70,7 @@ type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | nul
 
 /** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. Of a confirmed one only the lots. */
 export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lotEditor?: LotEditor }) {
-  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept, soldBefore } = receipt
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept, soldBefore, voided } = receipt
   const [open, setOpen] = useState<{ lotId: number; name: string }>()
   const [said, setSaid] = useState<string>()
   const place = useRef<HTMLParagraphElement>(null)
@@ -98,6 +98,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       <PriceResults receipt={receipt} nameOf={nameOf} />
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
       {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
+      {status === 'voided' && soldBefore && soldBefore.closed + soldBefore.partly > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(soldBefore.closed + soldBefore.partly)} · ตอนยกเลิกใบ กลับไปค้าง {lines(voided?.waitAgain ?? 0)}</p>}
       {status === 'confirmed' && !!soldBefore?.toKeepApart?.length && (
         <Notice kind="warn" title={`ของที่ลูกค้าคืนก่อนรับเข้า ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
           <ul className="list-disc pl-5 wrap-anywhere">{soldBefore.toKeepApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {qty.toLocaleString('en-US')} {details.lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
