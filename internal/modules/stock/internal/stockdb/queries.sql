@@ -91,20 +91,25 @@ from (select (n.backorder_id is not null)::boolean as is_mine, b.qty + coalesce(
 
 -- name: SoldBefore :many
 -- How many of what these lines brought in went to backorders.
-select m.filled_by::text as ref, (-sum(m.qty_delta))::integer as qty from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.filled_by = any (sqlc.arg(refs)::text[]) group by m.filled_by;
+select m.filled_by::text as ref, (-sum(m.qty_delta))::bigint as qty from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.filled_by = any (sqlc.arg(refs)::text[]) group by m.filled_by;
 
 -- name: DropBackorder :exec
 insert into stock.backorder_drop (backorder_id, qty, apart, ref, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(apart)::integer, sqlc.arg(ref), sqlc.narg(by));
 
--- name: ApartBefore :many
--- What came back without a lot before these lines brought its product in, and may not be sold. Only for the first lines that did since, but for those that were voided. Not known is as not checked.
-with came as (select l.product_id, min(l.created_at) as at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
-  where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive' group by l.product_id)
-select c.product_id, sum(coalesce(d.apart, d.qty))::integer as qty
-from came c join stock.backorder b on b.shop_id = sqlc.arg(shop)::bigint and b.product_id = c.product_id join stock.backorder_drop d on d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= c.at
-where coalesce(d.apart, d.qty) > 0 and not exists (select from stock.lot e where e.shop_id = b.shop_id and e.product_id = c.product_id and e.created_at > d.created_at and e.created_at < c.at
-  and not exists (select from stock.stock_movement v where v.shop_id = e.shop_id and v.lot_id = e.id and v.type = 'void'))
-group by c.product_id order by c.product_id;
+-- name: CameBackApart :many
+-- What ever came back without a lot of the products that these lines brought in, and may not be sold, the first in front. Not known is as not checked. Of a lot that is kept apart the stock counts it there already.
+select d.id, b.product_id, coalesce(d.apart, d.qty)::bigint as qty, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on, d.created_at
+from stock.backorder b join stock.backorder_drop d on d.shop_id = b.shop_id and d.backorder_id = b.id
+where b.shop_id = sqlc.arg(shop)::bigint and coalesce(d.apart, d.qty) > 0 and b.why <> 'lot_held' and b.product_id in (select l.product_id from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+  where m.shop_id = b.shop_id and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive') order by d.created_at, d.id;
+
+-- name: LotsCameSince :many
+-- The lots of these products that came in since a time, the first in front. qty: for sale right after that, without what went to backorders and what was kept apart at once. voided: the movement that took it out again, or 0. Who moves a product waits for its lock, so what came later has a higher number.
+select r.ref, l.product_id, l.created_at, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on, r.id as came,
+  coalesce((select min(v.id) from stock.stock_movement v where v.shop_id = l.shop_id and v.lot_id = l.id and v.type = 'void'), 0)::bigint as voided,
+  (select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = l.shop_id and m.lot_id = l.id and m.status = 'sellable' and m.type <> 'void' and (m.ref = r.ref or m.filled_by = r.ref))::bigint as qty
+from stock.lot l join stock.stock_movement r on r.shop_id = l.shop_id and r.lot_id = l.id and r.type = 'receive'
+where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and l.created_at > sqlc.arg(since)::timestamptz order by r.id;
 
 -- name: LotsToTake :many
 -- The lots of these products with something for sale, also those that have expired, and those that the seller named, the

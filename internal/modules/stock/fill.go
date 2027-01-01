@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
@@ -79,13 +80,47 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 	return q.AddFills(ctx, fills)
 }
 
-// ApartBefore is how many of each product customers brought back without a lot before these lines of a document brought it in, and nobody may sell. The document counts them as for sale.
-// Only the first document since then has them.
-func ApartBefore(ctx context.Context, r db.Reader, refs []string) (map[int64]int32, error) {
-	rows, err := stockdb.New(r).ApartBefore(ctx, stockdb.ApartBeforeParams{Shop: r.Actor().Shop, Refs: refs})
-	all := map[int64]int32{}
-	for _, row := range rows {
-		all[row.ProductID] = row.Qty
+// ToKeepApart is how many of each product somebody has to move to the quarantine after these lines of a document brought it in: customers brought it back without a lot before, nobody may
+// sell it, and the document counts it as for sale. Each document says no more than it still has for sale after FillReceived, and the next one says the rest. What a voided one said is for the next one
+// too. It goes through what happened in its order, so a document says the same whenever it is asked.
+func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int64, error) {
+	q, shop := stockdb.New(r), r.Actor().Shop
+	back, err := q.CameBackApart(ctx, stockdb.CameBackApartParams{Shop: shop, Refs: refs})
+	if err != nil || len(back) == 0 {
+		return nil, err
+	}
+	products := []int64{}
+	for _, b := range back {
+		products = append(products, b.ProductID)
+	}
+	lots, err := q.LotsCameSince(ctx, stockdb.LotsCameSinceParams{Shop: shop, Products: products, Since: back[0].CreatedAt})
+	type said struct {
+		voided, qty int64
+		of          *stockdb.CameBackApartRow
+	}
+	all, open := map[int64]int64{}, []said{} // open: what a lot said that is voided later
+	for _, l := range lots {
+		open = slices.DeleteFunc(open, func(s said) bool {
+			if s.voided > l.Came {
+				return false
+			}
+			s.of.Qty += s.qty
+			return true
+		})
+		for i := range back {
+			b := &back[i]
+			some := min(b.Qty, l.Qty)
+			if some <= 0 || b.ProductID != l.ProductID || b.CreatedAt.Time.After(l.CreatedAt.Time) || l.ReceivedOn > b.SoldOn { // it came into the shop after the sale
+				continue
+			}
+			b.Qty, l.Qty = b.Qty-some, l.Qty-some
+			if l.Voided > 0 {
+				open = append(open, said{l.Voided, some, b})
+			}
+			if slices.Contains(refs, l.Ref) {
+				all[l.ProductID] += some
+			}
+		}
 	}
 	return all, err
 }
@@ -103,9 +138,9 @@ func FilledAtReceipt(ctx context.Context, r db.Reader, refs []string, others []i
 }
 
 // SoldBefore says how many of what these lines brought in were sold before that, by Receipt.Ref. A line without any has no entry.
-func SoldBefore(ctx context.Context, r db.Reader, refs []string) (map[string]int32, error) {
+func SoldBefore(ctx context.Context, r db.Reader, refs []string) (map[string]int64, error) {
 	rows, err := stockdb.New(r).SoldBefore(ctx, stockdb.SoldBeforeParams{Shop: r.Actor().Shop, Refs: refs})
-	all := map[string]int32{}
+	all := map[string]int64{}
 	for _, row := range rows {
 		all[row.Ref] = row.Qty
 	}

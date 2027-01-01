@@ -6053,7 +6053,7 @@ components:
         productId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "Of the lot now. Null: not known" }
         missing: { type: integer, format: int32, description: "In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets" }
-        soldBefore: { type: integer, format: int32, description: "In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing" }
+        soldBefore: { type: integer, format: int64, description: "In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing" }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
     GoodsReceiptLot:
       type: object
@@ -6103,13 +6103,13 @@ components:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptToKeepApart" }
           x-go-type-skip-optional-pointer: true
-          description: "What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it. Not there: nothing"
+          description: "What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing"
     GoodsReceiptToKeepApart:
       type: object
       required: [productId, qty]
       properties:
         productId: { type: integer, format: int64 }
-        qty: { type: integer, format: int32, description: In the base unit }
+        qty: { type: integer, format: int64, description: In the base unit }
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]

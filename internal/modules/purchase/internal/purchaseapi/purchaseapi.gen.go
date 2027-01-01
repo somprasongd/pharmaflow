@@ -522,7 +522,7 @@ type GoodsReceiptShortLine struct {
 	ProductId int64 `json:"productId"`
 
 	// SoldBefore In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing
-	SoldBefore *int32           `json:"soldBefore,omitempty"`
+	SoldBefore *int64           `json:"soldBefore,omitempty"`
 	Unit       GoodsReceiptUnit `json:"unit"`
 }
 
@@ -537,7 +537,7 @@ type GoodsReceiptSoldBefore struct {
 	// StillOpen Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale
 	StillOpen int64 `json:"stillOpen"`
 
-	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it. Not there: nothing
+	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing
 	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 
@@ -597,7 +597,7 @@ type GoodsReceiptToKeepApart struct {
 	ProductId int64 `json:"productId"`
 
 	// Qty In the base unit
-	Qty int32 `json:"qty"`
+	Qty int64 `json:"qty"`
 }
 
 // GoodsReceiptUnit defines model for GoodsReceiptUnit.
