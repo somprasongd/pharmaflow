@@ -169,8 +169,9 @@ func TestOnePINForADutyAndABill(t *testing.T) {
 		}
 		return is
 	}
+	sent := []string{one(pharm, 1, goodPIN), one(second, 2, wrongPIN), one(helper, 3, goodPIN)}
 	for range 2 {
-		if got := sends(t, s, till, one(pharm, 1, goodPIN), one(second, 2, wrongPIN), one(helper, 3, goodPIN)); got != "ok enter_pin ok" {
+		if got := sends(t, s, till, sent...); got != "ok enter_pin ok" {
 			t.Errorf("SYS-04/S74 it hears %s", got)
 		}
 		if got := rows(t, owner, dutiesNow); got != "1 right, 2 wrong, 3 right no_right" {
@@ -193,13 +194,14 @@ func TestOnePINForADutyAndABill(t *testing.T) {
 	if got := sends(t, s, till, moved...); got != "enter_pin enter_pin enter_pin enter_pin enter_pin" {
 		t.Errorf("SYS-04/S75 a seal of something else: %s", got)
 	}
-	noHash, nobody := as(20, `"contentHash":"`+hashText(made)+`",`, ""), as(21, `"staffId":2,`, "")
+	noHash, nobody := as(20, `"contentHash":"`+hashText(made)+`",`, ""), as(21, `,"staffId":2`, "")
 	noPIN := fmt.Sprintf(`{"eventId":"%s","series":"A","seq":22,"kind":"duty_approve","at":"%s","staffId":2,"contentHash":"%s"}`, eventOf(22), now.Format(time.RFC3339), hashText(made))
 	if got := sends(t, s, till, noHash, nobody, noPIN); got != "kept kept kept" {
 		t.Errorf("SYS-04/S75 what is not whole: %s", got)
 	}
 
-	exec(t, owner, "insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) select 1, 9, 1, 1, 'unlock', 'wrong' from generate_series(1, 5)")
+	// With the one of before that is as many as a pause takes.
+	exec(t, owner, "insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) select 1, 9, 1, 1, 'unlock', 'wrong' from generate_series(1, 4)")
 	before := wrongOf(t, owner, second)
 	if got := sends(t, s, till, one(second, 30, goodPIN), one(second, 31, wrongPIN)); got != "later later" || ofBill(30, 31) != "9 waiting true made, 9 waiting true made" || onNow(second) != DutyUnknown {
 		t.Errorf("SYS-04/S74 in a pause: %s, %s, %v", got, ofBill(30, 31), onNow(second))

@@ -1348,12 +1348,13 @@ test('BIL-01/S277 BIL-01/S279 it ends at the first bill that does not get throug
   await once()
   expect([events(), await page.states()]).toEqual([[uuid(1)], ['waiting', 'waiting']])
   server.says = () => new Promise<Response>(() => {})
-  await once(20)
+  await once(20) // which may end before the bill went
+  const before = events().length
   const gone = new AbortController()
-  const its = once(60_000, gone.signal)
-  await until(() => expect(events()).toHaveLength(3))
+  const going = once(60_000, gone.signal)
+  await until(() => expect(events()).toHaveLength(before + 1))
   gone.abort()
-  await its
+  await going
   expect([await page.states(), (await page.queue()).withReasons]).toEqual([['waiting', 'waiting'], 1])
   server.says = (event) => (event === uuid(1) ? Promise.resolve(answer({ result: 'kept', billId: null, checks: 1 })) : undefined)
   await once()
