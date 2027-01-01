@@ -93,15 +93,15 @@ func TestCountedLater(t *testing.T) {
 	if err != nil || json.Unmarshal(file, &its) != nil || len(its.Cases) < 17 {
 		t.Fatal(err, len(its.Cases))
 	}
-	ready := setupCuts(t, setupReturns(t))
-	ready.run(t, rounds(1, 25, "2026-01-01Z"))
+	s := setupCuts(t, setupReturns(t))
+	s.run(t, rounds(1, 25, "2026-01-01Z"))
+	first := s.has(t)
 	for _, c := range its.Cases {
 		all, late := c.sent()
 		whole := slices.Concat(all, late)
 		back := slices.Clone(whole)
 		slices.Reverse(back)
 		for order, each := range map[string][]any{"": whole, ", the last one first (S85)": back} {
-			s := ready.another(t)
 			for i, one := range each {
 				if n, is := one.(numbered); is {
 					s.comesBack(t, n)
@@ -138,8 +138,10 @@ func TestCountedLater(t *testing.T) {
 				equal(t, fmt.Sprintf("%s%s, shift %d", c.Name, order, i+1), body(got), body([]any{want.Float, want.Expected, want.Counted, want.Difference, want.Unpaid, want.DifferenceIn, []int{}, append([]string{}, want.Checks...)}))
 			}
 			equal(t, c.Name+" how many wait", fmt.Sprint(len(s.shiftsFor(t, true, saleapi.ListShiftsParams{From: ofAugust.From, To: ofAugust.To, DeviceId: ofAugust.DeviceId, Waiting: new(true)}).Shifts)), fmt.Sprint(waits))
+			s.beginsAgain(t)
 		}
 	}
+	equal(t, "what the cases leave", s.has(t), first)
 }
 
 // told gives for each shift of device 1, the first one first: whether it is closed, the numbers of the shifts in which somebody counted it and that have its difference, all that was counted, its own money and the difference, and what is odd.

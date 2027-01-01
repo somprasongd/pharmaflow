@@ -76,12 +76,31 @@ func wentBack(r *saleapi.ShiftReturns) string {
 func setupReturns(t *testing.T) shop {
 	t.Helper()
 	s := setup(t)
+	s.sellsToReturn(t)
+	return s
+}
+
+func (s shop) sellsToReturn(t *testing.T) {
+	t.Helper()
 	s.receive(t, 1, 2, 45, nil, nil)
 	free := pieces(2, 5, 1, 5)
 	free.Discount = free.Total
 	s.takes(t, second, fromSeries("B", ofShift(2, 1, "open", `,"amountSatang":0`)))
 	s.record(t, second, 1, bill(1, pieces(2, 40, 1, 40), free))
-	return s
+}
+
+// beginsAgain makes the shop of setupReturns as it was before a case, with the same numbers. A database for each case took most of the time
+// of a test. What else a case may write to has to be here too: a test compares has before its first case with has after this.
+func (s shop) beginsAgain(t *testing.T) {
+	t.Helper()
+	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade; delete from sale.bill_series where n > 1")
+	s.sellsToReturn(t)
+}
+
+// has is what is in every table. Of those that beginsAgain fills anew it is only how many rows, as they have new times and keys.
+func (s shop) has(t *testing.T) string {
+	t.Helper()
+	return dbtest.Content(t, s.pool, "sale", "stock")
 }
 
 // days gives the shifts of device 1, as cash does but each with its returns, and then the returns outside of the last days, which go by the clock of the server.
@@ -117,7 +136,8 @@ func TestReturnsInAShift(t *testing.T) {
 	freelyOutside := freely
 	freelyOutside.seq = 0
 	as := func(event int, n numbered) numbered { n.event = event; return n }
-	ready := setupReturns(t)
+	s := setupReturns(t)
+	first := s.has(t)
 	for _, one := range []struct {
 		scenario string
 		all      []any
@@ -165,7 +185,6 @@ func TestReturnsInAShift(t *testing.T) {
 		{"PAY-03/S140 a new series, and the next shift was opened in it before the return came", []any{open(1, "5000"), fromSeries("A2", of("close", 6, 4000)), fromSeries("A2", ofShift(2, 7, "open", `,"amountSatang":0`)), in("A2", giving(5, 1))}, "0 none = 0 0 0 null, 0 1 cash:1000 = -1000 5000 4000 0 by_time:1, outside none"},
 		{"PAY-03/S140 a new series after it was closed", []any{open(1, "5000"), of("close", 2, 5000), in("A2", giving(1, 1))}, "0 none = 0 5000 5000 0, outside 1 cash:1000"},
 	} {
-		s := ready.another(t)
 		if strings.Contains(fmt.Sprint(one.all...), "A2") {
 			s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())")
 		}
@@ -177,7 +196,9 @@ func TestReturnsInAShift(t *testing.T) {
 			}
 		}
 		equal(t, one.scenario, s.days(t), one.want)
+		s.beginsAgain(t)
 	}
+	equal(t, "what the cases leave", s.has(t), first)
 }
 
 func TestANumberOfNoReturn(t *testing.T) {
