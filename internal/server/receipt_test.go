@@ -461,6 +461,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 		}
 	}
 	const lots, fill = list + "/1/lots", list + "/1/fill"
+	today := time.Now().In(time.FixedZone("", 7*60*60)).Format(time.DateOnly)
 	says := func(staff, qty int) string {
 		return fmt.Sprintf(`{"staffId":%d,"lotId":1,"qty":%d,"unfit":[]}`, staff, qty)
 	}
@@ -472,7 +473,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 		status       int
 		want         string
 	}{
-		{"BUY-04/S36 the lots", at(1, helper, ""), "GET", lots, "", 200, `"lots":[{"expiresOn":null,"isExpired":false,"lotId":1,"lotNo":null,"qty":2,"receivedOn":"2026-01-31","unfit":[]}]}`},
+		{"BUY-04/S36 the lots", at(1, helper, ""), "GET", lots, "", 200, `"lots":[{"expiresOn":null,"isExpired":false,"lotId":1,"lotNo":null,"qty":2,"receivedOn":"2026-01-31","recordedOn":"` + today + `","unfit":[]}]}`},
 		{"BUY-04/S41 the lots, may not receive", at(1, seller, ""), "GET", lots, "", 403, ""},
 		{"BUY-04/S41 the lots, another shop", at(2, 4, ""), "GET", lots, "", 404, `"backorder_not_found"`},
 		{"BUY-04/S41 may not receive", at(1, seller, firstKey), "POST", fill, says(seller, 2), 403, ""},

@@ -196,8 +196,9 @@ func TestVoidALotThatSomebodyChose(t *testing.T) {
 	equal(t, "BUY-04/S25 its receipt is voided", s.voids(t, 1), "[] 1|<nil> 1")
 	equal(t, "BUY-04/S25 what goes back", rows(t, pool, undone), "sale.sale_line:1 1 sellable 3 1 stock.backorder_fill:1 ยกเลิกใบรับ สมมติ 1")
 	equal(t, "BUY-04/S33 BUY-04/S36 no lot is left, so none can be chosen", s.toChoose(t, owner, 1)+"|"+s.chooses(t, owner, 2, 1, 1, 1, cameLater), "1 not_received 4|not_enough 0")
-	equal(t, "BUY-04/S39 the first request again", s.chooses(t, owner, 1, 1, 1, 4, cameLater)+"|"+rows(t, pool, waits), "1|1 4")
+	equal(t, "BUY-04/S39 the first request again", s.chooses(t, owner, 1, 1, 1, 4, cameLater)+"|"+rows(t, pool, waits)+"|"+has(t, pool), "fill_undone 4|1 4|")
 	s.stocked(t, on(in(2, 1, 9, nil), "2026-03-01"))
 	equal(t, "BUY-04/S37 another lot", s.chooses(t, owner, 2, 1, 2, 5)+"|"+s.chooses(t, owner, 2, 1, 2, 4), "backorder_filled 4|2")
+	equal(t, "BUY-04/S39 each of them again", s.chooses(t, owner, 1, 1, 1, 4, cameLater)+"|"+s.chooses(t, owner, 2, 1, 2, 4), "fill_undone 0|2")
 	equal(t, "BUY-04/S37 what is left", rows(t, pool, waits)+"|"+has(t, pool), "|2 sellable 5")
 }

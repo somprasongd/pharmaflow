@@ -82,14 +82,17 @@ where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[
 select distinct b.product_id from stock.backorder_left o join stock.backorder b on b.shop_id = o.shop_id and b.id = o.backorder_id where o.shop_id = sqlc.arg(shop)::bigint and o.qty > 0;
 
 -- name: LotsHere :many
--- LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold.
+-- LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold. said_received_on is what its receipt says, and an empty text when nobody knows it.
 select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on,
-  b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
+  coalesce(l.received_on::text, '')::text as said_received_on, ((l.created_at at time zone 'Asia/Bangkok')::date::text)::text as recorded_on, b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
 from stock.lot l cross join lateral (select sum(b.qty) as had, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as qty from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and b.had > 0 order by l.exp_date nulls last, l.id;
 
 -- name: FindBackorderFill :one
-select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at from stock.backorder_fill f where f.shop_id = sqlc.arg(shop)::bigint and f.event_id = sqlc.arg(event);
+-- undone: whether any of it went back to the lot since. waits: of the backorder, now.
+select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at, exists (select 1 from stock.stock_movement m where m.shop_id = f.shop_id and m.filled_by = 'stock.backorder_fill:' || f.id and m.type = 'void') as undone,
+  coalesce((select o.qty from stock.backorder_left o where o.shop_id = f.shop_id and o.backorder_id = f.backorder_id), 0)::integer as waits
+from stock.backorder_fill f where f.shop_id = sqlc.arg(shop)::bigint and f.event_id = sqlc.arg(event);
 
 -- name: AddBackorderFill :one
 -- No row: this shop has another one with this event.

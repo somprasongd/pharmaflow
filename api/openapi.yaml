@@ -1767,7 +1767,7 @@ paths:
       x-permission: receive-goods
       summary: Say from which lot goods came that were sold before it was here
       description: >-
-        All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop,
+        All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, or 409 fill_undone when some of it was undone since, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop,
         and lot_not_found for a lot of another product. 422 names the fields
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -1784,7 +1784,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/BackorderFilled" }
         "409":
-          description: "Nothing was recorded. backorder_filled: less than qty still waits, see available. not_enough: the lot has less than qty that can be sold, see available. unfit_other: unfit is not what the lot has now, see unfit. backorder_merged: the product was merged into another one. request_reused: the key is of another request. asked_before: staffId is not who works here now, and nothing was recorded with this key"
+          description: "Nothing was recorded now. fill_undone: this request was recorded before, and all or some of it was undone since, as when the receipt of the lot was voided, see available. backorder_filled: less than qty still waits, see available. not_enough: the lot has less than qty that can be sold, see available. unfit_other: unfit is not what the lot has now, see unfit. backorder_merged: the product was merged into another one. request_reused: the key is of another request. asked_before: staffId is not who works here now, and nothing was recorded with this key"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BackorderConflict" }
@@ -5463,12 +5463,12 @@ components:
       description: "quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold"
     BackorderWhy:
       type: string
-      enum: [merged, not_received, only_held, named_other_lot, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale, not_enough, fits_now]
+      enum: [merged, not_received, only_held, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale, not_enough, fits_now]
       description: "The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough"
     LotUnfit:
       type: string
-      enum: [named_other_lot, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale]
-      description: "Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day"
+      enum: [named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale]
+      description: "Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day"
     Backorder:
       type: object
       required: [id, productId, tradeName, strengthText, baseUnit, qty, soldAt, boxExpiresOn, why]
@@ -5511,13 +5511,14 @@ components:
         lots: { type: array, items: { $ref: "#/components/schemas/BackorderLot" } }
     BackorderLot:
       type: object
-      required: [lotId, lotNo, expiresOn, isExpired, receivedOn, qty, unfit]
+      required: [lotId, lotNo, expiresOn, isExpired, receivedOn, recordedOn, qty, unfit]
       properties:
         lotId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "Null: not known" }
         expiresOn: { type: [string, "null"], description: "Null: not known" }
         isExpired: { type: boolean, description: Now }
-        receivedOn: { type: string, description: "As its receipt says, or when it was recorded" }
+        receivedOn: { type: [string, "null"], description: "As its receipt says. Null: not known, and then received_after_sale goes by recordedOn" }
+        recordedOn: { type: string, description: "The Thai day on which it was recorded" }
         qty: { type: integer, format: int32, description: "What can be sold of it now, in the base unit" }
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "All of them. Empty: the program could take it by itself" }
     BackorderFillRequest:
@@ -5540,7 +5541,7 @@ components:
       properties:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
-        available: { type: integer, format: int32, description: "Of backorder_filled: what still waits. Of not_enough: what the lot has" }
+        available: { type: integer, format: int32, description: "Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has" }
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "Of unfit_other: what the lot has now" }
     LotMoveRequest:
       type: object

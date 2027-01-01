@@ -8,7 +8,7 @@ create table stock.backorder_fill (
   backorder_id bigint not null,
   lot_id       bigint not null,
   qty          integer not null check (qty > 0), -- in the base unit
-  unfit        text[] not null check (unfit <@ array['named_other_lot', 'box_day_differs', 'lot_day_unknown', 'expired_before_sale', 'received_after_sale']), -- why the program did not take this lot by itself. Who chose it had seen that
+  unfit        text[] not null check (unfit <@ array['named_other_lot', 'named_lot_was_held', 'box_day_differs', 'lot_day_unknown', 'expired_before_sale', 'received_after_sale']), -- why the program did not take this lot by itself. Who chose it had seen that
   created_at   timestamptz not null default clock_timestamp(),
   created_by   bigint not null default nullif(current_setting('pf.staff_id', true), '')::bigint references org.staff,
   primary key (shop_id, id),

@@ -540,7 +540,9 @@ func (q *Queries) FilledSince(ctx context.Context, arg FilledSinceParams) ([]Fil
 }
 
 const findBackorderFill = `-- name: FindBackorderFill :one
-select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at from stock.backorder_fill f where f.shop_id = $1::bigint and f.event_id = $2
+select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at, exists (select 1 from stock.stock_movement m where m.shop_id = f.shop_id and m.filled_by = 'stock.backorder_fill:' || f.id and m.type = 'void') as undone,
+  coalesce((select o.qty from stock.backorder_left o where o.shop_id = f.shop_id and o.backorder_id = f.backorder_id), 0)::integer as waits
+from stock.backorder_fill f where f.shop_id = $1::bigint and f.event_id = $2
 `
 
 type FindBackorderFillParams struct {
@@ -555,8 +557,11 @@ type FindBackorderFillRow struct {
 	Qty         int32
 	Unfit       []string
 	CreatedAt   pgtype.Timestamptz
+	Undone      bool
+	Waits       int32
 }
 
+// undone: whether any of it went back to the lot since. waits: of the backorder, now.
 func (q *Queries) FindBackorderFill(ctx context.Context, arg FindBackorderFillParams) (FindBackorderFillRow, error) {
 	row := q.db.QueryRow(ctx, findBackorderFill, arg.Shop, arg.Event)
 	var i FindBackorderFillRow
@@ -567,6 +572,8 @@ func (q *Queries) FindBackorderFill(ctx context.Context, arg FindBackorderFillPa
 		&i.Qty,
 		&i.Unfit,
 		&i.CreatedAt,
+		&i.Undone,
+		&i.Waits,
 	)
 	return i, err
 }
@@ -1336,7 +1343,7 @@ func (q *Queries) LotsCameSince(ctx context.Context, arg LotsCameSinceParams) ([
 
 const lotsHere = `-- name: LotsHere :many
 select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on,
-  b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
+  coalesce(l.received_on::text, '')::text as said_received_on, ((l.created_at at time zone 'Asia/Bangkok')::date::text)::text as recorded_on, b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
 from stock.lot l cross join lateral (select sum(b.qty) as had, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as qty from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
 where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) and b.had > 0 order by l.exp_date nulls last, l.id
 `
@@ -1347,16 +1354,18 @@ type LotsHereParams struct {
 }
 
 type LotsHereRow struct {
-	ID         int64
-	ProductID  int64
-	LotNo      string
-	Expires    string
-	ReceivedOn string
-	Qty        int32
-	IsExpired  bool
+	ID             int64
+	ProductID      int64
+	LotNo          string
+	Expires        string
+	ReceivedOn     string
+	SaidReceivedOn string
+	RecordedOn     string
+	Qty            int32
+	IsExpired      bool
 }
 
-// LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold.
+// LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold. said_received_on is what its receipt says, and an empty text when nobody knows it.
 func (q *Queries) LotsHere(ctx context.Context, arg LotsHereParams) ([]LotsHereRow, error) {
 	rows, err := q.db.Query(ctx, lotsHere, arg.Shop, arg.Products)
 	if err != nil {
@@ -1372,6 +1381,8 @@ func (q *Queries) LotsHere(ctx context.Context, arg LotsHereParams) ([]LotsHereR
 			&i.LotNo,
 			&i.Expires,
 			&i.ReceivedOn,
+			&i.SaidReceivedOn,
+			&i.RecordedOn,
 			&i.Qty,
 			&i.IsExpired,
 		); err != nil {

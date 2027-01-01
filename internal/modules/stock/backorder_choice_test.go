@@ -58,7 +58,7 @@ func (s *Service) toChoose(t *testing.T, who db.Actor, backorder int64) string {
 	}
 	all := []string{fmt.Sprint(out.Backorder.Id, " ", out.Backorder.Why, " ", out.Backorder.Qty)}
 	for _, l := range out.Lots {
-		all = append(all, fmt.Sprint(l.LotId, " ", orNone(l.LotNo), " ", orNone(l.ExpiresOn), " ", l.IsExpired, " ", l.ReceivedOn, " ", l.Qty, " ", l.Unfit))
+		all = append(all, fmt.Sprint(l.LotId, " ", orNone(l.LotNo), " ", orNone(l.ExpiresOn), " ", l.IsExpired, " ", orNone(l.ReceivedOn), " ", l.Qty, " ", l.Unfit))
 	}
 	return strings.Join(all, ", ")
 }
@@ -92,6 +92,20 @@ func TestLotsToChoose(t *testing.T) {
 	run(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 1, 2, 2, 1, 1)")
 	equal(t, "BUY-04/S36 merged", s.toChoose(t, owner, 1)+"|"+s.chooses(t, owner, 1, 1, 1, 1), "1 merged 3|backorder_merged")
 	equal(t, "nothing was filled", rows(t, pool, waits)+rows(t, pool, "select id::text from stock.backorder_fill"), "1 3, 2 2")
+}
+
+func TestChooseTheLotThatWasKeptApart(t *testing.T) {
+	s, pool := holding(t)
+	s.stocked(t, in(1, 1, 5, nil)) // nobody knows when it came
+	s.moved(t, owner, 1, 1, sell, hold, 5, "x1")
+	s.soldOn(t, "2026-03-10", picked(out(1, 1, 3), 1, 3))
+	equal(t, "it may be sold again", s.moved(t, druggist, 1, 2, hold, sell, 5, "x1"), "2")
+	const its = "[named_lot_was_held received_after_sale]"
+	equal(t, "BUY-04/S33 BUY-04/S36 the seller named this one", s.toChoose(t, owner, 1), "1 named_lot_was_held 3, 1 - - false - 5 "+its)
+	out, err := s.backorderLots(t.Context(), owner, 1)
+	equal(t, "BUY-04/S36 when it was recorded", fmt.Sprint(err, " ", out.Lots[0].RecordedOn), "<nil> "+rows(t, pool, "select (now() at time zone 'Asia/Bangkok')::date::text"))
+	equal(t, "BUY-04/S38", s.chooses(t, owner, 1, 1, 1, 3, otherLot, cameLater)+"|"+s.chooses(t, owner, 1, 1, 1, 3, stockapi.LotUnfitNamedLotWasHeld, cameLater), "unfit_other "+its+"|1")
+	equal(t, "BUY-04/S38 what is kept", rows(t, pool, "select unfit::text from stock.backorder_fill"), "{named_lot_was_held,received_after_sale}")
 }
 
 func TestChooseALot(t *testing.T) {

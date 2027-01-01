@@ -3997,6 +3997,7 @@ export const BackorderWhy = {
   not_received: 'not_received',
   only_held: 'only_held',
   named_other_lot: 'named_other_lot',
+  named_lot_was_held: 'named_lot_was_held',
   box_day_differs: 'box_day_differs',
   lot_day_unknown: 'lot_day_unknown',
   expired_before_sale: 'expired_before_sale',
@@ -4006,13 +4007,14 @@ export const BackorderWhy = {
 } as const;
 
 /**
- * Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+ * Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
  */
 export type LotUnfit = typeof LotUnfit[keyof typeof LotUnfit];
 
 
 export const LotUnfit = {
   named_other_lot: 'named_other_lot',
+  named_lot_was_held: 'named_lot_was_held',
   box_day_differs: 'box_day_differs',
   lot_day_unknown: 'lot_day_unknown',
   expired_before_sale: 'expired_before_sale',
@@ -4077,8 +4079,13 @@ export interface BackorderLot {
   expiresOn: string | null;
   /** Now */
   isExpired: boolean;
-  /** As its receipt says, or when it was recorded */
-  receivedOn: string;
+  /**
+     * As its receipt says. Null: not known, and then received_after_sale goes by recordedOn
+     * @nullable
+     */
+  receivedOn: string | null;
+  /** The Thai day on which it was recorded */
+  recordedOn: string;
   /** What can be sold of it now, in the base unit */
   qty: number;
   /** All of them. Empty: the program could take it by itself */
@@ -4113,7 +4120,7 @@ export interface BackorderConflict {
   code: string;
   /** Thai text for the user */
   message: string;
-  /** Of backorder_filled: what still waits. Of not_enough: what the lot has */
+  /** Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has */
   available?: number;
   /** Of unfit_other: what the lot has now */
   unfit?: LotUnfit[];

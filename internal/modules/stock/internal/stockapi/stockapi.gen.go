@@ -22,6 +22,7 @@ const (
 	BackorderWhyFitsNow           BackorderWhy = "fits_now"
 	BackorderWhyLotDayUnknown     BackorderWhy = "lot_day_unknown"
 	BackorderWhyMerged            BackorderWhy = "merged"
+	BackorderWhyNamedLotWasHeld   BackorderWhy = "named_lot_was_held"
 	BackorderWhyNamedOtherLot     BackorderWhy = "named_other_lot"
 	BackorderWhyNotEnough         BackorderWhy = "not_enough"
 	BackorderWhyNotReceived       BackorderWhy = "not_received"
@@ -41,6 +42,8 @@ func (e BackorderWhy) Valid() bool {
 	case BackorderWhyLotDayUnknown:
 		return true
 	case BackorderWhyMerged:
+		return true
+	case BackorderWhyNamedLotWasHeld:
 		return true
 	case BackorderWhyNamedOtherLot:
 		return true
@@ -131,6 +134,7 @@ const (
 	LotUnfitBoxDayDiffers     LotUnfit = "box_day_differs"
 	LotUnfitExpiredBeforeSale LotUnfit = "expired_before_sale"
 	LotUnfitLotDayUnknown     LotUnfit = "lot_day_unknown"
+	LotUnfitNamedLotWasHeld   LotUnfit = "named_lot_was_held"
 	LotUnfitNamedOtherLot     LotUnfit = "named_other_lot"
 	LotUnfitReceivedAfterSale LotUnfit = "received_after_sale"
 )
@@ -143,6 +147,8 @@ func (e LotUnfit) Valid() bool {
 	case LotUnfitExpiredBeforeSale:
 		return true
 	case LotUnfitLotDayUnknown:
+		return true
+	case LotUnfitNamedLotWasHeld:
 		return true
 	case LotUnfitNamedOtherLot:
 		return true
@@ -185,7 +191,7 @@ type BackorderBill struct {
 
 // BackorderConflict defines model for BackorderConflict.
 type BackorderConflict struct {
-	// Available Of backorder_filled: what still waits. Of not_enough: what the lot has
+	// Available Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has
 	Available *int32 `json:"available,omitempty"`
 
 	// Code As in Problem
@@ -241,8 +247,11 @@ type BackorderLot struct {
 	// Qty What can be sold of it now, in the base unit
 	Qty int32 `json:"qty"`
 
-	// ReceivedOn As its receipt says, or when it was recorded
-	ReceivedOn string `json:"receivedOn"`
+	// ReceivedOn As its receipt says. Null: not known, and then received_after_sale goes by recordedOn
+	ReceivedOn *string `json:"receivedOn"`
+
+	// RecordedOn The Thai day on which it was recorded
+	RecordedOn string `json:"recordedOn"`
 
 	// Unfit All of them. Empty: the program could take it by itself
 	Unfit []LotUnfit `json:"unfit"`
@@ -574,7 +583,7 @@ type LotMoved struct {
 // LotPart quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
 type LotPart string
 
-// LotUnfit Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+// LotUnfit Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
 type LotUnfit string
 
 // LotValues Null: not known

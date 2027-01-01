@@ -46,6 +46,9 @@ func TestUnfit(t *testing.T) {
 			l.Expires = ""
 		}, UnfitOtherLot},
 		{"S19 kept apart", named(LotHeld, "Made Up-1", "2026-12-31"), UnfitOtherLot},
+		{"S38 that very lot, which was kept apart", func(b *stockdb.WaitingForRow, _ *stockdb.LotsToFillRow) {
+			b.Why, b.ClaimedLot = string(LotHeld), new(int64(9))
+		}, UnfitWasHeld},
 		{"S19 not here", named(LotNotHere, "", ""), UnfitOtherLot},
 		{"S20 the day after", func(_ *stockdb.WaitingForRow, l *stockdb.LotsToFillRow) { l.ReceivedOn = "2026-03-11" }, UnfitCameAfter},
 		{"S21 of another product", func(_ *stockdb.WaitingForRow, l *stockdb.LotsToFillRow) { l.ProductID = 2 }, UnfitMerged},

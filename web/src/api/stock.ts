@@ -1562,7 +1562,7 @@ export const getFillBackorderUrl = (id: number,) => {
 }
 
 /**
- * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop, and lot_not_found for a lot of another product. 422 names the fields
+ * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, or 409 fill_undone when some of it was undone since, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop, and lot_not_found for a lot of another product. 422 names the fields
  * @summary Say from which lot goods came that were sold before it was here
  */
 export const fillBackorder = async (id: number,
@@ -1623,7 +1623,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type FillBackorderMutationVariables = {id: number;data: BackorderFillRequest}
 
     /**
- * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop, and lot_not_found for a lot of another product. 422 names the fields
+ * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, or 409 fill_undone when some of it was undone since, and nothing moves twice. 404 backorder_not_found and lot_not_found also for those of another shop, and lot_not_found for a lot of another product. 422 names the fields
  * @summary Say from which lot goods came that were sold before it was here
  */
 export const useFillBackorder = <TError = BackorderConflict | ProblemResponse,

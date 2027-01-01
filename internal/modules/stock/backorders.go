@@ -22,7 +22,7 @@ const backordersOnPage = 50
 var errBackorderPage = problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 
 // whys are in the order in which the first one that is true is told, as BackorderWhy in openapi.yaml.
-var whys = []stockapi.BackorderWhy{stockapi.BackorderWhyMerged, stockapi.BackorderWhyNotReceived, stockapi.BackorderWhyOnlyHeld, stockapi.BackorderWhyNamedOtherLot, stockapi.BackorderWhyBoxDayDiffers, stockapi.BackorderWhyLotDayUnknown,
+var whys = []stockapi.BackorderWhy{stockapi.BackorderWhyMerged, stockapi.BackorderWhyNotReceived, stockapi.BackorderWhyOnlyHeld, stockapi.BackorderWhyNamedOtherLot, stockapi.BackorderWhyNamedLotWasHeld, stockapi.BackorderWhyBoxDayDiffers, stockapi.BackorderWhyLotDayUnknown,
 	stockapi.BackorderWhyExpiredBeforeSale, stockapi.BackorderWhyReceivedAfterSale, stockapi.BackorderWhyNotEnough, stockapi.BackorderWhyFitsNow}
 
 // Bills gives the bill of each of these lines of bills, by Sale.Ref: nothing of one that the caller of the request may not open.
@@ -253,7 +253,7 @@ func (s *Service) backorderLots(ctx context.Context, who db.Actor, id int64) (ou
 		}
 		out.Backorder = all[0]
 		for _, l := range b.lots {
-			out.Lots = append(out.Lots, stockapi.BackorderLot{LotId: l.ID, LotNo: known(l.LotNo), ExpiresOn: known(l.Expires), IsExpired: l.IsExpired, ReceivedOn: l.ReceivedOn, Qty: l.Qty, Unfit: unfitOf(b, l)})
+			out.Lots = append(out.Lots, stockapi.BackorderLot{LotId: l.ID, LotNo: known(l.LotNo), ExpiresOn: known(l.Expires), IsExpired: l.IsExpired, ReceivedOn: known(l.SaidReceivedOn), RecordedOn: l.RecordedOn, Qty: l.Qty, Unfit: unfitOf(b, l)})
 		}
 		return nil
 	})
@@ -312,6 +312,10 @@ func (s *Service) fillByHand(ctx context.Context, who db.Actor, id int64, event 
 		if was, err := q.FindBackorderFill(ctx, stockdb.FindBackorderFillParams{Shop: who.Shop, Event: key}); err == nil {
 			if was.BackorderID != id || was.LotID != in.LotId || was.Qty != in.Qty || !slices.Equal(was.Unfit, seen) {
 				return reused
+			} else if was.Undone { // as when the receipt of the lot was voided. To say that it is filled would not be true
+				no := refuses("fill_undone", fmt.Sprintf("การเลือกล็อตนี้บันทึกไปแล้วแต่ถูกถอนในภายหลัง ตอนนี้ยังค้าง %d ไม่ได้ตัดซ้ำ โหลดหน้าใหม่แล้วดูอีกครั้ง", was.Waits))
+				no.Available = &was.Waits
+				return no
 			}
 			out = stockapi.BackorderFilled{FillId: was.ID, At: was.CreatedAt.Time}
 			return nil

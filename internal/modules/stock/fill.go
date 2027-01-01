@@ -15,6 +15,7 @@ type Unfit string
 const (
 	UnfitMerged    Unfit = "merged"              // the goods were sold as a product that counts as another one now
 	UnfitOtherLot  Unfit = "named_other_lot"     // the seller said which lot it was
+	UnfitWasHeld   Unfit = "named_lot_was_held"  // the seller said that it was this one, and it was kept apart when the bill came
 	UnfitBoxDay    Unfit = "box_day_differs"     // from the last day on the box, as the seller typed it
 	UnfitNoDay     Unfit = "lot_day_unknown"     // the seller typed one, and nobody knows that of the lot
 	UnfitExpired   Unfit = "expired_before_sale" // on the Thai day of the sale it was over
@@ -33,13 +34,15 @@ func unfit(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) Unfit {
 // texts such as 2026-12-31, and the later one is the greater.
 func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 	// The rest of a lot may come later, and it is another row then.
-	isItsRest := Why(b.Why) == LotHasTooFew && (b.ClaimedLot != nil && *b.ClaimedLot == l.ID || plain(b.ClaimedNo) != "" && plain(b.ClaimedNo) == plain(l.LotNo) && b.ClaimedExpires != "" && b.ClaimedExpires == l.Expires)
+	isNamed := b.ClaimedLot != nil && *b.ClaimedLot == l.ID
+	wasHeld, isItsRest := isNamed && Why(b.Why) == LotHeld, Why(b.Why) == LotHasTooFew && (isNamed || plain(b.ClaimedNo) != "" && plain(b.ClaimedNo) == plain(l.LotNo) && b.ClaimedExpires != "" && b.ClaimedExpires == l.Expires)
 	for _, one := range []struct {
 		why Unfit
 		is  bool
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
-		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest},
+		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld},
+		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},
 		{UnfitNoDay, b.OnBox != "" && l.Expires == ""},
 		{UnfitExpired, l.Expires != "" && l.Expires < b.SoldOn},
