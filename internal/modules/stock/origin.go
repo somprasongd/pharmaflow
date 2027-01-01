@@ -83,8 +83,7 @@ func (s *Service) releasedLater(ctx context.Context, r db.Reader, lots []int64) 
 		}
 	}
 	for _, row := range rows {
-		// What was put apart in between may be what they released, so that does not count for the lots before.
-		for lot, other := before[row.LotID], int64(0); lot != 0 && row.Released > other; lot = before[lot] {
+		for lot, other := before[row.LotID], int64(0); lot != 0 && row.Released > other; lot = before[lot] { // what was put apart in between may be what they released, so that does not count for the lots before
 			all[lot], other = true, other+later[lot]
 		}
 	}
