@@ -648,6 +648,27 @@ test('CUS-02/S33 nothing comes of the customers here: each round of prices is ke
   try { for (const position of [6, 7, 8]) await nextRound(its, position) } finally { free(); await isHeld }
   expect(await findHere(its)).toMatchObject({ is: 'searched' })
 })
+test.each(['nothing comes of', 'nobody can read', 'there is no room for'])('CUS-02/S48 %s the customers that were added here: each round of prices is kept and told all the same', async (what) => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await its.see(5, saved)
+  const store = saleStore(openStore({ name: `p${last}` }))
+  const add = () => store.customers.add(its.told.at(-1)!.set!, ['view-customers'], { name: 'ลูกค้าสมมติ ข', phone: '', by: 1, at: Date.now() })
+  expect(await add()).toMatchObject(saved)
+  customers.mockImplementation(async () => answer(customersHere()))
+  let free = () => {}
+  const isHeld = what === 'nothing comes of' ? its.db.transaction('rw', 'newCustomers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000)) : undefined
+  const broken = what === 'nobody can read' ? ['get', 'getAll', 'getAllKeys', 'count', 'openCursor'] as const : what === 'there is no room for' ? ['add', 'put'] as const : []
+  for (const name of broken) {
+    const was = IDBObjectStore.prototype[name] as (...args: unknown[]) => never
+    vi.spyOn(IDBObjectStore.prototype, name).mockImplementation(function (this: IDBObjectStore, ...args: unknown[]) { if (this.name === 'newCustomers') throw new DOMException('', name === 'add' || name === 'put' ? 'QuotaExceededError' : 'UnknownError'); return was.apply(this, args) })
+  }
+  try {
+    for (const position of [6, 7, 8]) await nextRound(its, position)
+    if (broken.length) expect((await add()).is).toBe(what === 'nobody can read' ? 'saved' : 'failed')
+    if (broken.length) await until(async () => expect(await findHere(its)).toMatchObject({ is: 'searched', customers: [{ key: 'k1' }] })) // they come after the prices
+  } finally { free(); await isHeld }
+})
 test('CUS-02/S25 the next round of prices does not wait for the customers', async () => {
   server.mockImplementation(async () => answer(sent(5)))
   customers.mockImplementation((_, options) => new Promise((__, fail) => { options!.signal!.addEventListener('abort', () => fail(new DOMException('', 'AbortError'))) }))

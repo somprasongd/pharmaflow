@@ -13,6 +13,7 @@ import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { again } from '@/local/forget'
 import { keepSaleData, type Held } from '@/local/sale-pull'
+import { lostCustomers } from '@/local/new-customer'
 import { lostLabels, saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { unlockStore } from '@/local/unlock-store'
@@ -605,4 +606,32 @@ test.each([['leaves the shop account', true], ['is revoked', false]])('LBL-04/S5
   await open(isLeft ? locked : signedOut)
   await (isLeft ? leave({ status: 204 }, signedOut) : until(() => expect(sent).toContain(drugsUrl)).then(() => act(settled)).then(say))
   await shows('ฉลากที่พิมพ์แล้วของบิล 1 ใบไม่ได้ไปอยู่กับบิลในระบบ')
+})
+
+const customersUrl = '/api/customers/from-till'
+const addCustomers = async (...names: string[]) => { for (const name of names) expect(await saleStore(opened()).customers.add({ shopId, deviceId }, ['view-customers'], { name, phone: '', by: 1, at: Date.now() })).toMatchObject({ is: 'saved' }) }
+test.each(['has no answer', 'cannot be read'])('CUS-02/S48 CUS-02/S49 a customer that was added here goes from the locked screen, and one that %s keeps no bill and no shift back', async (how) => {
+  const db = await bills(1)
+  await db.table('shifts').add({ ...file.set, id: 'made-up', shiftId: 'made-up', series: 'A', seq: 1, nth: 1, at: 1, staffId: 1, kind: 'open', amountSatang: null, text: 'made up' })
+  await addCustomers('ลูกค้าสมมติ ก')
+  replies[url(1)] = { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } }
+  holds[customersUrl] = new Promise(() => {})
+  const { getAll } = IDBObjectStore.prototype
+  if (how === 'cannot be read') vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'newCustomers') throw new DOMException('', 'UnknownError'); return getAll.apply(this, its) })
+  await open(locked)
+  await until(async () => { await act(async () => {}); expect([(await db.table('bills').get('made-up-1') as { state: string }).state, sent.includes('/api/shift-events'), sent.includes(customersUrl)]).toEqual(['sent', true, true]) })
+  expect(await db.table('newCustomers').count()).toBe(1)
+})
+test('CUS-02/S52 the box to leave the shop account says how many added customers go, and the sign-in screen how many did, never who, until somebody knows', async () => {
+  const db = await bills(1)
+  await addCustomers('ลูกค้าลับสมมติ', 'คนลับสมมติ')
+  await open(locked)
+  await push('ออกจากบัญชีร้าน')
+  await boxIs(() => expect(box()).toContain('ลูกค้าที่เพิ่มที่เครื่องนี้ 2 รายยังไม่ถึงเซิร์ฟเวอร์'))
+  await push('ไม่ทำ')
+  await leave({ status: 204 }, signedOut)
+  await shows('ลูกค้าที่เพิ่มที่เครื่องนี้ 2 รายหายไปก่อนถึงเซิร์ฟเวอร์')
+  expect([await db.table('newCustomers').count(), await db.table('bills').count(), document.body.textContent.includes('ลับสมมติ')]).toEqual([0, 1, false])
+  await push('รับทราบ')
+  expect([document.body.textContent.includes('หายไปก่อนถึง'), localStorage.getItem(lostCustomers)]).toEqual([false, null])
 })

@@ -8,6 +8,7 @@ import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
 import { noBuckets, sampleBuckets } from '@/local/bucket-sample'
 import { drugSet, made } from '@/local/drug-sample'
+import { saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
 import { regulated } from '@/samples/sale-gates'
@@ -133,6 +134,14 @@ test('CUS-02/S35 whoever unlocked without the server still has the customers and
   await net(true)
   for (let i = 0; i < 3; i++) { await press('a'); await pass(31_000) }
   await shows(() => expect(server.asked.map(({ path }) => path.split('?')[0])).toEqual(expect.arrayContaining(['/api/sale-set/labels', '/api/sale-set/customers'])))
+})
+test('CUS-02/S48 whoever unlocked without the server still has the customers go that were added here, once it is back', async () => {
+  await offline()
+  expect(await saleStore(openStore()).customers.add(till, ['view-customers'], { name: 'ลูกค้าสมมติ', phone: '', by: 2, at: Date.now() })).toMatchObject({ is: 'saved' })
+  server.noLock = true // the server thinks that the first one is still here
+  await net(true)
+  await shows(() => expect(server.asked.map(({ path }) => path)).toContain('/api/customers/from-till'))
+  expect(button(`บัญชีของ ${names[2]!}`)).toBeTruthy()
 })
 const isPicture = (path: unknown) => String(path).startsWith('/api/files/')
 test('OFF-01/S412 whoever unlocked without the server loads no picture, also when it is back', async () => {
