@@ -65,8 +65,8 @@ function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<type
   return here.noneBecause ? noLabelWords[here.noneBecause] : ['ไม่มีฉลากของยานี้', own]
 }
 
-/** now: by the clock that bills are sold by. by: who is here, and so prints. labels: of the cart that this is or was. keys, spots: of its lines, before the payment. round: another one each time that somebody else takes the drug. onDraft: only of a cart, which has what is typed: once it goes there, it is gone here. whyNotYet: by the key of a line, why it cannot be sold as it is now. */
-export interface LabelDialogProps { bill: ToLabel; set: SaleSet; now: () => number; by?: number | undefined; taker?: Taker | undefined; labels?: { keys?: readonly number[]; spots?: readonly Spot[]; round?: string; draft?: LabelDraft | undefined }; onDraft?: (draft: LabelDraft) => void; whyNotYet?: (key: number) => string; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
+/** now: by the clock that bills are sold by. by: who is here, and so prints. labels: of the cart that this is or was. keys, spots: of its lines, before the payment. round: another one each time that somebody else takes the drug. isNamed: the cart has the name of whoever takes it. onDraft: only of a cart, which has what is typed: once it goes there, it is gone here. whyNotYet: by the key of a line, why it cannot be sold as it is now. */
+export interface LabelDialogProps { bill: ToLabel; set: SaleSet; now: () => number; by?: number | undefined; taker?: Taker | undefined; labels?: { keys?: readonly number[]; spots?: readonly Spot[]; round?: string; isNamed?: boolean; draft?: LabelDraft | undefined }; onDraft?: (draft: LabelDraft) => void; whyNotYet?: (key: number) => string; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
 export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft, whyNotYet, focusAfter, onClose, children }: LabelDialogProps) {
   const drugs = useMemo(() => drugsIn(bill, set), [bill, set])
   const { shop, soldAt, no } = bill.content
@@ -164,7 +164,7 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
     const spots = ofCart?.spots ?? spotsOf(bill.content.lines)
     const whom = { name: orNull(ofBill.taker), years: age?.years ?? null, months: age?.months ?? null }
     return {
-      bill: bill.id, round: ofCart?.round, at: now(), isBeforeSale: no === null,
+      bill: bill.id, round: ofCart?.round, isNamed: ofCart?.isNamed, at: now(), isBeforeSale: no === null,
       sheet: { staffId: by ?? null, epoch: set.epoch, setAt: new Date(set.serverTime).toISOString(), shopName: orNull(ofBill.shop), shopAddress: orNull(ofBill.address), shopPhone: orNull(ofBill.phone), day: orNull(ofBill.day), pharmacist: orNull(ofBill.pharmacist), person: whom.name || whom.years !== null ? whom : null },
       labels: these.map(({ on, label, index }) => {
         const [{ used_for: usedFor, dose, frequency, meal, warning }, before] = [on.texts, textsOf(label)]
