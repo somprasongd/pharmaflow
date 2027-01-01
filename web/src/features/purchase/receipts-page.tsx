@@ -108,7 +108,7 @@ function One({ id, onBack, onOpen, mayVoid = false, seesCosts, onDecide, onDraft
       {data?.voided && <div className="flex flex-wrap items-center gap-2"><StatusBadge kind="warn">ยกเลิกแล้ว</StatusBadge><p className="min-w-0 wrap-anywhere">{voidedText(data.voided)}</p></div>}
       {data && <p role="status" className="font-semibold">{isConfirmed && lotEditor ? `รับเข้าแล้ว แก้ได้เฉพาะเลข Lot และวัน${mayVoid ? ' อย่างอื่นกด “แก้ใบ”' : ''}` : says[data.status]}{data.replaces && ` · มาแทนใบ ${data.replaces.receiptNo ?? ''}`}</p>}
       {onDecide && isConfirmed && data.priceOutcomes?.some(({ outcome }) => outcome === 'proposed') && <div><Button variant="secondary" onClick={onDecide}>ดูข้อเสนอราคาที่รอตัดสิน</Button></div>}
-      {data?.status === 'confirmed' && staffId !== undefined && <LateFill receipt={data} staffId={staffId} onSend={() => { keepFocus(); setSaid(undefined) }} onSaid={setSaid} />}
+      {data && staffId !== undefined && <LateFill receipt={data} staffId={staffId} onSend={() => { keepFocus(); setSaid(undefined) }} onSaid={setSaid} />}
       {data && <ReceiptView receipt={data} lotEditor={isConfirmed ? lotEditor : undefined} />}
       {data && asking && <VoidReceipt receipt={data} isCorrecting={asking === 'correct'} keyRef={key} wasLost={wasLost} onDraft={onDraft} onClose={close} />}
     </>

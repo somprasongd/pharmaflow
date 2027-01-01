@@ -76,8 +76,8 @@ function Row({ one, onUndo, onBill }: { one: BackorderFill; onUndo: (() => void)
       </div>
       {undone && <div><StatusBadge kind="warn">{undone.qty < qty ? `ถอนแล้ว ${n(undone.qty, one)}` : 'ถอนแล้ว'}</StatusBadge></div>}
       {canUndo === 0 && <p className="text-md">{whyNot(one)}</p>}
-      <div role="group" aria-label={`${name} ปิด ${formatDateTime(filledAt)}`} className="flex flex-wrap gap-2 empty:hidden">
-        {onUndo && <Button variant="secondary" aria-label={`ถอนออกจาก Lot ${name} ขาย ${formatDateTime(soldAt)}`} onClick={onUndo}>ถอนออกจาก Lot</Button>}
+      <div role="group" aria-label={`${name} ${n(qty, one)} ${lotOf(one)} ปิด ${formatDateTime(filledAt)}`} className="flex flex-wrap gap-2 empty:hidden">
+        {onUndo && <Button variant="secondary" aria-label={`ถอนออกจาก Lot ${name} ${n(qty, one)} ${lotOf(one)} ขาย ${formatDateTime(soldAt)}`} onClick={onUndo}>ถอนออกจาก Lot</Button>}
         {bill && onBill && <Button variant="outline" onClick={() => onBill(bill.billId)}>เปิดบิล {bill.billNo ?? `ที่${UNKNOWN}เลข`}</Button>}
       </div>
     </li>
@@ -89,9 +89,11 @@ type Goes = Pick<BackorderFill, 'undoesTo' | 'heldBecause'>
 const heldBecause: Record<UndoHeldWhy, string> = {
   lot_expired: ' Lot นี้หมดอายุแล้ว',
   lot_held: 'ของที่เหลือของ Lot นี้ถูกกักหรือรอทำลายอยู่',
-  same_lot_held: 'เลข Lot และวันหมดอายุเดียวกันที่รับมากับใบอื่นถูกกักหรือรอทำลายอยู่',
+  same_lot_held: 'อีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่',
 }
-const whereTo = ({ undoesTo, heldBecause: why }: Goes) => undoesTo === 'quarantined' ? `เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย${why ? ` เพราะ${heldBecause[why]}` : ''}` : 'กลับเข้า Lot นี้และขายได้ทันที'
+const whereTo = ({ undoesTo, heldBecause: why }: Goes) => undoesTo === 'quarantined' ? `เข้าที่กัก ${why === 'lot_expired' ? 'ปล่อยกลับไปขายไม่ได้' : 'ขายไม่ได้จนกว่าจะปล่อย'}${why ? ` เพราะ${heldBecause[why]}` : ''}` : 'กลับเข้า Lot นี้และขายได้ทันที'
+/** Whether somebody who undid the wrong one can choose the same goods again. */
+const again = ({ undoesTo, heldBecause: why }: Goes) => undoesTo !== 'quarantined' ? 'แต่คนเลือกเองได้' : why === 'lot_expired' ? 'และเลือกของส่วนนี้คืนไม่ได้' : 'คนเลือกของส่วนนี้คืนได้หลังปล่อยจากที่กัก'
 
 type Sent = { key: string; request: BackorderUndoRequest; goes: Goes; /** By the clock of this device. */ at: string }
 /** What was sent and has no answer, by fill. One for each person who unlocks the screen, as what was loaded: Round. */
@@ -166,7 +168,7 @@ function UndoFill({ fill, staffId, onClose }: { fill: BackorderFill; staffId: nu
 
   return (
     <ConfirmDialog title={`ถอนออกจาก ${lotOf(fill)}: ${productName(fill)}`} confirm={unsure ? 'ส่งอีกครั้ง' : mayConfirm ? `ถอน ${n(qty, fill)}` : undefined} cancel={mayConfirm ? 'ไม่ทำ' : 'ปิด'} onConfirm={send} onCancel={close}
-      description={mayConfirm && <>{n(qty, fill)} {whereTo(goes)} · รายการกลับไปค้าง บิลไม่เปลี่ยน{!fill.isMerged && ' · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก แต่คนเลือกเองได้'}</>}>
+      description={mayConfirm && <>{n(qty, fill)} {whereTo(goes)} · รายการกลับไปค้าง บิลไม่เปลี่ยน{!fill.isMerged && ` · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก ${again(goes)}`}</>}>
       <div ref={body} tabIndex={-1} className="flex flex-col gap-4">
         {unsure && <Notice kind="unknown" title="ไม่ทราบว่าถอนแล้วหรือยัง">ส่งเมื่อ {formatDateTime(unsure.at)} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ถอนครั้งเดียว · {lost}</Notice>}
         {refused && mayConfirm && <Notice kind="block" title={refused}>{!unsure && 'ครั้งนี้ยังไม่ได้ถอน'}</Notice>}

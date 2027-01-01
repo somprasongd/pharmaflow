@@ -78,6 +78,14 @@ test('BUY-04/S76 somebody did it first: it says why, and the button goes though 
   expect([main()!.includes('คำของเซิร์ฟเวอร์ nothing_to_fill'), button(fill), main()!.includes(unsure)]).toEqual([true, undefined, false])
 })
 
+test('BUY-04/S76 somebody voided the receipt before the press: it says so, and the button goes', async () => {
+  await open()
+  replies = [refusal('receipt_voided')]
+  receipt = { ...receipt!, status: 'voided' }
+  await push(fill)
+  expect([main()!.includes('คำของเซิร์ฟเวอร์ receipt_voided'), button(fill)]).toEqual([true, undefined])
+})
+
 test('BUY-04/S77 what is left for another time is said before the press, and the next press is another request', async () => {
   receipt!.toFill = { lines: 200, partly: 0, later: 3 }
   await open()

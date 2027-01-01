@@ -418,9 +418,9 @@ test('BUY-04/S83 words and the next page ask the server, and nothing there is no
 
 test.each<[string, Partial<BackorderFill>, string]>([
   ['can be sold', {}, '1,200 เม็ด กลับเข้า Lot นี้และขายได้ทันที'],
-  ['is over', { isExpired: true, undoesTo: 'quarantined', heldBecause: 'lot_expired' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะ Lot นี้หมดอายุแล้ว'],
+  ['is over', { isExpired: true, undoesTo: 'quarantined', heldBecause: 'lot_expired' }, '1,200 เม็ด เข้าที่กัก ปล่อยกลับไปขายไม่ได้ เพราะ Lot นี้หมดอายุแล้ว · รายการกลับไปค้าง บิลไม่เปลี่ยน · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก และเลือกของส่วนนี้คืนไม่ได้'],
   ['is kept apart', { undoesTo: 'quarantined', heldBecause: 'lot_held' }, 'เพราะของที่เหลือของ Lot นี้ถูกกักหรือรอทำลายอยู่'],
-  ['is kept apart, of another receipt (BUY-04/S89)', { undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะเลข Lot และวันหมดอายุเดียวกันที่รับมากับใบอื่นถูกกักหรือรอทำลายอยู่'],
+  ['is kept apart, of another receipt (BUY-04/S89)', { undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะอีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่ · รายการกลับไปค้าง บิลไม่เปลี่ยน · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก คนเลือกของส่วนนี้คืนได้หลังปล่อยจากที่กัก'],
   ['some of it came back', { canUndo: 1000 }, 'ปิดไว้ 1,200 เม็ด ถอนได้เท่านี้'],
 ])('BUY-04/S84 before the press it says where the goods go: %s', async (_, its, said) => {
   fills[''] = { fills: [{ ...filled, ...its }] }
@@ -499,7 +499,7 @@ test.each<[string, BackorderFill | undefined, string]>([
 })
 
 test.each<[string, Partial<BackorderFill>, object, string, string, string]>([
-  ['kept apart', {}, { available: 1200, undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, 'ตอนนี้ของจะเข้าที่กัก ไม่ใช่ขายได้ทันที', 'ที่รับมากับใบอื่นถูกกัก', 'ถอน 1,200 เม็ด'],
+  ['kept apart', {}, { available: 1200, undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, 'ตอนนี้ของจะเข้าที่กัก ไม่ใช่ขายได้ทันที', 'ที่เลขและวันหมดอายุเดียวกันถูกกัก', 'ถอน 1,200 เม็ด'],
   ['let go', { undoesTo: 'quarantined', heldBecause: 'lot_held' }, { available: 1000, undoesTo: 'sellable' }, 'ตอนนี้ถอนได้ 1,000 เม็ด อาจมีลูกค้าคืนไปก่อน · ตอนนี้ของจะขายได้ทันที ไม่ใช่เข้าที่กัก', '1,000 เม็ด กลับเข้า Lot นี้และขายได้ทันที', 'ถอน 1,000 เม็ด'],
 ])('BUY-04/S90 it was %s since: it says where the goods go now, and somebody presses again', async (_, its, now, refused, goesTo, again) => {
   fills[''] = { fills: [{ ...filled, ...its }] }

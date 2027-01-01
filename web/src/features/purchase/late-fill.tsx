@@ -25,7 +25,7 @@ function unansweredOf(client: QueryClient) {
 type LateFillProps = { receipt: GoodsReceipt; /** Who is here. */ staffId: number; /** Just before it is sent: what was said goes, and the button may go too. */ onSend: () => void; onSaid: (said: string) => void }
 
 /** Goods that were here before the day on their receipt, and were sold before it. One press says so for all of them: what it says beside the button is what somebody accepts (BUY-04/S48). */
-export function LateFill({ receipt: { id, toFill }, staffId, onSend, onSaid }: LateFillProps) {
+export function LateFill({ receipt: { id, status, toFill }, staffId, onSend, onSaid }: LateFillProps) {
   const client = useQueryClient()
   const unanswered = unansweredOf(client)
   const [unsure, setUnsure] = useState(() => unanswered.get(id))
@@ -60,9 +60,9 @@ export function LateFill({ receipt: { id, toFill }, staffId, onSend, onSaid }: L
   return (
     <>
       {refused && <Notice kind="block" title={refused} />}
-      {toFill && (
+      {status === 'confirmed' && toFill && (
         <Notice kind="warn" title={`ของที่ขายก่อนวันที่รับในใบนี้ ปิดค้างได้ ${lines(toFill.lines + toFill.later)}`} actions={<Button variant="secondary" className="h-auto! min-h-control max-w-full py-1.5 whitespace-normal!" busy={isBusy} onClick={() => void send()}>ของที่ขายไปมาจากใบนี้ ปิดค้าง {lines(toFill.lines)}</Button>}>
-          <p>กดเมื่อแน่ใจว่าของในใบนี้มาถึงร้านก่อนขาย แต่ลงวันที่รับทีหลัง · กดแล้วยอดใน Lot ของใบนี้จะลดลง ถ้ายกเลิกใบนี้ รายการที่ปิดจากใบนี้จะถูกถอนด้วย · ถอนทีละรายการได้ที่ “ปิดแล้ว” ในแท็บ “ค้างรับเข้า”</p>
+          <p>กดเมื่อแน่ใจว่าของในใบนี้มาถึงร้านก่อนขาย แต่ลงวันที่รับทีหลัง · กดแล้วยอดใน Lot ของใบนี้จะลดลง ถ้ายกเลิกใบนี้ รายการที่ปิดจากใบนี้จะถูกถอนด้วย · คนที่ปรับสต็อกได้ถอนทีละรายการได้ที่ “ปิดแล้ว” ในแท็บ “ค้างรับเข้า”</p>
           {toFill.partly > 0 && <p>ของในใบเหลือไม่พอ {lines(toFill.partly)} จะปิดได้บางส่วน</p>}
           {toFill.later > 0 && <p>ทำได้ครั้งละ {lines(toFill.lines)} เหลืออีก {lines(toFill.later)} ให้กดครั้งถัดไป</p>}
         </Notice>
