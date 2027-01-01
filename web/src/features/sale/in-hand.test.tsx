@@ -66,11 +66,11 @@ test('POS-02/S119 POS-02/S120 while something else stops the bill, or without a 
   await click(button(inDate)!)
   expect([button(inDate), panel().includes('รับเงินได้')]).toEqual([undefined, true])
 })
-test('POS-02/S121 with a lot that is held there is no button for that product, and the way on is one that there is', async () => {
-  const held = lot(222, 22, { sellable: 0, quarantined: 3 })
+test('POS-02/S121 with a lot that is held and has no known number there is no button for that product, and the way on is one that there is', async () => {
+  const held = lot(222, 22, { lotNo: null, sellable: 0, quarantined: 3 })
   const { open, show } = await selling([22, 21], { set: setWith([...expired, held]) })
   await open()
-  const way = 'กล่องในมืออาจเป็น Lot ที่กักไว้ ลดจำนวนให้ไม่เกินที่ขายได้ในระบบ เอาสินค้านี้ออกจากบิล หรือให้คนที่ดูแล Stock แก้ยอด'
+  const way = 'ยืนยันไม่ได้ เพราะกล่องในมืออาจเป็น Lot ที่กักไว้ และระบบไม่ทราบเลข Lot นั้นให้เทียบ ให้คนที่มีสิทธิ์รับเข้าดูเลขบนกล่องที่กัก แล้วใส่ที่ปุ่ม “แก้ Lot” ในหน้า “Lot และวันหมดอายุ” ถ้ารอไม่ได้ ลดจำนวนให้ไม่เกินที่ขายได้ในระบบ หรือเอาสินค้านี้ออกจากบิล'
   // Both have a lot that expired, and only one of them can be said.
   expect(panel()).toMatch(new RegExp(`มี Lot หมดอายุDemo Hand 21[^:]*: ดูวันหมดอายุบนกล่อง.*มี Lot หมดอายุDemo Hand 22[^:]*: ${way}.*มี Lot ที่กักไว้Demo Hand 22[^:]*: ${way}`))
   expect([panel().includes('และรับเงิน'), panel().includes('ใส่ในตะกร้า'), /ขายแล้ว:(Demo Hand \d+)/.exec(panel())?.[1], panel().match(/แล้ว:[^:]*Demo Hand 22/)]).toEqual([false, false, 'Demo Hand 21', null])
@@ -80,6 +80,22 @@ test('POS-02/S121 with a lot that is held there is no button for that product, a
   await click(button('ดูผลใหม่')!)
   await pass(750)
   expect(button(`${inDate} และรับเงิน`)).toBeDefined()
+})
+const with222 = (more: object = {}) => ({ set: setWith([...expired, lot(222, 22, { sellable: 0, quarantined: 3, expiresOn: '2099-08-31', ...more }), lot(223, 22, { sellable: 0, toDestroy: 1, expiresOn: null })]) })
+test('POS-02/S121 POS-02/S178 what is held is named by the number on the box, and the same press says that it is not that one', async () => {
+  const { onPay, open, show } = await selling([22, 21], with222())
+  await open()
+  const words = `${inDate} ไม่ใช่ Lot ที่ห้ามขาย และรับเงิน`
+  expect(panel()).toMatch(/อย่าขายDemo Hand 22[^:]* · Lot DEMO-222 · หมดอายุ 31 ส\.ค\. 2642Demo Hand 22[^:]* · Lot DEMO-223 · หมดอายุ ไม่ทราบกั้น.*มี Lot ที่กักไว้Demo Hand 22[^:]*: เทียบเลข Lot บนกล่อง/)
+  // Another number than the one that was read.
+  await show(with222({ lotNo: 'DEMO-999' }))
+  await click(button(words)!)
+  expect([onPay.mock.calls.length, panel().includes('ผลเปลี่ยนไปแล้ว'), sale.cart.inDate]).toEqual([0, true, null])
+  await click(button('ดูผลใหม่')!)
+  await pass(750)
+  expect(panel()).toContain('Lot DEMO-999')
+  await click(button(words)!)
+  expect([onPay.mock.calls.length, sale.cart.inDate?.items]).toEqual([1, [{ productId: 22, quantity: 1, held: [{ lotId: 222, quantity: 3 }, { lotId: 223, quantity: 1 }] }, { productId: 21, quantity: 1, held: [] }]])
 })
 test('POS-02/S122 what is not as the panel showed it is not said and not paid, also when the page has not drawn it yet', async () => {
   let now = clock.now()

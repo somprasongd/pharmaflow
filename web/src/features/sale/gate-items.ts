@@ -2,7 +2,7 @@ import { coverageOf, isOfCoverage, isToSee, takesWarfarin, warfarinIn, type Bill
 import { isObject, isWhole, unitOf, type Cart, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { isIn, openOf } from '@/local/approve'
-import { formatExpiry } from '@/ui/dates'
+import { formatDate, formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
@@ -72,6 +72,9 @@ const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.
 /** What one press says of the goods in hand: each product, and all that the bill has of it. */
 export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['productName']) => inHand.map(({ productId }) =>
   `${productName(productId)} ${cart.lines.filter((l) => l.productId === productId).map((l) => `${l.quantity.toLocaleString('en-US')} ${unitNameIn(cart, productId, l.unitId)}`).join(' และ ')}`)
+
+/** What may not be sold of those, to compare with the number on the box. */
+export const heldLotsOf = ({ heldLots }: CheckedCart, productName: Names['productName']) => heldLots.map(({ productId, lotNo, expiresOn }) => `${productName(productId)} · Lot ${lotNo} · หมดอายุ ${formatDate(expiresOn)}`)
 
 /** What this device cannot know of any bill yet, so nobody who sells can do anything about it: whether a round is open, and costs while it has none
  *  (the server checks those). It is told again as soon as the device knows. Only these two: what nobody could check of a drug is always told. */

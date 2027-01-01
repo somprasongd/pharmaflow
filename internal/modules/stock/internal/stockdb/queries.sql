@@ -381,7 +381,7 @@ where l.shop_id = sqlc.arg(shop)::bigint and (l.lot_no is null or l.exp_date is 
 -- name: ListLotsForDevice :many
 -- The lots of these products in this shop with something left, in the order in which they are taken. An empty text: not
 -- known. No cost: a device keeps this.
-select l.id, l.product_id, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
 from stock.lot l join (
   select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
     coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy

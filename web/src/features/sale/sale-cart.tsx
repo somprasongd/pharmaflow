@@ -1,4 +1,4 @@
-import { Minus, Pencil, Plus, ScanBarcode, Tag, X } from 'lucide-react'
+import { CalendarClock, Minus, Pencil, Plus, ScanBarcode, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { openOf } from '@/local/approve'
@@ -10,12 +10,14 @@ import { Button, IconButton, Key } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Input } from '@/ui/input'
 import { NativeSelect } from '@/ui/native-select'
+import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { StatusBadge } from '@/ui/notice'
 import { SmallPicture } from '@/ui/small-picture'
 import { UNKNOWN } from '@/ui/unknown'
+import { LotDialog } from './lot-dialog'
 import { PriceDialog } from './price-dialog'
-import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
+import { amountOf, askWords, changeWords, cut, howWords, lotWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. overEmpty: as long as nothing is in the bill. drugs: the lines that may have a label. */
@@ -31,6 +33,7 @@ export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
 function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName, drugs, onLabel, pictures, onPicture }: SaleCartProps & { line: CartLine; i: number }) {
   const { key, productId, unitId, quantity, given } = line
   const [isPricing, setPricing] = useState(false)
+  const [isOnLots, setOnLots] = useState(false)
   const { around, run, said, result } = sale
   const { priced, taken } = result.checked
   const name = sale.nameOf(productId)
@@ -48,6 +51,10 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
   const changes = result.changes.filter((c) => ('key' in c ? c.key === key : c.productId === productId && (!('unitId' in c) || c.unitId === unitId)))
     .filter((c) => !(c.what === 'product' && c.field === 'isForSale') && !(c.what === 'lots' && (!isForSale || wrong.length)))
   const because = product ? whyNot(product) : ''
+  const lots = result.lots.get(key)
+  const ofLots = [...(lots ? [lotWords(lots, around.lotNos, base)] : []), ...(line.picked ? ['เลือกเอง'] : []), ...(line.newLotExpiresOn ? [`วันบนกล่อง ${formatExpiry(line.newLotExpiresOn)}`] : [])].join(' · ')
+  // Once for the whole bill, at the first of them (POS-02/S176).
+  const noDay = result.checked.findings.find((f) => f.because === 'lot_day_unknown')?.lines
 
   /** What is wrong with what was given, when that came of a change since. */
   function gaveWhat(): [kind: 'block' | 'warn', words: string] | null {
@@ -88,7 +95,8 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
       <div className="flex items-start justify-between gap-3">
         {/* No higher than the amount, so that a line with one is not higher than another. */}
         {pictures && <SmallPicture className="-my-1" source={pictures(productId)} open={{ label: `ดูรูป ${name}`, onOpen: (picture) => onPicture(line, picture) }} />}
-        <span className="min-w-0 flex-1 font-semibold wrap-anywhere">{name}</span>
+        {/* After the name, where there is room, so that the buttons stay in one row with the names of their keys. */}
+        <span className="min-w-0 flex-1 wrap-anywhere"><span className="font-semibold">{name}</span>{ofLots && <> <span className="text-sm text-muted-foreground tabular-nums max-sm:block sm:ml-2">{ofLots}</span></>}</span>
         {isChosen && <span className="ml-auto shrink-0 rounded-sm bg-primary px-1.5 text-sm text-primary-foreground">เลือกอยู่</span>}
         <span className="shrink-0 text-lg font-semibold tabular-nums">{amountOf(charged?.totalSatang)}</span>
       </div>
@@ -118,7 +126,8 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
         <span className={`text-sm text-muted-foreground tabular-nums ${units.length > 1 ? '' : 'max-sm:order-first max-sm:w-full'}`}>{passed !== undefined && passed !== unitId ? `ยังเป็น ${unitName} · Enter เพื่อเปลี่ยน` : price}</span>
         {/* On a phone that would be one row more (POS-02/S145), and the button of the bill has each drug with a button to print it. */}
         {drugs?.has(key) && <IconButton label={`ฉลากยา ${name}`} className="ml-auto max-sm:hidden" onClick={() => onLabel(key)}><Tag className="size-5" /></IconButton>}
-        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className={drugs?.has(key) ? 'max-sm:ml-auto' : 'ml-auto'} onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
+        <IconButton label={`Lot และวันบนกล่องของ ${name}`} data-does="lot" shortcut={isChosen ? keys.lot : undefined} className={drugs?.has(key) ? 'max-sm:ml-auto' : 'ml-auto'} onClick={() => setOnLots(true)}><CalendarClock className="size-5" /></IconButton>
+        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
         <IconButton label={`เอา ${name} ออก`} data-does="remove" shortcut={isChosen ? keys.remove : undefined} onClick={remove}><X className="size-5" /></IconButton>
       </div>
       {given && (
@@ -130,6 +139,8 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
       {given && gave && <StatusBadge kind={gave[0]}>{gave[1]}</StatusBadge>}
       {given && result.isSeller && asksFor(openOf(result), i) && <StatusBadge kind="warn">{`ราคานี้: ${askWords(asksFor(result.stops, i))}`}</StatusBadge>}
       {isPricing && <PriceDialog {...{ sale, line, unitName, staffName }} focusAfter={search} onClose={() => setPricing(false)} />}
+      {isOnLots && <LotDialog {...{ sale, line, unitName, base }} focusAfter={search} onClose={() => setOnLots(false)} />}
+      {noDay?.[0] === i && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="warn">{`ไม่ทราบวันหมดอายุของ Lot ที่จะตัด${noDay.length > 1 ? ` ${noDay.length} รายการ` : ''}`}</StatusBadge>ดูวันบนกล่องก่อนส่งให้ลูกค้า<Button size="sm" variant="outline" aria-label={`ใส่วันบนกล่องของ ${name}`} onClick={() => setOnLots(true)}>ใส่วัน</Button></span>}
       {because && <StatusBadge kind="block">{`ยังรับเงินไม่ได้: ${because}`}</StatusBadge>}
       {[...new Set(changes.map(changeWords))].map((words) => <StatusBadge key={words} kind="warn">{words}</StatusBadge>)}
       {wrong.length > 0 && <span className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="unknown">ข้อมูล Lot ผิด</StatusBadge>{UNKNOWN}ว่าของพอหรือไม่ · Lot เลขในระบบ {wrong.map((lot) => lot?.id ?? UNKNOWN).join(', ')}</span>}

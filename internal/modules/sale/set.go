@@ -98,7 +98,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		}
 		lotsOf := map[int64][]saleapi.LotInSet{}
 		for _, l := range lots {
-			one := saleapi.LotInSet{Id: l.ID, ProductId: l.Product, ExpiresOn: l.Expires, Sellable: l.Sellable, Quarantined: l.Quarantined, ToDestroy: l.ToDestroy}
+			one := saleapi.LotInSet{Id: l.ID, ProductId: l.Product, LotNo: l.LotNo, ExpiresOn: l.Expires, Sellable: l.Sellable, Quarantined: l.Quarantined, ToDestroy: l.ToDestroy}
 			out.Lots, lotsOf[l.Product] = append(out.Lots, one), append(lotsOf[l.Product], one)
 		}
 		for i := range out.Products {

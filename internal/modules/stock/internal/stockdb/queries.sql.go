@@ -1301,7 +1301,7 @@ func (q *Queries) ListLots(ctx context.Context, arg ListLotsParams) ([]ListLotsR
 }
 
 const listLotsForDevice = `-- name: ListLotsForDevice :many
-select l.id, l.product_id, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, b.sellable, b.quarantined, b.to_destroy
 from stock.lot l join (
   select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as sellable, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined,
     coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
@@ -1317,6 +1317,7 @@ type ListLotsForDeviceParams struct {
 type ListLotsForDeviceRow struct {
 	ID          int64
 	ProductID   int64
+	LotNo       *string
 	Expires     string
 	Sellable    int32
 	Quarantined int32
@@ -1337,6 +1338,7 @@ func (q *Queries) ListLotsForDevice(ctx context.Context, arg ListLotsForDevicePa
 		if err := rows.Scan(
 			&i.ID,
 			&i.ProductID,
+			&i.LotNo,
 			&i.Expires,
 			&i.Sellable,
 			&i.Quarantined,

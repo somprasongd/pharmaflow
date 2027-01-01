@@ -1359,8 +1359,11 @@ type LabelPrints struct {
 // LotInSet defines model for LotInSet.
 type LotInSet struct {
 	// ExpiresOn The last day on which it may be used, such as 2026-12-31
-	ExpiresOn   *string `json:"expiresOn"`
-	Id          int64   `json:"id"`
+	ExpiresOn *string `json:"expiresOn"`
+	Id        int64   `json:"id"`
+
+	// LotNo As it is printed on the box. Null: not known. A page shows it and keeps it in no cart and no bill
+	LotNo       *string `json:"lotNo"`
 	ProductId   int64   `json:"productId"`
 	Quarantined int32   `json:"quarantined"`
 

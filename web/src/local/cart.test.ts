@@ -1,6 +1,6 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
-import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
+import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, setLot, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
 import { openOf } from './approve'
 import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
@@ -374,7 +374,7 @@ test('POS-02/S119 POS-02/S120 one press is for all goods of the bill that need i
   expect(sayInDate(cart, looks(helper), []).refused).toBe('not_the_seller')
   expect(asked(cart, looks(helper))).toEqual(['', false, false])
 })
-test('POS-02/S121 a product with a lot that is held is not asked, and the others are', () => {
+test('POS-02/S121 a product with a lot that is held and has no known number is not asked, and the others are', () => {
   for (const held of [past(62, 6, { sellable: 0, quarantined: 2 }), lot(62, 6, { sellable: 0, toDestroy: 1 })]) {
     const its = looks({ lots: [...expired, held] })
     const cart = cartOf([[6, 3], [5, 1]], its)
@@ -383,6 +383,27 @@ test('POS-02/S121 a product with a lot that is held is not asked, and the others
     const said = says(cartOf([[6, 3], [5, 1]], looks()))
     expect([asked(said), asked(said, its)]).toEqual([['', true, false], ['', false, false]])
   }
+})
+test('POS-02/S178 POS-02/S179 a held lot of a known number may be said, and no number gets into the cart, the bill or what an older page kept', () => {
+  const lots = [...expired, past(62, 6, { sellable: 0, quarantined: 2 }), past(63, 6, { sellable: 0, toDestroy: 1 })]
+  const knows = (...known: number[]) => looks({ lots: lots.map((l) => ({ ...l, lotNo: `BOX-00${l.id}` })), lotNos: new Map(known.map((id) => [id, `BOX-00${id}`])) })
+  const cart = cartOf([[6, 3], [5, 1]], knows(51, 62))
+  expect([asked(cart, knows(51, 62)), checkCart(cart, knows(51, 62)).heldLots]).toEqual([['5:1', false, false], []])
+  const all = knows(62, 63)
+  expect([asked(cart, all), checkCart(cart, all).heldLots.map(({ productId, lotNo }) => [productId, lotNo])]).toEqual([['6:3 5:1', false, true], [[6, 'BOX-0062'], [6, 'BOX-0063']]])
+  const said = says(cart, all)
+  const { bill, facts, mayPay } = checkCart(said, all)
+  expect([mayPay, JSON.stringify([said, bill, facts]).includes('BOX-00'), readCart(JSON.parse(JSON.stringify(said)))]).toEqual([true, false, { cart: said, wrong: null }])
+})
+test('POS-02/S173 POS-02/S174 the lots of a line are those that the bill takes, also while another product is short', () => {
+  const its = looks({ lots: [lot(13, 1, { sellable: 2, expiresOn: '2026-09-30' }), lot(11, 1), lot(51, 5, { sellable: 1 })] })
+  const lotsOf = (cart: Cart) => [...checkCart(cart, its).lots].map(([key, all]) => `${key}: ${all.map((l) => `${l.lotId}x${l.quantity}`).join(' ')}`)
+  const cart = cartOf([[1, 3], [5, 2], [1, 1, 2]], its)
+  expect([checkCart(cart, its).checked.taken?.lines, lotsOf(cart)]).toEqual([null, ['1: 13x2 11x1', '3: 11x10']])
+  const picked = ok(setLot(cart, its, 3, 11, '2027-02-28'))
+  expect([picked.lines[2], lotsOf(ok(setLot(picked, its, 1, 11, null)))]).toMatchObject([{ picked: [{ lotId: 11, quantity: 10 }], newLotExpiresOn: '2027-02-28' }, ['1: 11x3', '3: 11x10']])
+  expect([ok(setLot(picked, its, 3, undefined, null)).lines[2], ok(setLot(picked, its, 3, null, null)).lines[2]]).toMatchObject([{ picked: [{ lotId: 11 }], newLotExpiresOn: null }, { picked: null, newLotExpiresOn: null }])
+  expect([setLot(cart, its, 9, 11, null).refused, setLot(cart, looks(helper), 1, 11, null).refused]).toEqual(['no_such_line', 'not_the_seller'])
 })
 test('POS-02/S122 it is asked again of more, on another day, of another seller and of what comes back', () => {
   const its = looks()

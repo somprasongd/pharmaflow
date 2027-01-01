@@ -227,6 +227,11 @@ export interface LotInSet {
   id: number;
   productId: number;
   /**
+     * As it is printed on the box. Null: not known. A page shows it and keeps it in no cart and no bill
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
      * The last day on which it may be used, such as 2026-12-31
      * @nullable
      */

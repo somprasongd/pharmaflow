@@ -17,6 +17,9 @@ export type Change =
   /** Somebody else gave this price or discount. key null: the discount of the bill. */
   | { what: 'given'; key: number | null; by: number }
 
+/** What is taken for one line. */
+export type Lots = NonNullable<TakenLots['lines']>[number]
+
 /** Lines are in the order of the cart. */
 export interface CheckedCart {
   /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted, and no answers that are too old. */
@@ -35,6 +38,8 @@ export interface CheckedCart {
   raised: number[]
   /** Of products of which there is not enough. The screen always shows them, or it looks as if there were none. */
   wrongLots: LotInShop[]
+  /** What is taken for a line, by its key, in the base unit. Not in it: there is not enough of that product, so nobody can say. */
+  lots: ReadonlyMap<number, Lots>
   /** null: this seller may not see costs, and nothing else here says anything about them. In it null is not known. */
   costs: { costSatang: number | null; profitSatang: number | null }[] | null
   /** This device has the cost of a product, and whoever sells this bill may see it. False says no more than that one of the two is not so. */
@@ -42,34 +47,38 @@ export interface CheckedCart {
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
-  /** Of which whoever sells may say that what is in hand has not expired (sayInDate). Empty: nothing waits for that, or somebody else sells. */
+  /** Of which whoever sells may say that what is in hand has not expired (sayInDate). Empty: nothing waits for that, or somebody else sells. Not
+   *  of a product with a lot that is held and has no known number: nobody can tell the boxes apart then. */
   inHand: InDateItem[]
+  /** The lots of those that may not be sold, to compare with the box. */
+  heldLots: { productId: number; lotNo: string; expiresOn: string | null }[]
   /** Nothing else stops the bill, so that the same press may go on to the payment. */
   mayPayInDate: boolean
 }
 
 export function checkCart(was: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
   const cart = withoutOldAnswers(was, around)
-  const { products: _, person: { seesCost, sellerPinAt }, ...shop } = around
+  const { products: _, lotNos, person: { seesCost, sellerPinAt }, ...shop } = around
   const isTheirs = isSeller(cart, around)
   const lots = lotsFor(around.lots, new Set(cart.lines.map((l) => l.productId)), cart.lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? []))
   const facts: SaleFacts = { ...shop, lots, ...(isTheirs ? { seesCost: seesCost === true, ceiling: ceilingNow(around), sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
   const bill = billOf(cart, around, facts.seesCost)
   const checked = checkSale(bill, facts)
   const { stops, listed } = leftOf(bill, facts, approvals)
-  const { changes, wrongLots } = compare(cart, around)
+  const { changes, wrongLots, lots: taken } = compare(cart, around)
   const raised = cart.lines.filter(({ given }, i) => {
     const its = checked.priced?.lines[i]
     const isMore = its?.totalSatang && its.normal.totalSatang !== null && its.totalSatang > its.normal.totalSatang
     return given && isMore && ![given.by, given.okBy].some((who) => maySetPrice(who, around))
   }).map((l) => l.key)
   const isElseRight = isTheirs && !changes.length && !raised.length
-  const inHand = isTheirs ? mayBeSaid(bill, checked.findings) : []
+  const inHand = isTheirs ? mayBeSaid(bill, checked.findings, facts).filter(({ held }) => held.every(({ lotId }) => lotNos?.has(lotId))) : []
+  const heldLots = inHand.flatMap(({ productId, held }) => held.map(({ lotId }) => ({ productId, lotNo: lotNos!.get(lotId)!, expiresOn: lots.find(({ id }) => id === lotId)?.expiresOn ?? null })))
   const isLast = () => !leftOf({ ...bill, inDate: sayInDate(cart, around, inHand).cart.inDate }, facts, approvals).stops.length
   return {
-    cart: isTheirs ? better(cart, around) : cart, bill, checked, facts, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
+    cart: isTheirs ? better(cart, around) : cart, bill, checked, facts, stops, listed, changes, raised, wrongLots, lots: taken, costs: facts.seesCost ? costsOf(bill, checked) : null,
     knowsCosts: facts.seesCost === true && [...around.products.values()].some(({ cost }) => cost),
-    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
+    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, heldLots, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }
 
@@ -110,9 +119,10 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
-function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: LotInShop[] } {
+function compare(cart: Cart, around: Around): Pick<CheckedCart, 'changes' | 'wrongLots' | 'lots'> {
   const changes: Change[] = []
   const wrong = new Map<string, LotInShop>()
+  const lots = new Map<number, Lots>()
   for (const seen of cart.seen) {
     const { productId } = seen
     const lines = cart.lines.filter((l) => l.productId === productId)
@@ -140,12 +150,13 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
       if (from.totalSatang !== to.totalSatang || (from === old && from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to, ...(line.saw && from.totalSatang === null && { isUnsure: true }) })
     }
     const [from, to] = [takenBy(seen, lines), takenBy(now, lines)]
+    for (const [i, { key }] of lines.entries()) if (to.lines) lots.set(key, to.lines[i]!)
     if (isWorse(from, to)) changes.push({ what: 'lots', productId, from, to })
     // Also when what somebody picked cannot be read.
     if (isShort(to) || isShort(takenBy(now, lines.map((l) => ({ ...l, picked: null }))))) for (const lot of wrongOf(now)) wrong.set(JSON.stringify(lot), lot)
   }
   for (const { given, key } of [...cart.lines, { given: cart.discount, key: null }]) if (given && given.okBy !== cart.sellerId) changes.push({ what: 'given', key, by: given.by })
-  return { changes, wrongLots: [...wrong.values()] }
+  return { changes, wrongLots: [...wrong.values()], lots }
 }
 
 const fieldsOf = ({ product, topics }: Seen): Record<string, unknown> => ({ ...Object.fromEntries(productFields.map((name) => [name, product[name]])), ...topics })

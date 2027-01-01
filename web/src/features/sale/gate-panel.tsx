@@ -13,7 +13,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { CoverageFold, foldLook } from './gate-coverage'
-import { byGroup, countsOf, coverageIn, inHandOf, isLight, isOfTaker, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
+import { byGroup, countsOf, coverageIn, heldLotsOf, inHandOf, isLight, isOfTaker, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
 import type { Group } from './gate-words'
 
@@ -201,6 +201,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
+  const held = onInDate ? heldLotsOf(shown, productName) : []
+  const inDateWords = `ของในมือยังไม่หมดอายุ${held.length ? ' ไม่ใช่ Lot ที่ห้ามขาย' : ''}`
   const [ofHand, ofDiscount] = [placeOf(({ group, finding }) => group === 'blocked' && finding?.gate === 12), placeOf(({ group, finding }) => group === 'warning' && finding?.gate === 15)]
   const isRounding = then.moved === 'rounding'
   const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
@@ -226,9 +228,9 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
         return item.foldedAs ? <details key={i}><summary className={foldLook}>{item.foldedAs}</summary><div className="pt-2">{notice}</div></details> : notice
       })}
       {group === 'blocked' && these === ofHand && inHand.length > 0 && <>
-        <p>ปุ่ม "ของในมือยังไม่หมดอายุ" ยืนยันว่าดูทุกกล่องที่หยิบมาขายแล้ว:</p>
+        <p>ปุ่ม "{inDateWords}" ยืนยันว่าดูทุกกล่องที่หยิบมาขายแล้ว:</p>
         <ul className="list-disc pl-5 wrap-anywhere">{inHand.map((line) => <li key={line}>{line}</li>)}</ul>
-        {!paysInDate && <Button className="self-start" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(false)}>ของในมือยังไม่หมดอายุ</Button>}
+        {!paysInDate && <Button className="h-auto! min-h-control self-start py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(false)}>{inDateWords}</Button>}
       </>}
       {mayApprove && these === ofDiscount && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
       {isForNobody && these === ofDiscount && group === 'warning' && <p>{nobodyWords(whyNobody)}</p>}
@@ -264,6 +266,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
           {isForCoverage && covered}
           {items.length === 0 && shown.mayPay && !coverage && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
+          {/* Before all else: the button under it is there without scrolling, also on a phone. */}
+          {!asked && held.length > 0 && <Notice kind="block" title="กล่องในมือเป็น Lot เหล่านี้ อย่าขาย" quiet><ul className="list-disc pl-5 wrap-anywhere">{held.map((line, n) => <li key={n}>{line}</li>)}</ul></Notice>}
           {!asked && sections(open)}
           {fold}
           {!isForCoverage && covered}
@@ -273,7 +277,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           {!asked && !shown.isSeller && onTakeOver && <Button variant="action" busy={!isRested} aria-describedby={status} onClick={takeOver}>รับช่วงบิลนี้มาขายต่อ</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
           {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.moved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
-          {!asked && paysInDate && total !== null && <Button variant="action" className="h-auto! min-h-control py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(true)}>ของในมือยังไม่หมดอายุ {toSee.length ? 'รับทราบ ' : ''}และรับเงิน {bahtOf(total)}</Button>}
+          {!asked && paysInDate && total !== null && <Button variant="action" className="h-auto! min-h-control py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(true)}>{inDateWords} {toSee.length ? 'รับทราบ ' : ''}และรับเงิน {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

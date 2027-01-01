@@ -854,6 +854,26 @@ test('POS-03/S153 a page of the version before kept the set, without what a prod
   expect(had()).toHaveLength(5)
 })
 
+const laterAt = (position: number) => sent(position, { serverTime: `2026-06-15T05:00:0${position}Z` }) as Whole
+test('OFF-01/S428 a page of the version before kept the set, without the numbers on the boxes: the next page sells from it, and asks once for all products', async () => {
+  const old = await sells()
+  await settled()
+  old.stop()
+  await old.db.table('lots').toCollection().modify((l) => { delete l.lotNo })
+  await old.db.table('sale').where('key').startsWith('set').modify((row) => { row.hasKeys = 3 })
+  const numbers = async (its: typeof old) => (await its.db.table<{ lotNo?: string | null }>('lots').toArray()).map(({ lotNo }) => lotNo)
+  changes.mockImplementationOnce(async () => answer(changed(laterAt(6))))
+  const its = tab()
+  expect(await numbers(its)).toEqual([undefined, undefined, undefined])
+  await its.see(6, saved)
+  expect([had(), await numbers(its)]).toEqual([[], ['L1', null, 'L3']])
+  await settled()
+  changes.mockImplementation(async () => answer(changed(laterAt(7))))
+  online()
+  await its.see(7, saved)
+  expect([had().length, calls()]).toEqual([5, [1, 2]])
+})
+
 const at = (ms: number) => ({ serverTime: new Date(Date.parse(file.set.serverTime) + ms).toISOString() })
 test('OFF-01/S113 all of it comes again twelve hours after it did, by the clock of the server, and when that went back', async () => {
   const its = await sells()

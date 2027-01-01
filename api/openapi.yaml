@@ -3316,10 +3316,11 @@ components:
         startsAt: { type: string, format: date-time }
     LotInSet:
       type: object
-      required: [id, productId, expiresOn, sellable, quarantined, toDestroy]
+      required: [id, productId, lotNo, expiresOn, sellable, quarantined, toDestroy]
       properties:
         id: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
+        lotNo: { type: [string, "null"], description: "As it is printed on the box. Null: not known. A page shows it and keeps it in no cart and no bill" }
         expiresOn: { type: [string, "null"], description: "The last day on which it may be used, such as 2026-12-31" }
         sellable: { type: integer, format: int32, description: "In the base unit, as the other two" }
         quarantined: { type: integer, format: int32 }

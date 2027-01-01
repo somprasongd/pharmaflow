@@ -73,7 +73,7 @@ func Incomplete(ctx context.Context, r db.Reader, kind string) ([]int64, error) 
 // LotForDevice is a lot as a device keeps it to sell without the server: no cost. Nil: not known.
 type LotForDevice struct {
 	ID, Product                      int64
-	Expires                          *string
+	LotNo, Expires                   *string // the number as it is on the box
 	Sellable, Quarantined, ToDestroy int32
 }
 
@@ -83,7 +83,7 @@ func LotsForDevice(ctx context.Context, r db.Reader, products []int64) ([]LotFor
 	rows, err := stockdb.New(r).ListLotsForDevice(ctx, stockdb.ListLotsForDeviceParams{Shop: r.Actor().Shop, Products: products})
 	all := make([]LotForDevice, len(rows))
 	for i, l := range rows {
-		all[i] = LotForDevice{l.ID, l.ProductID, known(l.Expires), l.Sellable, l.Quarantined, l.ToDestroy}
+		all[i] = LotForDevice{l.ID, l.ProductID, l.LotNo, known(l.Expires), l.Sellable, l.Quarantined, l.ToDestroy}
 	}
 	return all, err
 }

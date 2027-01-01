@@ -1,4 +1,4 @@
-import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
+import type { ShopPrice } from '@pharmaflow/rules'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Gate } from '@/app/gate'
@@ -11,7 +11,7 @@ import { ceilingOf } from '@/local/give'
 import { asProduct } from '@/local/added-products'
 import { openBills, type Paid } from '@/local/open-bill'
 import { picturesOf } from '@/local/pictures'
-import type { ProductInShop, SaleSet } from '@/local/sale-data'
+import type { LotInSet, ProductInShop, SaleSet } from '@/local/sale-data'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { bahtOf } from '@/ui/money'
@@ -19,7 +19,7 @@ import { bahtOf } from '@/ui/money'
 // The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products. With &pictures two of three products have one, and with &quick=24 so many are quick buttons.
 
 export const price = (satang: number, more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
-export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}): LotInShop => ({ id, productId, expiresOn: '2099-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
+export const lot = (id: number, productId: number, more: Partial<LotInSet> = {}): LotInSet => ({ id, productId, lotNo: `DEMO-${id}`, expiresOn: '2099-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
 /** Its units have the numbers 10 and 11 times its own, and the barcodes 9000000<id>1 for one and 9000000<id>2 for a box. */
 export const codeOf = (id: number, unit: 1 | 2 = 1) => `9000000${`${id}`.padStart(5, '0')}${unit}`
 export const thing = (id: number, tradeName: string, more: Partial<ProductInShop> = {}, prices = [price(4_500)]): ProductInShop => ({
@@ -94,7 +94,7 @@ export function SaleSample({ count, hasPictures = false, quick = 0 }: { count: n
   const [isOpen, setOpen] = useState(false)
   const [paying, setPaying] = useState<{ bill: ToPay; done: (how: Paid) => void }>()
   const leave = (how: Paid) => { paying?.done(how); setPaying(undefined) }
-  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest].map((each, i) => (i < quick ? { ...each, isQuick: true } : each)), [...first.lots, ...priced.map(({ id }) => lot(id, id)), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest].map((each, i) => (i < quick ? { ...each, isQuick: true } : each)), [...first.lots, ...priced.map(({ id }) => lot(id, id, id === 12 ? { lotNo: null, expiresOn: null } : {})), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
   const pictures = useMemo(() => (hasPictures ? picturesOf({ ...set, products: set.products.map((each) => (each.id % 3 ? { ...each, pictureId: each.id } : each)) }, drawnBox) : undefined), [set, hasPictures])
   return (
     <main className="flex h-dvh flex-col">

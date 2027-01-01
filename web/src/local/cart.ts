@@ -13,6 +13,8 @@ type OfThePerson = 'seesCost' | 'ceiling' | 'sellerPinAt'
 export interface Around extends Omit<SaleFacts, OfThePerson> {
   products: ReadonlyMap<number, ProductForSale>
   person: Pick<SaleFacts, OfThePerson> & { id: number }
+  /** By the number of the lot here: that on the box. Only to show: no cart and no bill has it. Not in it: not known. */
+  lotNos?: ReadonlyMap<number, string> | undefined
   /** For how many hours after the last change of a bill its answers stay, 24 at most. Not known, or no such number: 24. */
   answersHours?: number | null
 }
@@ -238,6 +240,15 @@ export function setBoxDay(cart: Cart, around: Around, key: number, newLotExpires
     if (newLotExpiresOn !== null && typeof newLotExpiresOn !== 'string') return refuse(now, 'day_wrong')
     return change(now, line, { newLotExpiresOn })
   })
+}
+
+/** Both with one press. lotId: all of the line is from that one. null: the rule chooses. Not given: as it was. */
+export function setLot(cart: Cart, around: Around, key: number, lotId: number | null | undefined, day: string | null): Did {
+  if (lotId === undefined) return setBoxDay(cart, around, key, day)
+  const line = cart.lines.find((l) => l.key === key)
+  const factor = line && around.products.get(line.productId)?.units.find(({ id }) => id === line.unitId)?.factor
+  const picked = pickLots(cart, around, key, lotId === null ? null : [{ lotId, quantity: (line?.quantity ?? NaN) * (factor ?? NaN) }])
+  return picked.refused ? picked : setBoxDay(picked.cart, around, key, day)
 }
 
 /** One press for all of these, which are the ones on the screen. What was said of others today stays. */
