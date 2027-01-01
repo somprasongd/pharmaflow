@@ -349,7 +349,7 @@ func (q *Queries) AnswerTopic(ctx context.Context, arg AnswerTopicParams) (int64
 
 const approvals = `-- name: Approvals :many
 select e.event_id::text as event, e.staff_id::bigint as staff, e.happened_at, e.result::text as result, e.in_pause, e.approved_hash from org.device_event e
-where e.shop_id = org.shop() and e.device_id = $1 and e.event_id = any ($2::text[]::uuid[]) and e.kind = 'approve'
+where e.shop_id = org.shop() and e.device_id = $1 and e.event_id = any ($2::text[]::uuid[]) and e.kind in ('approve', 'duty_approve')
 `
 
 type ApprovalsParams struct {
@@ -695,7 +695,7 @@ func (q *Queries) DropRoles(ctx context.Context, arg DropRolesParams) error {
 
 const dutiesAt = `-- name: DutiesAt :many
 with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.shop_id, e.id, e.device_id, e.event_id, e.series, e.device_seq, e.kind, e.happened_at, e.staff_id, e.content, e.result, e.in_pause, e.pin_key_id, e.sealed_pin, e.checked_at, e.created_at, e.approved_hash, e.staff_unlock_id, e.duty_why, e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and $3::bigint > 0 as is_same
-  from org.device_event e where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty')
+  from org.device_event e where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty', 'duty_approve')
   and case when e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and $3::bigint > 0 then e.device_seq < $3 else e.happened_at <= $4 end order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
 select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as staff, l.kind, coalesce(l.series, '')::text as series, l.device_seq, l.happened_at, coalesce(l.result, '')::text as result, l.in_pause,
   coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= $4, false)::boolean as is_revoked

@@ -9,6 +9,11 @@ import { Program } from './program'
 type Reply = { status: number; body?: unknown } | 'no answer'
 type Body = { q?: string; version?: number } & Partial<CustomerAdd>
 type File = { key: string; version: number; name: string; phone: string | null; changes: CustomerBefore[] }
+let who: number
+/** What holds the answer to a search back. */
+let held: Promise<void> | undefined
+let go: () => void
+const hold = () => { held = new Promise((done) => { go = done }) }
 let files: File[]
 let isMore: boolean
 let rights: string[]
@@ -55,13 +60,16 @@ beforeEach(() => {
   isMore = false
   rights = ['view-customers']
   replies = {}
+  who = 1
+  held = undefined
   asked = []
   meanwhile = undefined
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
-    if (path === '/api/me') return json(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
+    if (path === '/api/me') return json(200, { id: who, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (!path.startsWith('/api/customers')) return json(503, { code: 'busy', message: 'ไม่ว่าง' })
     const body = typeof init.body === 'string' ? JSON.parse(init.body) as Body : undefined
     asked.push({ path, body })
+    await held
     const own = replies[path]?.shift()
     const said = own && typeof own === 'object' && 'after' in own ? (answer(path, body ?? {}), own.after) : own ?? answer(path, body ?? {})
     if (said === 'no answer') throw new TypeError('Failed to fetch')
@@ -101,6 +109,7 @@ async function edit() {
   await push('ลูกค้าสมมติ ก')
   await push('แก้ชื่อหรือเบอร์')
 }
+const read = () => settle(650)
 const send = async () => { await press('Enter'); await settle() }
 
 test('CUS-01/S10 it asks only for enough, and shows a name with the end of a phone', async () => {
@@ -160,12 +169,14 @@ test('CUS-01/S13 a phone that is there already warns, and blocks nothing', async
   expect(dialog()).not.toContain('มีแฟ้มที่ใช้เบอร์นี้แล้ว')
   await choose(field('เบอร์'), '0000000001')
   await push('เพิ่มลูกค้า')
+  await read()
   await push('บันทึกเป็นคนใหม่')
   expect(adds()).toMatchObject([{ name: 'ลูกค้าสมมติ ค', phone: '0000000001' }])
   expect(facts()).toMatchObject({ เบอร์: '0000000001' })
   await push('ปิด')
   await fill('ลูกค้าสมมติ ง', '0000000001')
   await push('เพิ่มลูกค้า')
+  await read()
   await push('เปิดแฟ้ม ลูกค้าสมมติ ก')
   expect([adds().length, find('[role=dialog] h2').textContent]).toEqual([1, 'ลูกค้าสมมติ ก'])
 })
@@ -180,10 +191,13 @@ test('CUS-01/S14 without an answer it does not guess, and the next press is the 
   expect([new Set(adds().map((each) => each?.key)).size, adds().length, files.length]).toEqual([1, 2, 3])
   await push('ปิด')
 
-  replies['/api/customers/search'] = ['no answer', 'no answer']
+  replies['/api/customers/search'] = ['no answer']
   await search('สมมติ')
   expect(main()).toContain('ยังไม่ได้ค้น จึงไม่ทราบว่ามีลูกค้านี้หรือไม่')
   expect(main()).not.toContain('ไม่พบ')
+  await push('ลองใหม่')
+  expect(rows()).toHaveLength(3)
+  replies['/api/customers/search'] = ['no answer']
   await fill('ลูกค้าสมมติ ง', '0000000009')
   await push('เพิ่มลูกค้า')
   expect(dialog()).toContain('ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้')
@@ -253,6 +267,7 @@ test('CUS-01/S21 a phone of another file warns, and the next press saves it', as
   expect(text()).not.toContain('มีแฟ้มอื่นที่ใช้เบอร์นี้แล้ว')
   await choose(field('เบอร์'), '0000000003')
   await push('บันทึก')
+  await read()
   await push('บันทึกทั้งที่เบอร์ซ้ำ')
   expect(changes().at(-1)).toMatchObject({ phone: '0000000003' })
   expect(facts()['เบอร์']).toBe('0000000003')
@@ -268,6 +283,7 @@ test('CUS-01/S22 who saves after somebody else is told, and loses nothing', asyn
   // What nobody typed here is what the server has now.
   expect([field('ชื่อ').value, field('เบอร์').value, files[0]?.name]).toEqual(['คนหลังสมมติ', '0000000008', 'คนแรกสมมติ'])
   replies[`/api/customers/${files[0]?.key}/change`] = [{ after: 'no answer' }]
+  await read()
   await push('บันทึก')
   expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
   await push('โหลดค่าตอนนี้')
@@ -303,4 +319,144 @@ test('CUS-01/S24 a phone that lacks some digits is not called not found', async 
   }
   await search('0000000009')
   expect(main()).toContain('ไม่พบในแฟ้มลูกค้าของร้าน')
+})
+
+test('CUS-01/S25 the second of two quick presses is not for a warning that just came', async () => {
+  await open()
+  await fill('ลูกค้าสมมติ ค', '0000000001')
+  await push('เพิ่มลูกค้า')
+  const button = find<HTMLButtonElement>('[role=dialog] button[type=submit]')
+  await click(button, { detail: 2 }) // a mouse or a finger
+  button.focus()
+  await send()
+  await push('เปิดแฟ้ม ลูกค้าสมมติ ก')
+  await push('ไม่บันทึก')
+  expect([adds(), find('[role=dialog] h2').textContent, button.textContent]).toEqual([[], 'เพิ่มลูกค้า', 'บันทึกเป็นคนใหม่'])
+  await read()
+  await push('บันทึกเป็นคนใหม่')
+  expect(adds()).toHaveLength(1)
+})
+
+test('CUS-01/S26 no answer and no warning that goes away takes the focus from a phone being typed', async () => {
+  const noName: Reply = { status: 422, body: { code: 'invalid', message: 'ข้อมูลไม่ถูกต้อง', fields: [{ field: 'name', message: 'ใส่ชื่อ' }] } }
+  await open()
+  await fill('', '0000000001')
+  const phone = field('เบอร์')
+  for (const reply of [noName, 'no answer'] as const) {
+    await choose(phone, '0000000001')
+    await push('เพิ่มลูกค้า')
+    await read()
+    replies['/api/customers'] = [reply]
+    await push('บันทึกเป็นคนใหม่')
+    expect(document.activeElement === phone).toBe(false)
+    phone.focus()
+    await choose(phone, '0000000009')
+    expect([dialog().includes('มีแฟ้มที่ใช้เบอร์นี้แล้ว'), document.activeElement === phone]).toEqual([false, true])
+  }
+  for (const [from, goOn] of [[phone, () => press('7')], [find('[role=dialog] button[type=submit]'), async () => phone.focus()]] as const) {
+    hold()
+    replies['/api/customers'] = [noName]
+    from.focus()
+    await press('Enter')
+    await goOn()
+    go()
+    await settle()
+    expect([document.activeElement === phone, field('ชื่อ').value, dialog().includes('ใส่ชื่อ')]).toEqual([true, '', true])
+  }
+})
+
+test.each(['another person', 'no right any more', 'another page'])('CUS-01/S27 nothing is added after the search when there is %s', async (what) => {
+  await open()
+  await fill('ลูกค้าสมมติ ค', '0000000009')
+  hold()
+  await push('เพิ่มลูกค้า')
+  expect(asked).toHaveLength(1)
+  if (what === 'another person') who = 2
+  else if (what === 'no right any more') rights = ['sell']
+  else await act(async () => { history.pushState(null, '', '/about'); dispatchEvent(new PopStateEvent('popstate')) })
+  await act(async () => { dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect(dialog()).toBe('')
+  go()
+  await settle()
+  expect(adds()).toEqual([])
+})
+
+test('CUS-01/S28 its own file is no double, and it says so before it closes without knowing', async () => {
+  await open()
+  replies['/api/customers'] = [{ after: 'no answer' }]
+  await fill('ลูกค้าสมมติ ค', '0000000009')
+  await push('เพิ่มลูกค้า')
+  await push('ไม่บันทึก')
+  await push('กลับไปบันทึกอีกครั้ง')
+  await push('เพิ่มลูกค้า')
+  expect([adds().length, new Set(adds().map((each) => each?.key)).size, files.length, facts()['เบอร์']]).toEqual([2, 1, 3, '0000000009'])
+  await push('ปิด')
+
+  replies['/api/customers'] = [{ after: 'no answer' }]
+  await fill('ลูกค้าสมมติ ง', '0000000008')
+  await push('เพิ่มลูกค้า')
+  files.push(made(9, 'ลูกค้าสมมติ จ', '0000000008'))
+  await push('เพิ่มลูกค้า')
+  expect(dialog()).toContain('มีแฟ้มที่ใช้เบอร์นี้แล้ว 1 ราย')
+  await read()
+  await push('เปิดแฟ้ม ลูกค้าสมมติ จ')
+  await push('กลับไปบันทึกอีกครั้ง')
+  await read()
+  await push('บันทึกเป็นคนใหม่')
+  expect(find('[role=dialog] h2').textContent).toBe('ลูกค้าสมมติ ง')
+  await push('ปิด')
+
+  replies['/api/customers'] = ['no answer']
+  await fill('ลูกค้าสมมติ ฉ', '')
+  await push('เพิ่มลูกค้า')
+  await push('ไม่บันทึก')
+  await push('ปิดโดยยังไม่ทราบผล') // the second of two quick presses
+  await read()
+  await push('ปิดโดยยังไม่ทราบผล')
+  expect(dialog()).toBe('')
+})
+
+test('CUS-01/S25 CUS-01/S26 CUS-01/S27 a change waits for a reader, for who types, and for the same person', async () => {
+  files.push(made(3, 'ลูกค้าสมมติ ค', '0000000003'))
+  const change = `/api/customers/${files[0]?.key}/change`
+  await edit()
+  const phone = field('เบอร์')
+  await choose(phone, '0000000003')
+  await push('บันทึก')
+  await push('บันทึกทั้งที่เบอร์ซ้ำ') // the second of two quick presses
+  expect(changes()).toEqual([])
+  await read()
+  // Without an answer, what is said stays when the phone is typed again: it has the button to go on.
+  replies[change] = ['no answer']
+  await push('บันทึกทั้งที่เบอร์ซ้ำ')
+  phone.focus()
+  await choose(phone, '0000000009')
+  expect([document.activeElement === phone, text().includes('ไม่ทราบว่าบันทึกแล้วหรือยัง')]).toEqual([true, true])
+  await push('โหลดค่าตอนนี้')
+  await read()
+
+  meanwhile = () => { if (files[0]) save(files[0], 'คนแรกสมมติ', '0000000008') }
+  await push('บันทึก')
+  await push('บันทึก') // the second again: it would write over what nobody read
+  expect([changes().length, files[0]?.name]).toEqual([2, 'คนแรกสมมติ'])
+  await read()
+
+  replies[change] = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลไม่ถูกต้อง', fields: [{ field: 'name', message: 'ใส่ชื่อลูกค้า' }] } }]
+  hold()
+  phone.focus()
+  await press('Enter')
+  await press('7')
+  go()
+  await settle()
+  expect([document.activeElement === phone, text().includes('ใส่ชื่อลูกค้า')]).toEqual([true, true])
+
+  hold()
+  await push('บันทึก')
+  who = 2
+  await act(async () => { dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  go()
+  await settle()
+  expect([dialog(), changes().length]).toEqual(['', 3])
 })

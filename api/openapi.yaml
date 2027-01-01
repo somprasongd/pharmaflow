@@ -1814,7 +1814,7 @@ paths:
       x-permission: adjust-stock
       summary: Say that goods did not come from the lot that they were filled from
       description: >-
-        They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number and last day. Send the same Idempotency-Key again when no
+        They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number, when that is known, and last day. Send the same Idempotency-Key again when no
         answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -1831,7 +1831,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/BackorderFillUndone" }
         "409":
-          description: "Nothing was recorded. undo_other: qty is not what can be undone now, see available. request_reused and asked_before: as in fillBackorder"
+          description: "Nothing was recorded. undo_other: qty or to is not what it would be now, see available, undoesTo and heldBecause. request_reused and asked_before: as in fillBackorder"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BackorderConflict" }
@@ -4806,8 +4806,8 @@ components:
           description: >-
             Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the
             bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills.
-            kind: unlock (without the server), lock, approve, duty (a pharmacist goes on duty on this device), off_duty (they left), or opened: the server unlocked this device. off_duty and opened have a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock, approve and duty, staffId, keyId (PinKey.id) and
-            sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
+            kind: unlock (without the server), lock, approve, duty (a pharmacist goes on duty on this device), duty_approve (approve and duty with one PIN), off_duty (they left), or opened: the server unlocked this device. off_duty and opened have a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock, approve, duty and duty_approve, staffId, keyId (PinKey.id) and
+            sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve and duty_approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
           items: { type: string }
     DeviceEventResults:
       type: object
@@ -4820,7 +4820,7 @@ components:
       type: string
       enum: [ok, enter_pin, cannot_check, later, kept, not_kept]
       description: >-
-        ok: the server has it, and a PIN was right. For lock, opened and off_duty it says only that the server has it, and it never says whether a duty counts. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and
+        ok: the server has it, and a PIN was right. For lock, opened and off_duty it says only that the server has it, and it never says whether a duty counts, also of duty_approve. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and
         the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have
         it, so the device keeps it
     OfflineUnlock:
@@ -5720,7 +5720,7 @@ components:
         next: { type: integer, format: int64, description: "For before. Not there: this is the last one" }
     BackorderFill:
       type: object
-      required: [id, productId, tradeName, strengthText, baseUnit, qty, lotNo, expiresOn, isExpired, soldAt, filledAt, canUndo, undoesTo]
+      required: [id, productId, tradeName, strengthText, baseUnit, qty, lotNo, expiresOn, isExpired, soldAt, filledAt, canUndo, undoesTo, isMerged]
       properties:
         id: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
@@ -5737,8 +5737,14 @@ components:
         byName: { type: string, description: "Who chose the lot. Not there: nobody did, see receipt, or it is not known" }
         bill: { $ref: "#/components/schemas/BackorderBill" }
         canUndo: { type: integer, format: int32, description: "So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot" }
-        undoesTo: { $ref: "#/components/schemas/LotPart", description: "Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart" }
+        undoesTo: { $ref: "#/components/schemas/LotPart", description: "Where they would go: sellable, or quarantined when there is a heldBecause" }
+        heldBecause: { $ref: "#/components/schemas/UndoHeldWhy" }
+        isMerged: { type: boolean, description: "The product counts as another one now: when this is undone, nobody can choose another lot for it" }
         undone: { $ref: "#/components/schemas/BackorderFillWasUndone" }
+    UndoHeldWhy:
+      type: string
+      enum: [lot_expired, lot_held, same_lot_held]
+      description: "The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same"
     BackorderFillReceipt:
       type: object
       description: The program filled it when this receipt was confirmed
@@ -5757,10 +5763,11 @@ components:
         reason: { type: string, description: "Only for who may adjust stock, and of what was undone by hand" }
     BackorderUndoRequest:
       type: object
-      required: [staffId, qty, reason]
+      required: [staffId, qty, to, reason]
       properties:
         staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
         qty: { type: integer, format: int32, description: "canUndo as they saw it: all of it or nothing" }
+        to: { $ref: "#/components/schemas/LotPart", description: undoesTo as they saw it }
         reason: { type: string, description: "Why, up to 200 characters" }
     BackorderFillUndone:
       type: object
@@ -5776,6 +5783,8 @@ components:
         message: { type: string, description: Thai text for the user }
         available: { type: integer, format: int32, description: "Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone" }
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "Of unfit_other: what the lot has now" }
+        undoesTo: { $ref: "#/components/schemas/LotPart", description: "Of undo_other, when something can be undone: where it would go now" }
+        heldBecause: { $ref: "#/components/schemas/UndoHeldWhy" }
     LotMoveRequest:
       type: object
       required: [staffId, from, to, qty, reason]
