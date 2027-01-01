@@ -163,6 +163,11 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			if out.SoldBefore, err = one.soldBefore(ctx, r); err != nil {
 				return err
 			}
+			if !one.isVoided() {
+				if out.ToFill, err = one.toFill(ctx, r); err != nil {
+					return err
+				}
+			}
 		}
 		if who.seesCost {
 			costs := []*int64{}

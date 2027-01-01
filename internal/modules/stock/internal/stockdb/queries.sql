@@ -61,8 +61,8 @@ from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and 
 where b.shop_id = sqlc.arg(shop)::bigint and b.id = sqlc.arg(id);
 
 -- name: OpenBackorders :many
--- What still waits of these lines of bills, first that of which the seller named no lot.
-select b.id, b.ref, b.product_id, o.qty from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
+-- What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then.
+select b.id, b.ref, b.product_id, o.qty, coalesce(b.claimed_lot, 0)::bigint as claimed from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) and o.qty > 0 order by b.why <> 'short', b.id;
 
 -- name: WaitingFor :many
@@ -109,17 +109,39 @@ from (select unnest(sqlc.arg(lots)::bigint[]) as lot, unnest(sqlc.arg(backorders
 join stock.lot l on l.shop_id = sqlc.arg(shop)::bigint and l.id = f.lot join stock.backorder b on b.shop_id = l.shop_id and b.id = f.backorder
 join stock.stock_movement r on r.shop_id = l.shop_id and r.lot_id = l.id and r.type = 'receive';
 
+-- name: FilledByEvents :many
+select f.id, f.lot_id, f.created_at from stock.backorder_fill f where f.shop_id = sqlc.arg(shop)::bigint and f.event_id = any (sqlc.arg(events)::uuid[]) order by f.id;
+
+-- name: AddLateFills :many
+-- AddBackorderFill and its movement for many at once, of lots that came in on a day after the sale. No row for an event that this shop has already.
+with made as (
+  insert into stock.backorder_fill (event_id, backorder_id, lot_id, qty, unfit)
+  select f.event, f.backorder, f.lot, f.qty, array['received_after_sale']
+  from (select unnest(sqlc.arg(events)::uuid[]) as event, unnest(sqlc.arg(backorders)::bigint[]) as backorder, unnest(sqlc.arg(lots)::bigint[]) as lot, unnest(sqlc.arg(quantities)::integer[]) as qty) f
+  on conflict (shop_id, event_id) do nothing returning shop_id, id, backorder_id, lot_id, qty),
+moved as (
+  insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, in_hand, look, backorder_id, filled_by, created_by)
+  select l.id, 'sellable', -m.qty, 'sale', b.ref, true, case when stock.is_expired(l.exp_date) then 'expired_since' end, b.id, 'stock.backorder_fill:' || m.id, sqlc.narg(by)::bigint
+  from made m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id)
+select m.id from made m;
+
 -- name: FilledAtReceipt :one
--- How the backorders of what these lines brought in, and of others, were right after that. Who moves a product waits for its lock, so of its movements those after that have higher numbers.
+-- How the backorders of what these lines brought in, and of others, were right after that. at: when that was, if the lines are requests, which bring nothing in. Who moves a product waits for its lock, so of its movements those after that have higher numbers.
 with came as (select l.product_id, m.id, l.created_at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive'),
 mine as (select m.backorder_id, max(m.id) as last from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.filled_by = any (sqlc.arg(refs)::text[]) and m.type = 'sale' group by m.backorder_id),
-then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, (select max(c.created_at) from came c) as at)
+then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, coalesce((select max(c.created_at) from came c), sqlc.narg(at)::timestamptz) as at)
 select count(*) filter (where x.open = 0 and x.is_mine) as closed, count(*) filter (where x.open > 0) as still_open, count(*) filter (where x.open > 0 and x.is_mine) as partly
 from (select (n.backorder_id is not null)::boolean as is_mine, b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id and m.id <= t.last), 0)
     - coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= t.at), 0) as open
   from stock.backorder b cross join then_ t left join mine n on n.backorder_id = b.id
   where b.shop_id = sqlc.arg(shop)::bigint and (b.product_id in (select c.product_id from came c) or b.product_id = any (sqlc.arg(others)::bigint[])) and (b.created_at <= t.at or n.backorder_id is not null)) x;
+
+-- name: TakenOutAgain :one
+-- Of the backorders that these requests filled: how many had some of it taken out of its lot again, and how many of those wait now.
+select count(*) as lines, count(*) filter (where o.qty > 0) as waits
+from (select distinct m.backorder_id from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.filled_by = any (sqlc.arg(refs)::text[]) and m.type = 'void') v
+  left join stock.backorder_left o on o.shop_id = sqlc.arg(shop)::bigint and o.backorder_id = v.backorder_id;
 
 -- name: TakenBySameLines :many
 -- What each line of a bill that filled a backorder from one of these lots took of that lot in all, less what was undone. Backorder 0: when the bill came. Of what was undone only what customers brought back is left, so those come before the others.
