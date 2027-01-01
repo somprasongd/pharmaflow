@@ -87,6 +87,10 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 		if err != nil {
 			return err
 		}
+		same, err := s.sameHeld(ctx, r, lots)
+		if err != nil {
+			return err
+		}
 		units, err := catalog.UnitsOf(ctx, r, products)
 		if err != nil {
 			return err
@@ -106,7 +110,7 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 			if !ok { // one that is left out would look as if nothing had filled it
 				return fmt.Errorf("stock: nobody knows product %d of backorder %d", f.ProductID, f.BackorderID)
 			}
-			to, because := undoesTo(f)
+			to, because := undoesTo(f, same)
 			one := stockapi.BackorderFill{Id: f.ID, ProductId: f.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, Qty: f.Qty, LotNo: known(f.LotNo), ExpiresOn: known(f.Expires), IsExpired: f.IsExpired,
 				SoldAt: f.SoldAt.Time, FilledAt: f.CreatedAt.Time, UndoesTo: to, HeldBecause: because, IsMerged: isMerged[f.ProductID]}
 			if u := undoable(can, f); len(u) > 0 {
@@ -138,16 +142,19 @@ func undoable(can []unfill, f stockdb.ReadFillsRow) []unfill {
 	return slices.DeleteFunc(slices.Clone(can), func(u unfill) bool { return u.backorder != f.BackorderID || u.lot != f.LotID || u.by != f.FilledBy })
 }
 
-// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over, or all that is left of the lot or of one that says the same is kept apart, or was when its receipt was voided. Nobody would look at them again.
-func undoesTo(f stockdb.ReadFillsRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) {
+// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over, or all that is left of the lot or of one that says the same is kept apart, or was when its receipt was voided. same: from sameHeld. Nobody would look at them again.
+func undoesTo(f stockdb.ReadFillsRow, same []stockdb.SameHeldRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) {
+	has := func(isNow bool) bool {
+		return slices.ContainsFunc(same, func(o stockdb.SameHeldRow) bool { return o.Of == f.LotID && o.IsNow == isNow })
+	}
 	switch {
 	case f.IsExpired:
 		return stockapi.LotPart(Quarantined), new(stockapi.LotExpired)
 	case f.IsHeld:
 		return stockapi.LotPart(Quarantined), new(stockapi.LotHeld)
-	case f.IsSameHeld:
+	case has(true):
 		return stockapi.LotPart(Quarantined), new(stockapi.SameLotHeld)
-	case f.WasSameHeld:
+	case has(false):
 		return stockapi.LotPart(Quarantined), new(stockapi.SameLotWasHeld)
 	}
 	return stockapi.LotPart(Sellable), nil
@@ -209,7 +216,11 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 		if found, err = q.ReadFills(ctx, this); err != nil { // as the lot is now
 			return err
 		}
-		to, because := undoesTo(found[0])
+		same, err := s.sameHeld(ctx, tx, lots)
+		if err != nil {
+			return err
+		}
+		to, because := undoesTo(found[0], same)
 		if can[0].qty != in.Qty || to != in.To { // not what they saw
 			where := "กลับไปขายได้"
 			if because != nil {

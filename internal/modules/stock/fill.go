@@ -157,11 +157,13 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 	// What was sold first is for the fewest documents, so it goes first: whatever came back first, no later one is left with goods that it cannot speak for.
 	slices.SortStableFunc(back, func(a, b stockdb.CameBackApartRow) int { return strings.Compare(a.SoldOn, b.SoldOn) })
 	all, now := map[int64]int64{}, []said{} // now: what each lot said, until it is voided
-	moved := map[int64]int64{}              // by lot, how many of what it said are apart already, less those that people had moved before it said anything. After it is voided: how many of them were
+	// By the lots of a product in one receipt, as nobody is told of which one to move it: how many of what they said are apart already, less those that people had moved before they said anything. After they are voided: how many of them were.
+	moved, with := map[int64]int64{}, map[int64]int64{} // with: that of a lot
 	for n := range lots {
-		l, isFree, told := &lots[n], false, map[int64]int64{} // told: by lot, before this
+		l, isFree, told, sum := &lots[n], false, map[int64]int64{}, map[int64]int64{} // told: by lot, before this. sum: by its receipt
+		with[l.LotID] = l.CameWith
 		for _, s := range now {
-			told[s.lot.LotID] += s.qty
+			told[s.lot.LotID], sum[s.lot.CameWith] = told[s.lot.LotID]+s.qty, sum[s.lot.CameWith]+s.qty
 		}
 		now = slices.DeleteFunc(now, func(s said) bool {
 			isVoided := s.lot.Voided > 0 && s.lot.Voided < l.Came
@@ -169,10 +171,10 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 			if isOver {
 				s.of.Qty, isFree = s.of.Qty+s.qty, true
 			}
-			if lot := s.lot.LotID; isVoided && told[lot] > 0 {
-				moved[lot], told[lot] = max(0, min(told[lot], moved[lot]+s.lot.MovedAtVoid)), 0
+			if its := s.lot.CameWith; isVoided && sum[its] > 0 {
+				moved[its], sum[its] = max(0, min(sum[its], moved[its]+s.lot.MovedAtVoid)), 0
 			} else if isOver {
-				told[lot] = max(0, told[lot]-s.qty)
+				told[s.lot.LotID], sum[its] = told[s.lot.LotID]-s.qty, max(0, sum[its]-s.qty)
 			}
 			return isOver
 		})
@@ -185,20 +187,27 @@ func ToKeepApart(ctx context.Context, r db.Reader, products []int64, refs []stri
 				}
 			}
 		}
-		if told[l.LotID] == 0 {
-			moved[l.LotID] = -l.Moved
+		if sum[l.CameWith] == 0 {
+			moved[l.CameWith] = -l.Moved
 		}
-		for _, part := range []Status{Quarantined, ToDestroy} { // a lot that has nothing of it has no source
-			for _, lot := range from[Place{receiptLine(l.Ref), part}].Lots {
-				for i := len(back) - 1; i >= 0 && len(l.Fills) == 0; i-- { // what was sold last is what a receipt said most likely
-					b := &back[i]
-					if some := min(b.Qty, l.Kept, moved[lot]); some > 0 && b.ProductID == l.ProductID && !b.CreatedAt.Time.After(l.CreatedAt.Time) {
-						b.Qty, l.Kept, moved[lot], moved[l.LotID], now = b.Qty-some, l.Kept-some, moved[lot]-some, moved[l.LotID]+some, append(now, said{l, b, some})
+		for j := n; j < len(lots) && l.LotID == l.CameWith && len(l.Fills) == 0; j++ { // the first of a receipt: what stays apart of all of its lots goes before what any of them has for sale
+			o := &lots[j]
+			if o.CameWith != l.CameWith || o.Kept == 0 || len(o.Fills) > 0 {
+				continue
+			}
+			for _, part := range []Status{Quarantined, ToDestroy} { // a lot that has nothing of it has no source
+				for _, lot := range from[Place{receiptLine(o.Ref), part}].Lots {
+					was := with[lot]
+					for i := len(back) - 1; i >= 0; i-- { // what was sold last is what a receipt said most likely
+						b := &back[i]
+						if some := min(b.Qty, o.Kept, moved[was]); some > 0 && b.ProductID == o.ProductID && !b.CreatedAt.Time.After(o.CreatedAt.Time) {
+							b.Qty, o.Kept, moved[was], moved[l.CameWith], now = b.Qty-some, o.Kept-some, moved[was]-some, moved[l.CameWith]+some, append(now, said{o, b, some})
+						}
 					}
 				}
 			}
 		}
-		l.Qty -= max(0, told[l.LotID]-moved[l.LotID]-l.Moved) // nobody has moved that yet
+		l.Qty -= max(0, min(told[l.LotID], sum[l.CameWith]-moved[l.CameWith]-l.Moved)) // nobody has moved that yet
 		for i := range back {
 			b := &back[i]
 			if some := min(b.Qty, l.Qty); some > 0 && fits(l, b) {

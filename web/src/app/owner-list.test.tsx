@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
+import type { BackorderEnd, OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
 import { OwnerList } from '@/features/bills/owner-list'
 import { weekTo } from '@/features/bills/owner-words'
 import { askWords } from '@/features/sale/sale-words'
@@ -317,4 +317,21 @@ test('BIL-01/S256 who sold below cost goes from the choice of sellers with the r
   expect(options('คนขาย')).toEqual(['ทุกคน', 'สมมติ หนึ่ง', 'สมมติ สอง'])
   await push('ถอนสิทธิ์')
   expect(options('คนขาย')).toEqual(['ทุกคน', 'สมมติ สอง'])
+})
+
+const ended: BackorderEnd = { id: 30, backorderId: 7, at: '2026-12-28T03:00:00Z', staffId: 2, staffName: 'สมมติ สอง', productId: 3, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', soldAt: '2026-12-27T03:00:00Z', qty: 1200, reason: 'นับผิด สมมติ', canUndoQty: 0 }
+test('BUY-04/S106 who said that no receipt will come, or took it back, of what, how many, when and why, also with the next page', async () => {
+  const backorderEnds = { count: 1234, latest: [{ ...ended, id: 31, undoes: 30, qty: 1100, staffId: 9, staffName: null, reason: 'เลิกผิด สมมติ' }, ended] }
+  list = (params) => ({ items: [item(params.has('page') ? 1 : 2)], people: [person(2)], ...days, ...(!params.has('page') && { next: '9.2', backorderEnds }) })
+  await open()
+  await push('ดูเพิ่ม')
+  const what = 'Made-up A 1 สมมติขาย 27 ธ.ค. 2569 10:00'
+  expect(rowsOf('เลิกค้างรับเข้า')).toEqual([[what, 'ย้อนการเลิก 1,100 เม็ด', 'ไม่ทราบชื่อ (เลข 9)28 ธ.ค. 2569 10:00', 'เลิกผิด สมมติ'], [what, 'เลิกค้าง 1,200 เม็ด', 'สมมติ สอง28 ธ.ค. 2569 10:00', 'นับผิด สมมติ']])
+  expect(main()).toContain('แสดง 2 ครั้งล่าสุดจาก 1,234 ครั้ง')
+  list = () => ({ items: [], people: [], ...days, backorderEnds: { count: 2, latest: [ended, { ...ended, id: 29 }] } })
+  await pick('ถึงวันที่', '2026-12-10')
+  expect([rowsOf('เลิกค้างรับเข้า').length, main().includes('ครั้งล่าสุดจาก')]).toEqual([2, false])
+  list = () => ({ items: [], people: [], ...days, backorderEnds: { count: 0, latest: [] } })
+  await pick('ถึงวันที่', '2026-12-11')
+  expect(main()).not.toContain('เลิกค้างรับเข้า')
 })

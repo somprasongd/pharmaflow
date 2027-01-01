@@ -44,6 +44,7 @@ func TestWhatCustomersBroughtBackStaysApart(t *testing.T) {
 		}
 		return lines
 	}
+	undone := strings.Replace(undo, "'sellable'", "'quarantined'", 1) + "; " + strings.Replace(byHand{1, 6, "sellable", "quarantined"}.sql(), "gen_random_uuid()", "(select event_id from stock.backorder_undo)", 1)
 	aside, again := byHand{1, 4, "sellable", "quarantined"}, byHand{1, 4, "quarantined", "sellable"}
 	for _, c := range []struct {
 		name  string
@@ -64,6 +65,11 @@ func TestWhatCustomersBroughtBackStaysApart(t *testing.T) {
 		{"BUY-05/S53 somebody had said it of the first", []any{back, late(bill(10)...), press(1), aside, correct(1), press(2), billOf(bill(5)...)}, "[] press [{1 4}] [] press [] []", "[{1 4}] [] []"},
 		{"BUY-05/S54 what was apart before is something else", []any{back, late(bill(10)...), byHand{1, 3, "sellable", "quarantined"}, press(1), correct(1), press(2), billOf(bill(5)...)}, "[] press [{1 1}] [] press [{1 1}] [{1 3}]", "[{1 1}] [{1 1}] [{1 3}]"},
 		{"BUY-05/S52 voided and typed again, so all of it is for sale", []any{back, billOf(bill(10)...), aside, void(1), billOf(bill(10)...)}, "[{1 4}] [{1 4}]", "[{1 4}] [{1 4}]"},
+		{"BUY-04/S119 it was moved from the other lot", []any{back, billOf(bill(10, 10)...), byHand{2, 4, "sellable", "quarantined"}, correct(1), correct(2)}, "[{1 4}] [] []", "[{1 4}] [] []"},
+		{"BUY-04/S119 the other lot was apart before", []any{back, late(bill(10, 10)...), byHand{2, 3, "sellable", "quarantined"}, press(1), correct(1), press(2)}, "[] press [{1 4}] [] press [{1 4}]", "[{1 4}] [{1 4}]"},
+		{"BUY-04/S120 the program held what was undone, and a pharmacist let that out", []any{back, billOf(bill(20)...), aside, undone, byHand{1, 6, "quarantined", "sellable"}, correct(1)}, "[{1 4}] []", "[{1 4}] []"},
+		{"BUY-04/S120 a customer brought more back, and that was let out", []any{back, billOf(bill(20)...), aside, sale(2), "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'quarantined', 2, 'return', 'sale.made_up:77', 'x')", byHand{1, 2, "quarantined", "sellable"}, correct(1)}, "[{1 4}] []", "[{1 4}] []"},
+		{"BUY-04/S120 and one more than that", []any{back, billOf(bill(20)...), aside, undone, byHand{1, 7, "quarantined", "sellable"}, correct(1)}, "[{1 4}] [{1 1}]", "[{1 4}] [{1 1}]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, pool := checking(t)

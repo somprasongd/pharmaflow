@@ -6084,7 +6084,8 @@ components:
         toDestroy: { type: integer, format: int32 }
         moves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, description: "Up to 5, the newest first. Nobody knows which of them what is left came with" }
         hasMoreMoves: { type: boolean, description: "listLotMoves has the others" }
-        sameLotMoves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, x-go-type-skip-optional-pointer: true, description: "Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released" }
+        sameLotMoves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, x-go-type-skip-optional-pointer: true, description: "Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released" }
+        hasMoreSameLotMoves: { type: boolean, x-go-type-skip-optional-pointer: true, description: "There are more of sameLotMoves, which nothing lists" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]

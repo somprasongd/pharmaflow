@@ -102,6 +102,20 @@ func TestHeldLots(t *testing.T) {
 	equal(t, "BIL-03/S87 nobody knows why it came back", s.move(t, owner, back(19, 3, 1))+told(s.movesPage(t, 3, nil).Moves), "<nil>?>quarantined 1"+by+"ลูกค้าคืนสินค้า sale.sale_return_line:19 of 6 ? RF-2 unchecked ? unknown true")
 }
 
+func TestWhyTheSameLotIsHeldAfterManyReturns(t *testing.T) {
+	for returns, want := range map[int]string{4: "true 5 false", 6: "true 5 true"} {
+		s, pool := holding(t, in(1, 1, 5, nil), in(2, 1, 5, nil))
+		run(t, pool, "update stock.lot set lot_no = 'MADE-UP 1'")
+		s = s.Telling(func(context.Context, db.Reader, []int64) (map[int64]CustomerReturn, error) { return nil, nil })
+		equal(t, "held", s.moved(t, owner, 1, 1, sell, hold, 1, "x1")+s.moved(t, owner, 2, 2, sell, hold, 5, "ถูกเรียกคืน สมมติ"), "12")
+		for n := range returns {
+			equal(t, "back", s.move(t, owner, Movement{Ref: fmt.Sprint("sale.sale_return_line:", n+1), Type: Return, Lot: 2, To: Quarantined, Qty: 1, Reason: "x"}), "<nil>")
+		}
+		l := s.heldPage(t, owner, nil).Lots[0]
+		equal(t, fmt.Sprint("BUY-04/S118 after returns: ", returns), fmt.Sprint(strings.HasPrefix(told(l.SameLotMoves), "sellable>quarantined 5 สมมติ เจ้าของ ถูกเรียกคืน"), " ", len(l.SameLotMoves), " ", l.HasMoreSameLotMoves), want)
+	}
+}
+
 func TestHeldPages(t *testing.T) {
 	s, pool := holding(t)
 	run(t, pool, `insert into stock.lot (shop_id, product_id) select 1, 1 from generate_series(1, 101);

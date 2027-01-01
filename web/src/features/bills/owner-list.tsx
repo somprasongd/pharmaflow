@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import type { ListForOwnerParams, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift } from '@/api/api.gen.schemas'
+import type { BackorderEnd, ListForOwnerParams, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift } from '@/api/api.gen.schemas'
 import { getListForOwnerQueryKey, listForOwner } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -13,7 +13,7 @@ import { DateField, SelectField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { called, count, satang } from '@/ui/said'
-import { UNKNOWN } from '@/ui/unknown'
+import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
 import { cameWords, claimOf, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
@@ -140,7 +140,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   if (code === 'forbidden') return null
 
   const its = (one: OwnerListPerson['topic']) => last?.people.filter(({ topic }) => topic === one) ?? []
-  const { asked: perSeller = [], shifts } = data?.pages[0] ?? {}
+  const { asked: perSeller = [], shifts, backorderEnds: ends } = data?.pages[0] ?? {}
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
@@ -152,6 +152,8 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า หรือมีสินค้าที่เซิร์ฟเวอร์ไม่รู้จัก ไม่ได้แปลว่าถามแล้ว · ${ofAll}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
       <Sums title="รอบที่โปรแกรมเปิดให้" columns={opened} rows={shifts?.latest ?? []} rowKey={({ id }) => `${id}`} onSelect={onShift}
         note={`ไม่มีใครเปิดรอบก่อนรับเงินบิลแรก จึงไม่ทราบเงินเริ่มต้นจนกว่าจะมีคนนับ · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะรอบที่เปิดในชื่อคุณ${shifts && shifts.count > shifts.latest.length ? ` · แสดง ${count(shifts.latest.length)} รอบล่าสุดจาก ${count(shifts.count)} รอบ เลือกช่วงวันให้สั้นลงเพื่อดูรอบอื่น` : ''}`} />
+      <Sums title="เลิกค้างรับเข้า" columns={endings} rows={ends?.latest ?? []} rowKey={({ id }) => `${id}`}
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${ends && ends.count > ends.latest.length ? ` · แสดง ${count(ends.latest.length)} ครั้งล่าสุดจาก ${count(ends.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {!rows && !error ? 'กำลังโหลด…' : last && rows && `${typed.from || typed.to ? '' : '7 วันล่าสุด · '}${formatDate(last.from)} ถึง ${formatDate(last.to)} · โหลดแล้ว ${count(rows.length)} ข้อ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
@@ -229,6 +231,14 @@ const opened = shift.columns([
   shift.display({ id: 'at', header: 'เครื่องและเวลาที่เปิด', cell: ({ row: { original: { deviceName, openedAt, receivedAt } } }) => <span className="wrap-anywhere">{deviceName}<Under>{formatDateTime(openedAt)}</Under>{cameWords({ soldAt: openedAt, receivedAt }) && <Under>{cameWords({ soldAt: openedAt, receivedAt })}</Under>}</span> }),
   shift.display({ id: 'who', header: 'เปิดในชื่อ', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}</span> }),
   shift.display({ id: 'counted', header: 'เงินเริ่มต้น', cell: ({ row: { original: { isCounted } } }) => (isCounted ? 'มีคนนับหลังเปิดแล้ว' : 'ยังไม่ได้รับว่ามีการนับ') }),
+])
+
+const end = columnsOf<BackorderEnd>()
+const endings = end.columns([
+  end.display({ id: 'what', header: 'สินค้า', cell: ({ row: { original } }) => <span className="wrap-anywhere">{productName(original)}<Under>ขาย {formatDateTime(original.soldAt)}</Under></span> }),
+  end.display({ id: 'qty', header: 'เลิกหรือย้อน', cell: ({ row: { original: { undoes, qty, baseUnit } } }) => `${undoes === undefined ? 'เลิกค้าง' : 'ย้อนการเลิก'} ${count(qty)} ${baseUnit}` }),
+  end.display({ id: 'who', header: 'ใคร เมื่อไร', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}<Under>{formatDateTime(original.at)}</Under></span> }),
+  end.accessor('reason', { header: 'เหตุผล', cell: ({ getValue }) => <span className="wrap-anywhere whitespace-normal">{getValue()}</span> }),
 ])
 
 const item = columnsOf<OwnerListItem>()

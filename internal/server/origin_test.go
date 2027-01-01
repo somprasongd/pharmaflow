@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -233,6 +234,82 @@ func TestWhyItWasKeptApart(t *testing.T) {
 					t.Errorf("BUY-05/S50 %s, %s: %v, want the time %s", cause.name, times.name, o, first)
 				}
 			}
+		}
+	}
+}
+
+// A lot was recalled and its receipt is void. Somebody takes back that goods were of another lot with the number: they may be sold only when what came in place of the recalled ones was released.
+func TestWhichReleaseCountsForTheSameLot(t *testing.T) {
+	r := receiving(t)
+	r.exec(t, "update org.staff set license_no = 'ภ.0' where id = 1; update org.staff_shop set role = 'pharmacist' where staff_id = 1")
+	hold := func(id int64, qty int) { r.move(t, r.lot(t, id, 1), "sellable", "quarantined", qty, "สมมติ") }
+	release := func(id int64, line, qty int) {
+		r.move(t, r.lot(t, id, line), "quarantined", "sellable", qty, "สมมติ")
+	}
+	void := func(id int64) {
+		r.ask(t, r.as(boss), "POST", fmt.Sprintf("/goods-receipts/%d/void", id), map[string]any{"reason": "สมมติ"}, nil)
+	}
+	with := func(fields map[string]any) func(typedLines) typedLines {
+		return func(l typedLines) typedLines { maps.Copy(l[0], fields); return l }
+	}
+	another := func(isBefore bool) func(string, int64) {
+		return func(no string, d int64) {
+			a := r.comes(t, typed(no, 4, nil))
+			if hold(a, 4); isBefore {
+				a = r.again(t, a, false, nil)
+			}
+			if void(d); !isBefore {
+				a = r.again(t, a, false, nil)
+			}
+			release(a, 1, 1)
+		}
+	}
+	later := func(held, out int, isTwice bool) func(string, int64) {
+		return func(_ string, d int64) {
+			d = r.again(t, d, false, with(map[string]any{"qty": 10, "lineTotal": 10000}))
+			if hold(d, held); isTwice {
+				d = r.again(t, d, false, nil)
+			}
+			release(d, 1, out)
+		}
+	}
+	const free, was = "sellable ", "quarantined same_lot_was_held"
+	for n, c := range []struct {
+		name string
+		do   func(no string, d int64) // d: 4 of the lot, all of them recalled
+		want string
+	}{
+		{"corrected twice", func(_ string, d int64) { release(r.again(t, r.again(t, d, false, nil), false, nil), 1, 1) }, free},
+		{"another number, and then another day", func(no string, d int64) {
+			release(r.again(t, r.again(t, d, false, with(map[string]any{"lotNo": no + "x"})), false, with(map[string]any{"expiresOn": "2099-01-01"})), 1, 1)
+		}, free},
+		{"another number and price", func(no string, d int64) {
+			release(r.again(t, d, false, with(map[string]any{"lotNo": no + "x", "lineTotal": 4001})), 1, 1)
+		}, was},
+		{"two lines that may be it", func(no string, d int64) {
+			d = r.again(t, d, false, func(typedLines) typedLines { return typedLines{typed(no+"x", 4, nil), typed(no+"y", 4, nil)} })
+			release(d, 1, 4)
+			release(d, 2, 4)
+		}, was},
+		{"another receipt, corrected before", another(true), was},
+		{"another receipt, corrected after", another(false), was},
+		{"what was held later", later(2, 2, false), was},
+		{"more than what was held later", later(2, 3, false), free},
+		{"what was held between two corrections", later(3, 3, true), was},
+		{"more than that", later(3, 4, true), free},
+	} {
+		no := fmt.Sprint("MADE-UP ", n)
+		r.exec(t, fmt.Sprintf("insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) values (1, 'sale.sale_line:%d', 1, 3, 'short', '2026-02-01T03:00Z')", 1000+n))
+		r.comes(t, typed(no, 3, nil))
+		d := r.comes(t, typed(no, 4, nil))
+		hold(d, 4)
+		c.do(no, d)
+		var page struct {
+			Fills []struct{ LotNo, UndoesTo, HeldBecause string }
+		}
+		r.ask(t, r.as(boss), "GET", "/backorder-fills", nil, &page)
+		if got := page.Fills[0]; got.LotNo != no || got.UndoesTo+" "+got.HeldBecause != c.want {
+			t.Errorf("BUY-04/S118 %s: %v, want %s", c.name, got, c.want)
 		}
 	}
 }
