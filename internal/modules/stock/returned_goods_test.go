@@ -35,8 +35,8 @@ func TestChooseALotAfterGoodsCameBack(t *testing.T) {
 		return fmt.Sprint(out.ToKeepApart)
 	}
 	back(1, UnfilledOf{Unfilled{"sale.sale_line:1", 3, 3}, 99}) // as a device without a server says it, with the lot
-	equal(t, "BUY-04/S115 the lot that somebody chose", chooses(1, 1, 1, 1), "3")
-	equal(t, "BUY-04/S115 another lot, and what was said already", chooses(2, 2, 2, 1), "0")
+	equal(t, "BUY-04/S116 the lot that somebody chose", chooses(1, 1, 1, 1), "3")
+	equal(t, "BUY-04/S116 another lot, and what was said already", chooses(2, 2, 2, 1), "0")
 	back(2, UnfilledOf{Unfilled{"sale.sale_line:1", 1, 1}, 99})
 	equal(t, "BUY-04/S112 only what came back since", chooses(3, 2, 1, 1), "1")
 	equal(t, "BUY-04/S112 sent again, after the others", chooses(1, 1, 1, 1)+" "+chooses(2, 2, 2, 1)+" "+chooses(3, 2, 1, 1), "3 0 1")
@@ -133,7 +133,7 @@ func TestOneBillReadsOnlyItsOwnMovements(t *testing.T) {
 				continue
 			}
 			if how := plan[min(i+1, len(plan)-1)]; !strings.Contains(how, "Index Cond") || !strings.Contains(how, "ref = ") && !strings.Contains(how, "lot_id = ") && !strings.Contains(how, "backorder_id = ") {
-				t.Errorf("BUY-04/S116 %s:\n%s", name, strings.Join(plan, "\n"))
+				t.Errorf("BUY-04/S117 %s:\n%s", name, strings.Join(plan, "\n"))
 			}
 		}
 	}
