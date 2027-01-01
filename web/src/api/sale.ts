@@ -39,8 +39,10 @@ import type {
   BillSeries,
   BillSeriesAsked,
   CustomerBillPage,
+  CustomerSet,
   DrugSet,
   GateReasons,
+  GetCustomerSetParams,
   GetDrugSetParams,
   GetKeptGateReasonsParams,
   GetKeptLabelsParams,
@@ -2101,7 +2103,7 @@ export const getListForOwnerUrl = (params?: ListForOwnerParams,) => {
 }
 
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. And it has the lots that people chose for what was sold before it came in although the program had something against them. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export const listForOwner = async (params?: ListForOwnerParams, options?: RequestInit): Promise<listForOwnerResponse> => {
@@ -2157,7 +2159,7 @@ export type ListForOwnerQueryError = ProblemResponse
 
 
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. And it has the lots that people chose for what was sold before it came in although the program had something against them. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -2171,7 +2173,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. And it has the lots that people chose for what was sold before it came in although the program had something against them. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -2185,7 +2187,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. And it has the lots that people chose for what was sold before it came in although the program had something against them. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -2193,7 +2195,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. And it has the lots that people chose for what was sold before it came in although the program had something against them. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -3183,6 +3185,153 @@ export function useGetDrugSet<TData = Awaited<ReturnType<typeof getDrugSet>>, TE
   const queryOptions = getGetDrugSetQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDrugSet>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getCustomerSetResponse200 = {
+  data: CustomerSet
+  status: 200
+}
+
+export type getCustomerSetResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCustomerSetResponseSuccess = (getCustomerSetResponse200) & {
+  headers: Headers;
+};
+export type getCustomerSetResponseError = (getCustomerSetResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCustomerSetResponse = (getCustomerSetResponseSuccess | getCustomerSetResponseError)
+
+export const getGetCustomerSetUrl = (params?: GetCustomerSetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/sale-set/customers?${stringifiedParams}` : `/api/sale-set/customers`
+}
+
+/**
+ * Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy: this device is asking already.
+ * @summary The customers that this device can find without the server, for whoever may ask for the set to sell with
+ */
+export const getCustomerSet = async (params?: GetCustomerSetParams, options?: RequestInit): Promise<getCustomerSetResponse> => {
+
+  const res = await fetch(getGetCustomerSetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getCustomerSetResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getCustomerSetResponse
+}
+
+
+
+
+
+export const getGetCustomerSetQueryKey = (params?: GetCustomerSetParams,) => {
+    const queryKey = [
+    `/api/sale-set/customers`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getCustomerSet>>, ProblemResponse>;
+    }
+
+
+export const getGetCustomerSetQueryOptions = <TData = Awaited<ReturnType<typeof getCustomerSet>>, TError = ProblemResponse>(params?: GetCustomerSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCustomerSetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCustomerSet>>> = ({ signal }) => getCustomerSet(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> }
+}
+
+export type GetCustomerSetQueryResult = NonNullable<Awaited<ReturnType<typeof getCustomerSet>>>
+export type GetCustomerSetQueryError = ProblemResponse
+
+
+/**
+ * Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy: this device is asking already.
+ * @summary The customers that this device can find without the server, for whoever may ask for the set to sell with
+ */
+export function useGetCustomerSet<TData = Awaited<ReturnType<typeof getCustomerSet>>, TError = ProblemResponse>(
+ params: undefined |  GetCustomerSetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCustomerSet>>,
+          TError,
+          Awaited<ReturnType<typeof getCustomerSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> }
+/**
+ * Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy: this device is asking already.
+ * @summary The customers that this device can find without the server, for whoever may ask for the set to sell with
+ */
+export function useGetCustomerSet<TData = Awaited<ReturnType<typeof getCustomerSet>>, TError = ProblemResponse>(
+ params?: GetCustomerSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCustomerSet>>,
+          TError,
+          Awaited<ReturnType<typeof getCustomerSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> }
+/**
+ * Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy: this device is asking already.
+ * @summary The customers that this device can find without the server, for whoever may ask for the set to sell with
+ */
+export function useGetCustomerSet<TData = Awaited<ReturnType<typeof getCustomerSet>>, TError = ProblemResponse>(
+ params?: GetCustomerSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> }
+/**
+ * Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget what it kept. 429 sale_set_busy: this device is asking already.
+ * @summary The customers that this device can find without the server, for whoever may ask for the set to sell with
+ */
+export function useGetCustomerSet<TData = Awaited<ReturnType<typeof getCustomerSet>>, TError = ProblemResponse>(
+ params?: GetCustomerSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCustomerSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> } {
+
+  const queryOptions = getGetCustomerSetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCustomerSet>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

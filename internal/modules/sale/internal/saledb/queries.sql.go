@@ -1527,6 +1527,42 @@ func (q *Queries) CountsOfCutShifts(ctx context.Context, arg CountsOfCutShiftsPa
 	return items, nil
 }
 
+const customersSince = `-- name: CustomersSince :many
+select c.customer_key, max(s.listed_at)::timestamptz as last_at from sale.sale s join sale.sale_customer c on c.shop_id = s.shop_id and c.sale_id = s.id
+where s.shop_id = $1::bigint and s.listed_at >= $2::timestamptz group by c.customer_key
+`
+
+type CustomersSinceParams struct {
+	Shop  int64
+	Since pgtype.Timestamptz
+}
+
+type CustomersSinceRow struct {
+	CustomerKey pgtype.UUID
+	LastAt      pgtype.Timestamptz
+}
+
+// Who took or bought something in this shop since then, and when last.
+func (q *Queries) CustomersSince(ctx context.Context, arg CustomersSinceParams) ([]CustomersSinceRow, error) {
+	rows, err := q.db.Query(ctx, customersSince, arg.Shop, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomersSinceRow
+	for rows.Next() {
+		var i CustomersSinceRow
+		if err := rows.Scan(&i.CustomerKey, &i.LastAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const entryParties = `-- name: EntryParties :many
 select s.parties, s.has_all_parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
 union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2

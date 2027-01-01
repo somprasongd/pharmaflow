@@ -2055,7 +2055,7 @@ export const getEndBackorderUrl = (id: number,) => {
 }
 
 /**
- * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer. 404 backorder_not_found also for one of another shop. 422 names the fields
+ * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer, or 409 end_undone when somebody took it back since, and nothing ends twice. 404 backorder_not_found also for one of another shop. 422 names the fields
  * @summary Say that no receipt will bring in what was sold before it was here
  */
 export const endBackorder = async (id: number,
@@ -2116,7 +2116,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type EndBackorderMutationVariables = {id: number;data: BackorderEndRequest}
 
     /**
- * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer. 404 backorder_not_found also for one of another shop. 422 names the fields
+ * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer, or 409 end_undone when somebody took it back since, and nothing ends twice. 404 backorder_not_found also for one of another shop. 422 names the fields
  * @summary Say that no receipt will bring in what was sold before it was here
  */
 export const useEndBackorder = <TError = BackorderConflict | ProblemResponse,

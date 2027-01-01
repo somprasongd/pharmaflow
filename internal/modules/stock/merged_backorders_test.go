@@ -189,6 +189,8 @@ func TestMergedAgainAsAnotherUnit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	_, _ = fmt.Sscan(rows(t, pool, "select id::text from stock.stock_movement where filled_by like 'stock.backorder\\_fill:%' and type = 'sale'"), &first)
+	equal(t, "BUY-04/S121 BUY-04/S125 the choice taken out again, in the unit that was sold", s.undoes(t, owner, 4, first, 2, "ผิดล็อต สมมติ")+"|"+s.chosen(t, owner, nil), "sellable|1, 1 สมมติ เจ้าของ 2 - 03-09 2026-03-01 2 2 [undone_by_hand]")
 }
 
 func TestToKeepApartOfWhatIsMerged(t *testing.T) {

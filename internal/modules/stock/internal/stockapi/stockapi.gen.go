@@ -224,7 +224,7 @@ type BackorderBill struct {
 
 // BackorderConflict defines model for BackorderConflict.
 type BackorderConflict struct {
-	// Available Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone
+	// Available Of backorder_filled, fill_undone and end_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone
 	Available *int32 `json:"available,omitempty"`
 
 	// Code As in Problem

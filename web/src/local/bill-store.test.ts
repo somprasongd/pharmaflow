@@ -555,6 +555,24 @@ test('BIL-01/S272 BIL-01/S273 why somebody went past gate 6 or 7 waits next to t
   const old = openStore({ name: page.name, versions: versions.slice(0, 16) }) // of before there were reasons
   expect(await old.inOne('r', [old.db.table('bills')], () => old.db.table('bills').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
 })
+test('CUS-02/S32 a page from before there were customers lets go when a newer one opens, and the bill that it kept is sent and sold after by that one', async () => {
+  const name = `b${++last}`
+  const old = openStore({ name, versions: versions.slice(0, versions.findIndex((v) => 'customers' in v)) })
+  const page = await ready()
+  const bill = await soldBill(page, 1)
+  await old.inOne('rw', [old.db.table('bills')], () => old.db.table('bills').add(bill))
+  const heard = vi.fn()
+  old.watch(['bills'], heard)
+  await until(() => expect(heard).toHaveBeenCalledTimes(1))
+  const now = open(name) // while the old page is still there
+  await now.take()
+  await until(() => expect(heard).toHaveBeenCalledTimes(2))
+  expect(await old.inOne('r', [old.db.table('bills')], () => old.db.table('bills').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
+  expect((await list(now)).bills).toEqual([bill])
+  await now.give('A2')
+  expect(await soldBill(now, 2)).toMatchObject({ state: 'waiting' })
+  expect((await list(now)).bills).toHaveLength(2)
+})
 test('BIL-01/S276 once this browser is of another shop, device or installation, or of none, the reasons go and the bills stay', async () => {
   const others = { revoked: async (page: Page) => page.sale.belongTo(null), device: async (page: Page) => page.take({ deviceId: 8 }), shop: async (page: Page) => page.take({ shopId: 2 }), installed: async (page: Page) => page.take({ epoch: 'b', installation: uuid(92) }) }
   for (const [what, leave] of Object.entries(others)) {
