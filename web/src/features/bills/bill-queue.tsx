@@ -14,7 +14,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { CloseEntry, type Came } from './close-entry'
 import { entryName, factsOf, hasRecorded, isOnlyReturns, isOnlyUnchecked, whysOf, wordsIn } from './queue-entry'
 
-type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean; /** For whom a printed label was. */ seesPeople?: boolean; /** Not there for who may not open the page of bills. */ onBill?: ((id: number) => void) | undefined }
+type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean; /** For whom a printed label was. */ seesPeople?: boolean; /** All of it. Who does not is told only that there is some. */ seesHealth?: boolean; /** Not there for who may not open the page of bills. */ onBill?: ((id: number) => void) | undefined }
 
 /** What people have to look at about the bills of this shop (docs/design/06-offline-printing.md section 2). */
 export function BillQueue(props: Props) {
@@ -26,11 +26,11 @@ export function BillQueue(props: Props) {
     void client.invalidateQueries({ queryKey: getListPendingQueryKey() })
   }, [client, hasNoRight])
   // Anew with another right: nothing stays that came with the one before.
-  if (!hasNoRight) return <Queue key={`${props.seesCosts}`} {...props} onNoRight={() => setHasNoRight(true)} />
+  if (!hasNoRight) return <Queue key={`${props.seesCosts} ${props.seesHealth}`} {...props} onNoRight={() => setHasNoRight(true)} />
   return <Page title={props.title}><Empty icon={Lock}><p className="font-semibold">คุณไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว จึงดูคิวตรวจบิลไม่ได้</p><p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p></Empty></Page>
 }
 
-function Queue({ title, seesCosts, seesPeople = false, onBill, onNoRight }: Props & { onNoRight: () => void }) {
+function Queue({ title, seesCosts, seesPeople = false, seesHealth = false, onBill, onNoRight }: Props & { onNoRight: () => void }) {
   const client = useQueryClient()
   const said = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(said)
@@ -41,7 +41,7 @@ function Queue({ title, seesCosts, seesPeople = false, onBill, onNoRight }: Prop
   /** The server said so. Nothing says it before somebody tries to close one. */
   const [seesOnlyOwn, setSeesOnlyOwn] = useState(false)
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
-    queryKey: [...getListBillQueueQueryKey(), 'pages', seesCosts],
+    queryKey: [...getListBillQueueQueryKey(), 'pages', seesCosts, seesHealth],
     queryFn: ({ pageParam, signal }) => loaded(listBillQueue(pageParam ? { page: pageParam } : {}, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: '',
     getNextPageParam: (last) => last.next,
@@ -89,7 +89,7 @@ function Queue({ title, seesCosts, seesPeople = false, onBill, onNoRight }: Prop
       {error && <Notice kind={entries ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>ลองใหม่</Button>}>{entries ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดคิวตรวจบิลไม่ได้ จึงไม่ทราบว่ามีรายการหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void fetchNextPage()}>ดูเพิ่ม</Button></div>}
       {open && (
-        <CloseEntry entry={open} seesCosts={seesCosts} seesPeople={seesPeople} onBill={onBill} mayClose={!seesOnlyOwn} onFind={find} onOnlyOwn={() => setSeesOnlyOwn(true)} onNoRight={onNoRight} onClose={close}
+        <CloseEntry entry={open} seesCosts={seesCosts} seesPeople={seesPeople} seesHealth={seesHealth} onBill={onBill} mayClose={!seesOnlyOwn} onFind={find} onOnlyOwn={() => setSeesOnlyOwn(true)} onNoRight={onNoRight} onClose={close}
           focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} />
       )}
     </Page>

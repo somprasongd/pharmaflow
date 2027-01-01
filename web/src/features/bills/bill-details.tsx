@@ -78,7 +78,7 @@ export function BillDetails({ id, rights, seesHealth, onQueue, onNoRight, onClos
             {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
               : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}
           </Part>}
-          {data && code !== 'not_found' && data.hasGateReasons !== undefined && <BillReasons bill={id} has={data.hasGateReasons} seesHealth={seesHealth} rights={rights} />}
+          {data && code !== 'not_found' && data.hasGateReasons !== undefined && <BillReasons of={{ bill: id }} has={data.hasGateReasons} seesHealth={seesHealth} rights={rights} />}
           {/* Anew after a return, which a label has to say. */}
           {data && code !== 'not_found' && (back.data || back.error) && <BillLabels key={back.data?.returns.length} of={{ bill: id, no: data.bill.no }} rights={`${rights} ${!!printer}`} printer={printer} />}
         </div>
