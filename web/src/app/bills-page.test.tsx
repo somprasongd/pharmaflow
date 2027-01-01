@@ -204,6 +204,44 @@ test('BIL-01/S160 BIL-01/S164 who may refund finds what waits, why, and the way 
   expect(location.pathname).toBe('/sale/bill-queue')
 })
 
+const short = (waitsForLots?: boolean) => () => whole(bill(1, { check: { serverTotalSatang: 12000, isWaiting: false, isShort: true } }), { reasons: [{ why: 'short', line: 1 }], waitsForLots })
+
+test('BIL-01/S296 a bill of which the stock only had too few is not told as one without anything', async () => {
+  me.rights = ['sell', 'refund']
+  list = () => ({ bills: [short()().bill, bill(2, { check: { serverTotalSatang: 12050, isWaiting: false } })], ...days })
+  await open()
+  expect([...document.querySelectorAll('tbody tr')].map((row) => [...row.children].at(-1)!.textContent)).toEqual(['ตรวจของไม่พอตอนขาย', 'ตรวจไม่มีที่รอ'])
+})
+
+test('BIL-01/S295 its page says why, that the queue does not have it, and leads who receives goods to what waits', async () => {
+  me.rights = ['sell', 'refund', 'receive-goods', 'view-sales-report']
+  one = short(true)
+  for (const path of ['/sale/bills?bill=1', '/sale/owner-list?bill=1']) {
+    await open(path)
+    const words = find('[role=dialog]').textContent
+    for (const each of ['บิลนี้มีของที่ยังไม่รู้ว่ามาจาก Lot ใด', 'รายการที่ 1: ของในระบบไม่พอ', 'ไม่อยู่ในคิวตรวจบิล']) expect(words, path).toContain(each)
+    expect(words, path).not.toMatch(/รอคนตรวจ|ไปคิวตรวจบิล|คนที่มีสิทธิ์รับเข้า/)
+    await push('ไปแท็บค้างรับเข้า')
+    expect(location.pathname + location.search, path).toBe('/stock/receipts?view=backorders')
+  }
+})
+
+test('BIL-01/S295 who may not receive goods reads who can go on', async () => {
+  me.rights = ['sell', 'refund']
+  one = short(true)
+  await open('/sale/bills?bill=1')
+  const words = find('[role=dialog]').textContent
+  expect([words.includes('คนที่มีสิทธิ์รับเข้าดูต่อได้ที่แท็บค้างรับเข้าในหน้าใบรับ'), words.includes('ไปแท็บค้างรับเข้า'), words.includes('ไปคิวตรวจบิล')]).toEqual([true, false, false])
+})
+
+test('BIL-01/S295 BIL-01/S293 nothing of it waits any more', async () => {
+  me.rights = ['sell', 'refund', 'receive-goods']
+  one = short(false)
+  await open('/sale/bills?bill=1')
+  const words = find('[role=dialog]').textContent
+  expect([words.includes('ตอนนี้ไม่มีรายการค้างรับเข้าแล้ว'), words.includes('รายการที่ 1: ของในระบบไม่พอ'), /ไปแท็บค้างรับเข้า|ไปคิวตรวจบิล|ยังไม่รู้ว่ามาจาก|ส่วนที่ขาดเป็นค้างรับเข้า/.test(words)]).toEqual([true, true, false])
+})
+
 test('BIL-01/S164 BIL-01/S108 every reason has the words of the queue, and without the time of the sale nobody says that the lot had expired by then', async () => {
   me.rights = ['sell', 'refund']
   one = (id) => whole(bill(id), { reasons: [...(id === 1 ? [{ why: 'sold_at_wrong' }] : []), { why: 'expired_when_sold', line: 1 }] })
@@ -234,6 +272,15 @@ test('BIL-01/S151 BIL-01/S165 after a bill the focus is on its row, the next sca
   const length = history.length
   await push('ปิด')
   expect([location.search, history.length]).toEqual(['', length])
+})
+
+test('BIL-01/S151 a scan is read whole also on a machine so slow that the page draws itself again in the middle of the code', async () => {
+  await open()
+  button(no(1)).focus()
+  for (const [i, key] of [...'2000000000039'].entries()) { await press(key, { after: i ? 5 : 300 }); if (i === 7) await pass(300) }
+  await press('Enter', { after: 5 })
+  await until(() => expect(last()).toBe('/api/bills?barcode=2000000000039'))
+  expect([field().value, how()]).toEqual(['2000000000039', 'บาร์โค้ด'])
 })
 
 test('BIL-01/S159 names that did not come are asked for again without leaving the page', async () => {

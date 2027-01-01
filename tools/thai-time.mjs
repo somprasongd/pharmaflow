@@ -39,9 +39,12 @@ export function inThaiTime(root, { tree, changed }, step, goReads) {
     throw e instanceof Refused ? new Refused(`ผ่านใน UTC แต่ไม่ผ่านในเวลาไทย (TZ=${thai.TZ}) ซึ่ง GitHub ใช้:\n${e.message}`) : e
   }), ...more)
   return [
-    // On Windows, Go does not read TZ.
-    go.length && process.platform !== 'win32' && again('การทดสอบ Go ที่เพิ่มหรือแก้', goReads, () => goTests(root, go), go),
-    web.length && again('การทดสอบเว็บที่เพิ่มหรือแก้', () => false, () => webTests(root, web), tree),
-    ...checks(root, thai).filter((c) => c.ofTools && files.includes(c.name)).map((c) => again(c.name, c.reads, async () => { await c.run() })),
-  ].filter(Boolean)
+    // Those of the web come first and alone, as in UTC.
+    [web.length && again('การทดสอบเว็บที่เพิ่มหรือแก้', () => false, () => webTests(root, web), tree)],
+    [
+      // On Windows, Go does not read TZ.
+      go.length && process.platform !== 'win32' && again('การทดสอบ Go ที่เพิ่มหรือแก้', goReads, () => goTests(root, go), go),
+      ...checks(root, thai).filter((c) => c.ofTools && files.includes(c.name)).map((c) => again(c.name, c.reads, async () => { await c.run() })),
+    ],
+  ].map((group) => group.filter(Boolean)).filter((group) => group.length)
 }

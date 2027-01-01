@@ -242,6 +242,18 @@ test.each<[string, LotMove, string[], (string | RegExp)[], LotMove?]>([
   expect(notes()).toEqual(box.map((each) => (typeof each === 'string' ? each : expect.stringMatching(each))))
 })
 
+test.each<[string, LotMove[], LotMove[], string | undefined]>([
+  ['recalled', [move(9)], [move(3, { to: null }), recall], '“ถูกเรียกคืน”'],
+  ['a return, and what was before a correction', [move(9)], [back(5, 'unsellable'), { ...corrected([damaged]), id: 6 }], 'ใบคืน CN-1 สภาพที่ลงไว้: ขายต่อไม่ได้, “เสียหาย”'],
+  ['what this one has of it already', [corrected([damaged])], [damaged], undefined],
+])('BUY-04/S115 before a release the box says why another lot with the same number was kept apart: %s', async (_, moves, sameLotMoves, why) => {
+  lots[''] = { lots: [{ ...held, moves, sameLotMoves }] }
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual(why ? [expect.stringMatching(/^อีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกัน.*ให้ดูของก่อน$/)] : [])
+  if (why) expect(notes()[0]).toContain(`ด้วยเหตุ: ${why} ของนี้`)
+})
+
 test('STK-05/S28 what came back since the page was loaded is there to read, and until then that nobody knows', async () => {
   await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
   lots[''] = { lots: [{ ...held, quarantined: 6, moves: [back(10, 'unsellable'), move(9)] }] }

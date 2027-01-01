@@ -90,6 +90,7 @@ const heldBecause: Record<UndoHeldWhy, string> = {
   lot_expired: ' Lot นี้หมดอายุแล้ว',
   lot_held: 'ของที่เหลือของ Lot นี้ถูกกักหรือรอทำลายอยู่',
   same_lot_held: 'อีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่',
+  same_lot_was_held: 'อีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่ตอนที่ใบรับของ Lot นั้นถูกยกเลิกหรือแก้',
 }
 const whereTo = ({ undoesTo, heldBecause: why }: Goes) => undoesTo === 'quarantined' ? `เข้าที่กัก ${why === 'lot_expired' ? 'ปล่อยกลับไปขายไม่ได้' : 'ขายไม่ได้จนกว่าจะปล่อย'}${why ? ` เพราะ${heldBecause[why]}` : ''}` : 'กลับเข้า Lot นี้และขายได้ทันที'
 /** Whether somebody who undid the wrong one can choose the same goods again. */

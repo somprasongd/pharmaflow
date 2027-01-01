@@ -279,6 +279,103 @@ func TestUndoWhenTheSameLotIsHeld(t *testing.T) {
 	}
 }
 
+// The receipt of the other lot was voided, so nothing of it is here to tell.
+func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
+	lot := func(ref int, qty int32, no string) Receipt {
+		r := on(in(ref, 1, qty, new("2099-01-01")), "2026-03-01")
+		r.LotNo = &no
+		return r
+	}
+	const was = "quarantined same_lot_was_held"
+	for what, c := range map[string]struct {
+		no         string
+		held       int32
+		part       stockapi.LotPart
+		then, want string
+	}{
+		"kept apart":                            {"made-UP1", 4, hold, "void", was},
+		"waited to be destroyed":                {"Made-up 1", 4, waste, "void", was},
+		"some of it could be sold":              {"Made-up 1", 3, hold, "void", "sellable"},
+		"what was not kept apart had been sold": {"Made-up 1", 3, hold, "sell void", was},
+		"released before":                       {"Made-up 1", 4, hold, "release void", "sellable"},
+		"apart in the one in its place too":     {"Made-up 1", 4, hold, "void correct", "quarantined same_lot_held"},
+		"and released there":                    {"Made-up 1", 4, hold, "void correct release", "sellable"},
+		"another one was released":              {"Made-up 1", 4, hold, "void other", was},
+		"another number":                        {"Made-up 2", 4, hold, "void", "sellable"},
+		"and another is now":                    {"Made-up 1", 4, hold, "void again", "quarantined same_lot_held"},
+	} {
+		s, pool, _ := mistaken(t)
+		first, left := int64(0), int32(2)
+		s.soldOn(t, "2026-03-10", out(1, 1, 3))
+		if strings.HasPrefix(c.then, "sell") {
+			s.soldOn(t, "2026-03-10", out(2, 1, 1))
+			left = 0
+		}
+		s.comes(t, lot(1, 3+left, "Made-up 1"))
+		s.stocked(t, lot(2, 4, c.no))
+		moves := func(who db.Actor, lot int64, key byte, from, to stockapi.LotPart, qty int32, why string) {
+			if got := s.moved(t, who, lot, key, from, to, qty, why); strings.Trim(got, "0123456789") != "" {
+				t.Fatalf("%s: %s", what, got)
+			}
+		}
+		moves(owner, 2, 1, sell, c.part, c.held, "ถูกเรียกคืน สมมติ")
+		for key, step := range strings.Fields(c.then) {
+			key := byte(10 + key)
+			switch step {
+			case "void":
+				s.voids(t, 2)
+			case "sell":
+				equal(t, what, s.chooses(t, owner, key, 2, 2, 1), "1")
+			case "release":
+				of := int64(2)
+				if strings.HasPrefix(c.then, "void") {
+					of = 3
+				}
+				moves(druggist, of, key, hold, sell, 1, "ตรวจแล้ว สมมติ")
+			case "correct":
+				goods := []Receipt{lot(3, 4, c.no)}
+				if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+					lots, err := s.Receive(ctx, tx, goods)
+					if err != nil {
+						return err
+					}
+					return s.KeepApart(ctx, tx, goods, lots, []Apart{{0, Quarantined, 4}}, "แก้ใบรับ สมมติ")
+				}); err != nil {
+					t.Fatal(what, err)
+				}
+			case "other", "again":
+				s.stocked(t, lot(3, 4, c.no))
+				moves(owner, 3, key, sell, hold, 4, "กล่องบุบ สมมติ")
+				if step == "other" {
+					moves(druggist, 3, key+50, hold, sell, 4, "ตรวจแล้ว สมมติ")
+				}
+			}
+		}
+		_, _ = fmt.Sscan(rows(t, pool, fillIDs), &first)
+		page, err := s.fills(t.Context(), owner, stockapi.ListBackorderFillsParams{Before: new(first + 1)}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := page.Fills[0]
+		got := string(f.UndoesTo)
+		if f.HeldBecause != nil {
+			got += " " + string(*f.HeldBecause)
+		}
+		equal(t, "BUY-04/S114 before the press: "+what, got, c.want)
+		equal(t, "BUY-04/S114 "+what, s.asksToUndo(t, owner, 99, f.Id, stockapi.BackorderUndoRequest{StaffId: owner.Staff, Qty: 3, To: f.UndoesTo, Reason: "x1"}), string(f.UndoesTo))
+		has(t, pool)
+		said := ""
+		for _, l := range s.heldPage(t, owner, nil).Lots {
+			if l.Id == 1 {
+				said = told(l.SameLotMoves)
+			}
+		}
+		if isTold := strings.Contains(said, "ถูกเรียกคืน สมมติ") || strings.Contains(said, "กล่องบุบ สมมติ"); isTold != (f.UndoesTo == hold) {
+			t.Errorf("BUY-04/S115 why the other one was: %s: %q", what, said)
+		}
+	}
+}
+
 func TestUndoneLotsWithoutANumber(t *testing.T) {
 	for _, expires := range []*string{nil, new("2099-01-01")} {
 		s, pool, _ := mistaken(t)

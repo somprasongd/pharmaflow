@@ -269,10 +269,14 @@ const (
 )
 
 // Whether a pharmacist was on duty in the shop then (gate 3, duty.go), as the devices told org. Of a bill that a device sent with what is, or may be, a dangerous or specially
-// controlled drug, and one of them at most. It stays when more comes later. No device hears of them, and neither says anything of a PIN.
+// controlled drug, and one of the first two at most. It stays when more comes later. No device hears of them, and none says anything of a PIN. The others are of who
+// confirmed gate 4, 6, 7 or 8, or who sold as a pharmacist and needed nobody to. They are there only when somebody was on duty for sure: else the first two say it.
 const (
 	NoPharmacist = "no_pharmacist_on_duty" // all of the shop told everything, and nobody was who might be, was in charge or stood in, and had entered a PIN that is right
 	DutyUnproven = "duty_unproven"         // nobody can tell: something of a device did not come, a duty ended without anybody saying so, or the PIN, the number, the clock or the person cannot be compared
+
+	PharmacistNotOnDuty   = "pharmacist_not_on_duty"   // one of them was not, or was not in charge and did not stand in, though somebody else was
+	PharmacistDutyUnknown = "pharmacist_duty_unproven" // nobody can tell of one of them, as in DutyUnproven
 )
 
 // Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first

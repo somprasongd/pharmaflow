@@ -146,6 +146,12 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, o
               <ul className="wrap-anywhere">{lines.map(({ productId, lotNo, qty, freeQty, unitId, unitName, unitFactor, baseUnit }, i) => <li key={i}>{lineOf(i, productId, lotNo)}ออก {unitId === null || !unitFactor || qty === null || freeQty === null ? UNKNOWN : amountOf((qty + freeQty) * unitFactor, { unitId, unitName: unitName ?? UNKNOWN, unitFactor, baseUnit: baseUnit ?? UNKNOWN })}</li>)}</ul>
             </section>
             {!!data?.waitAgain && <p className="text-md">ตอนนี้จะมี {n(data.waitAgain)} รายการกลับไปค้างรับเข้า เพราะขายไปก่อนแล้วตัดจากใบนี้ จำนวนข้างบนรวมส่วนนี้ด้วย บิลไม่เปลี่ยน</p>}
+            {!isCorrecting && !!data?.keptApart?.length && (
+              <Notice kind="warn" title={`ในนี้กักหรือรอทำลายอยู่ ${n(data.keptApart.length)} รายการ`}>
+                <ul className="list-disc pl-5 wrap-anywhere">{data.keptApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {n(qty)} {lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
+                <p>ถ้าจะคีย์ใบนี้ใหม่ ให้กดไม่ทำ แล้วใช้ “แก้ใบ” ของส่วนนี้จะยังแยกไว้ในใบใหม่ ถ้าคีย์ใบใหม่เอง โปรแกรมจะนับเป็นของขายได้ทั้งหมด</p>
+              </Notice>
+            )}
             {data && <SetPrices prices={data.prices} nameOf={nameOf} />}
             <TextField label="เหตุผลที่ยกเลิก" hint="เก็บไว้กับใบ แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong} readOnly={isUnsure} onChange={(next) => { setReason(next); setWrong(undefined) }} />
           </>

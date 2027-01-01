@@ -138,7 +138,7 @@ func undoable(can []unfill, f stockdb.ReadFillsRow) []unfill {
 	return slices.DeleteFunc(slices.Clone(can), func(u unfill) bool { return u.backorder != f.BackorderID || u.lot != f.LotID || u.by != f.FilledBy })
 }
 
-// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over, or all that is left of the lot or of one that says the same is kept apart. Nobody would look at them again.
+// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over, or all that is left of the lot or of one that says the same is kept apart, or was when its receipt was voided. Nobody would look at them again.
 func undoesTo(f stockdb.ReadFillsRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) {
 	switch {
 	case f.IsExpired:
@@ -147,6 +147,8 @@ func undoesTo(f stockdb.ReadFillsRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) 
 		return stockapi.LotPart(Quarantined), new(stockapi.LotHeld)
 	case f.IsSameHeld:
 		return stockapi.LotPart(Quarantined), new(stockapi.SameLotHeld)
+	case f.WasSameHeld:
+		return stockapi.LotPart(Quarantined), new(stockapi.SameLotWasHeld)
 	}
 	return stockapi.LotPart(Sellable), nil
 }

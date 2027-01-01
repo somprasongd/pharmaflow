@@ -53,8 +53,8 @@ export function LateFill({ receipt: { id, status, toFill }, staffId, onSend, onS
     client.setQueriesData<GoodsReceipt>({ queryKey: getGetGoodsReceiptQueryKey(id) }, (was) => was && { ...was, toFill: undefined })
     void showNew(client)
     if (!isDone) return setRefused(left ? undefined : problem.message)
-    const { closed, partly, stillOpen } = answer!.data as GoodsReceiptSoldFilled
-    onSaid(`ปิดค้างจากใบนี้แล้ว ${lines(closed)}${partly > 0 ? ` · ปิดได้บางส่วน ${lines(partly)}` : ''} · ${stillOpen > 0 ? `สินค้าในใบนี้ยังค้าง ${lines(stillOpen)} ดูเหตุได้ที่แท็บค้างรับเข้า` : 'สินค้าในใบนี้ไม่มีรายการค้างแล้ว'}`)
+    const { closed, partly, stillOpen, toKeepApart } = answer!.data as GoodsReceiptSoldFilled
+    onSaid(`ปิดค้างจากใบนี้แล้ว ${lines(closed)}${partly > 0 ? ` · ปิดได้บางส่วน ${lines(partly)}` : ''} · ${stillOpen > 0 ? `สินค้าในใบนี้ยังค้าง ${lines(stillOpen)} ดูเหตุได้ที่แท็บค้างรับเข้า` : 'สินค้าในใบนี้ไม่มีรายการค้างแล้ว'}${toKeepApart?.length ? ` · มีของที่ลูกค้าคืนซึ่งขายต่อไม่ได้หรือยังไม่ตรวจ ต้องย้ายไปที่กักเพิ่ม ${lines(toKeepApart.length)} ดูจำนวนในใบนี้` : ''}`)
   }
   if (unsure) return <Notice kind="unknown" title="ไม่ทราบว่าปิดค้างจากใบนี้แล้วหรือยัง" actions={<Button variant="outline" busy={isBusy} onClick={() => void send()}>ส่งอีกครั้ง</Button>}>{unsure.why} · กดส่งอีกครั้งได้ บันทึกครั้งเดียว</Notice>
   return (

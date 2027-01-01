@@ -555,8 +555,10 @@ export interface BillCheck {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** People have to look at it. getBill says why */
+  /** It is in the queue, as people have to look at it. getBill says why */
   isWaiting: boolean;
+  /** true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it */
+  isShort?: boolean;
 }
 
 /**
@@ -785,6 +787,45 @@ export interface OwnerListShifts {
   latest: OwnerListShift[];
 }
 
+/**
+ * Nothing of it says what something cost or who bought it
+ */
+export interface BackorderEnd {
+  id: number;
+  backorderId: number;
+  /** The id of the one that this took back. Not there: this says that no receipt will bring it in */
+  undoes?: number;
+  at: string;
+  staffId: number;
+  /**
+     * Null: nobody with this number ever had a role in this shop
+     * @nullable
+     */
+  staffName: string | null;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  soldAt: string;
+  /** In the base unit: what ended, or what waits again */
+  qty: number;
+  /** What somebody typed */
+  reason: string;
+  /** What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back */
+  canUndoQty: number;
+}
+
+/**
+ * What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+ */
+export interface OwnerListEnds {
+  /** All of them, also those that are not in latest */
+  count: number;
+  /** Up to 50, the newest first */
+  latest: BackorderEnd[];
+}
+
 export interface OwnerListPage {
   items: OwnerListItem[];
   /** Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven */
@@ -798,6 +839,7 @@ export interface OwnerListPage {
   /** Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts */
   asked?: OwnerListAsked[];
   shifts?: OwnerListShifts;
+  backorderEnds?: OwnerListEnds;
 }
 
 /**
@@ -1014,8 +1056,10 @@ export interface BillDetails {
   /** What to say about each of costs. There when costs is */
   costParts?: BillCostPart[];
   payments: BillPayment[];
-  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
+  /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
   /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
@@ -1090,7 +1134,7 @@ export interface BillReturnable {
      * @nullable
      */
   netSatang: number | null;
-  /** What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below */
+  /** What has no lot, because it was sold before the goods came in, and did not come back, whether it still waits for one or endBackorder ended that. It is the lot 0 below */
   lacksQty: number;
   /**
      * What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
@@ -1389,6 +1433,10 @@ export interface BillQueueEntry {
      * @nullable
      */
   billId: number | null;
+  /** true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it */
+  hasGateReasons?: boolean;
+  /** How many, with hasGateReasons. Not there for who may not see health data */
+  gateReasonCount?: number;
   /** @nullable */
   no: string | null;
   /**
@@ -1425,7 +1473,7 @@ export interface BillQueueEntry {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them */
+  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them, but for short next to nothing but below_cost: see closeBillQueueEntry */
   reasonCounts: BillQueueReasonCount[];
   /** In the order in which they were found: those of the whole bill, and those of lines */
   reasons: BillQueueReason[];
@@ -1952,7 +2000,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck) */
   checks: number;
 }
 
@@ -4169,6 +4217,8 @@ export interface BackorderFillRequest {
 export interface BackorderFilled {
   fillId: number;
   at: string;
+  /** As GoodsReceiptSoldFilled.toKeepApart, of the product of this lot and in the base unit. Not there: nothing */
+  toKeepApart?: number;
 }
 
 /**
@@ -4184,7 +4234,7 @@ export interface BackorderFillReceipt {
 }
 
 /**
- * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same
+ * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same
  */
 export type UndoHeldWhy = typeof UndoHeldWhy[keyof typeof UndoHeldWhy];
 
@@ -4193,6 +4243,7 @@ export const UndoHeldWhy = {
   lot_expired: 'lot_expired',
   lot_held: 'lot_held',
   same_lot_held: 'same_lot_held',
+  same_lot_was_held: 'same_lot_was_held',
 } as const;
 
 export interface BackorderFillWasUndone {
@@ -4277,6 +4328,36 @@ export interface BackorderConflict {
   /** Of undo_other, when something can be undone: where it would go now */
   undoesTo?: LotPart;
   heldBecause?: UndoHeldWhy;
+}
+
+export interface BackorderEndRequest {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+  /** In the base unit, all that waits or less */
+  qty: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface BackorderEndUndo {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface BackorderEnded {
+  /** Of this row, also when it took another one back */
+  endId: number;
+  at: string;
+  /** What ended, or what waits again */
+  qty: number;
+}
+
+export interface BackorderEndPage {
+  ends: BackorderEnd[];
+  /** before of the page after this one. Not there: this was the last */
+  next?: number;
 }
 
 export interface LotMoveRequest {
@@ -4399,6 +4480,8 @@ export interface HeldLot {
   moves: LotMove[];
   /** listLotMoves has the others */
   hasMoreMoves: boolean;
+  /** Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released */
+  sameLotMoves?: LotMove[];
 }
 
 export interface HeldLotPage {
@@ -5232,7 +5315,7 @@ export interface GoodsReceiptSoldBefore {
   stillOpen: number;
   /** Of stillOpen: some of it was taken from this receipt */
   partly: number;
-  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing */
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Of a receipt in place of another it is without what stays apart. More comes to it when somebody says that what was sold came from this receipt, and goes when they take that back. Nobody knows here whether it was moved since. Not there: nothing */
   toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
@@ -5394,6 +5477,8 @@ export interface GoodsReceiptVoidPreview {
   short: GoodsReceiptShortLine[];
   /** How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none */
   waitAgain?: number;
+  /** What is in the quarantine or waits to be destroyed now, of the lots of this receipt. It stays apart only in a receipt that comes in place of this one (correctGoodsReceipt): any other counts all of its goods as for sale. Not there: nothing */
+  keptApart?: GoodsReceiptToKeepApart[];
   prices: GoodsReceiptSetPrice[];
 }
 
@@ -5413,7 +5498,7 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
-  /** Sent again, or read later, it says the same. Not there: nothing of these products waited */
+  /** Sent again, or read later, it says the same, but for toKeepApart. Not there: nothing of these products waited */
   soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
@@ -5434,6 +5519,8 @@ export interface GoodsReceiptSoldFilled {
   partly: number;
   /** All that still waited of the products of the receipt, whatever the reason, with partly */
   stillOpen: number;
+  /** What customers brought back without a lot before the request and nobody may sell: now that somebody said that these goods were here before the sale, it was of them, and the stock counts it as for sale. Somebody has to move it to the quarantine. It is no more than was left for sale of each lot right after the request, without what something else said before. GoodsReceiptSoldBefore.toKeepApart has it too. Not there: nothing */
+  toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
 export interface GoodsReceiptPage {
@@ -5448,14 +5535,14 @@ export interface CustomerAdd {
   /** Up to 200 characters. Nothing about allergies or diseases */
   name: string;
   /**
-     * 9 to 15 digits, with or without what people write between them. Null: not known
+     * 9 to 15 digits, with or without what people write between them. One of Thailand is the same with +66, 66 or 0066, and a mobile one also without its 0. Null: not known
      * @nullable
      */
   phone: string | null;
 }
 
 export interface CustomerSearch {
-  /** Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone */
+  /** Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits */
   q: string;
 }
 
@@ -5475,6 +5562,24 @@ export interface CustomersFound {
   isMore: boolean;
 }
 
+/**
+ * What was in the file until somebody changed it
+ */
+export interface CustomerBefore {
+  name: string;
+  /**
+     * Null: it was not known
+     * @nullable
+     */
+  phone: string | null;
+  changedAt: string;
+  /**
+     * The name of who changed it. Null: not known
+     * @nullable
+     */
+  changedBy: string | null;
+}
+
 export interface Customer {
   key: string;
   name: string;
@@ -5489,6 +5594,24 @@ export interface Customer {
      * @nullable
      */
   addedBy: string | null;
+  /** For CustomerChange */
+  version: number;
+  /** The last 50, the newest first */
+  changes: CustomerBefore[];
+  /** true: there are more than these */
+  hasOlderChanges: boolean;
+}
+
+export interface CustomerChange {
+  /** Of Customer */
+  version: number;
+  /** As in CustomerAdd */
+  name: string;
+  /**
+     * As in CustomerAdd. Null: not known
+     * @nullable
+     */
+  phone: string | null;
 }
 
 /**
@@ -6215,6 +6338,11 @@ export type ListCustomerBillsParams = {
   page?: string;
 };
 
+export type ListBackorderEndsParams = {
+  /** next of the answer before */
+  before?: number;
+};
+
 export type ListSuppliersParams = {
   /**
    * Up to 10 words. Each is in the name, whatever its spaces and case. Not in the tax number: that may be the number of an ID card, and this is in the address
@@ -6309,6 +6437,14 @@ export type ListBillQueueParams = {
 };
 
 export type GetKeptLabelsParams = {
+  /**
+   * ref of an entry without billId
+   * @maxLength 80
+   */
+  ref: string;
+};
+
+export type GetKeptGateReasonsParams = {
   /**
    * ref of an entry without billId
    * @maxLength 80

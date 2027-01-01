@@ -45,6 +45,26 @@ func (s *Service) Voiding(ctx context.Context, r db.Reader, refs []string) (shor
 	return b.short, len(backorders), err
 }
 
+// HeldOf is how many of each product are kept apart or wait to be destroyed now in the lots that these lines of documents brought in. Without any it is empty.
+func HeldOf(ctx context.Context, r db.Reader, refs []string) (map[int64]int64, error) {
+	q, shop, lots, of := stockdb.New(r), r.Actor().Shop, []int64{}, map[int64]int64{}
+	rows, err := q.MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: shop, Refs: refs})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range rows {
+		lots, of[m.LotID] = append(lots, m.LotID), m.ProductID
+	}
+	balances, err := q.Balances(ctx, stockdb.BalancesParams{Shop: shop, Lots: lots})
+	all := map[int64]int64{}
+	for _, one := range balances {
+		if Status(one.Status) != Sellable && one.Qty > 0 {
+			all[of[one.LotID]] += int64(one.Qty)
+		}
+	}
+	return all, err
+}
+
 // brought is what lines of documents brought in, and how it can go out again.
 type brought struct {
 	products, lots []int64

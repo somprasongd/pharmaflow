@@ -130,6 +130,24 @@ func (h handlers) UndoBackorderFill(ctx context.Context, r stockapi.UndoBackorde
 	return stockapi.UndoBackorderFill200JSONResponse(out), err
 }
 
+func (h handlers) EndBackorder(ctx context.Context, r stockapi.EndBackorderRequestObject) (stockapi.EndBackorderResponseObject, error) {
+	out, err := h.s.end(ctx, org.CallerOf(ctx).Actor, r.Params.IdempotencyKey, ending{backorder: r.Id, staff: r.Body.StaffId, qty: r.Body.Qty, reason: r.Body.Reason})
+	if no, is := errors.AsType[*notFilled](err); is {
+		return stockapi.EndBackorder409JSONResponse(no.BackorderConflict), nil
+	}
+	return stockapi.EndBackorder200JSONResponse(out), err
+}
+
+func (h handlers) UndoBackorderEnd(ctx context.Context, r stockapi.UndoBackorderEndRequestObject) (stockapi.UndoBackorderEndResponseObject, error) {
+	out, err := h.s.end(ctx, org.CallerOf(ctx).Actor, r.Params.IdempotencyKey, ending{undoes: r.Id, staff: r.Body.StaffId, reason: r.Body.Reason})
+	return stockapi.UndoBackorderEnd200JSONResponse(out), err
+}
+
+func (h handlers) ListBackorderEnds(ctx context.Context, r stockapi.ListBackorderEndsRequestObject) (stockapi.ListBackorderEndsResponseObject, error) {
+	out, err := h.s.ends(ctx, org.CallerOf(ctx).Actor, r.Params.Before)
+	return stockapi.ListBackorderEnds200JSONResponse(out), err
+}
+
 // known is nil for an empty text of the database.
 func known(text string) *string {
 	if text == "" {

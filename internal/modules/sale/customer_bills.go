@@ -103,7 +103,7 @@ func (s *Service) customerBills(ctx context.Context, who db.Actor, key pgtype.UU
 		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
 			return err
 		}
-		file, err := customer.FileOf(ctx, tx, key)
+		file, err := customer.NumberOf(ctx, tx, key)
 		if err != nil {
 			return err
 		}

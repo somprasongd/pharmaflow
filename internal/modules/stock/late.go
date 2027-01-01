@@ -102,7 +102,7 @@ func LateFilled(ctx context.Context, r db.Reader, key [16]byte, came Came) (out 
 		if !slices.Contains(came.Lots, f.LotID) {
 			return out, false, errFillReused
 		}
-		refs = append(refs, fmt.Sprintf("stock.backorder_fill:%d", f.ID))
+		refs = append(refs, fillRef(f.ID))
 	}
 	if undone, err := q.TakenOutAgain(ctx, stockdb.TakenOutAgainParams{Shop: shop, Refs: refs}); err != nil {
 		return out, false, err
@@ -112,6 +112,22 @@ func LateFilled(ctx context.Context, r db.Reader, key [16]byte, came Came) (out 
 	n, err := q.FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: shop, Refs: refs, Others: came.Products, At: rows[len(rows)-1].CreatedAt})
 	return Filled(n), true, err
 }
+
+// LateToKeepApart is ToKeepApart for what this request filled.
+func LateToKeepApart(ctx context.Context, r db.Reader, key [16]byte, came Came, sources Sources) (map[int64]int64, error) {
+	rows, err := stockdb.New(r).FilledByEvents(ctx, stockdb.FilledByEventsParams{Shop: r.Actor().Shop, Events: lateEvents(key, mostLateFills)})
+	refs := []string{}
+	for _, f := range rows {
+		refs = append(refs, fillRef(f.ID))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ToKeepApart(ctx, r, came.Products, refs, sources)
+}
+
+// fillRef is what the movement of a row of stock.backorder_fill is filled by.
+func fillRef(id int64) string { return fmt.Sprintf("stock.backorder_fill:%d", id) }
 
 // FillLate fills what LateFor says, for who knows that the goods were here before they were sold. It is recorded as what somebody chose by hand.
 // asked is who pressed the button. Ask LateFilled first, with the document locked. Locks: the products in the catalog, their stock, and then the lots.

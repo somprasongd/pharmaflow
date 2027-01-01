@@ -339,7 +339,7 @@ type GoodsReceiptConfirmed struct {
 	PriceOutcomes []GoodsReceiptPriceOutcome `json:"priceOutcomes,omitempty"`
 	ReceiptNo     string                     `json:"receiptNo"`
 
-	// SoldBefore Sent again, or read later, it says the same. Not there: nothing of these products waited
+	// SoldBefore Sent again, or read later, it says the same, but for toKeepApart. Not there: nothing of these products waited
 	SoldBefore *GoodsReceiptSoldBefore `json:"soldBefore,omitempty"`
 
 	// Unkept Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing
@@ -543,7 +543,7 @@ type GoodsReceiptSoldBefore struct {
 	// StillOpen Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale
 	StillOpen int64 `json:"stillOpen"`
 
-	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing
+	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Of a receipt in place of another it is without what stays apart. More comes to it when somebody says that what was sold came from this receipt, and goes when they take that back. Nobody knows here whether it was moved since. Not there: nothing
 	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 
@@ -557,6 +557,9 @@ type GoodsReceiptSoldFilled struct {
 
 	// StillOpen All that still waited of the products of the receipt, whatever the reason, with partly
 	StillOpen int64 `json:"stillOpen"`
+
+	// ToKeepApart What customers brought back without a lot before the request and nobody may sell: now that somebody said that these goods were here before the sale, it was of them, and the stock counts it as for sale. Somebody has to move it to the quarantine. It is no more than was left for sale of each lot right after the request, without what something else said before. GoodsReceiptSoldBefore.toKeepApart has it too. Not there: nothing
+	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
@@ -726,8 +729,11 @@ type GoodsReceiptVoidConflict struct {
 // GoodsReceiptVoidPreview defines model for GoodsReceiptVoidPreview.
 type GoodsReceiptVoidPreview struct {
 	// CanVoid false: short is not empty
-	CanVoid bool                   `json:"canVoid"`
-	Prices  []GoodsReceiptSetPrice `json:"prices"`
+	CanVoid bool `json:"canVoid"`
+
+	// KeptApart What is in the quarantine or waits to be destroyed now, of the lots of this receipt. It stays apart only in a receipt that comes in place of this one (correctGoodsReceipt): any other counts all of its goods as for sale. Not there: nothing
+	KeptApart []GoodsReceiptToKeepApart `json:"keptApart,omitempty"`
+	Prices    []GoodsReceiptSetPrice    `json:"prices"`
 
 	// Short Not what was sold before the goods came in and then taken from them: that waits again
 	Short []GoodsReceiptShortLine `json:"short"`

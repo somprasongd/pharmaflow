@@ -11,6 +11,7 @@ import { List, Part } from '@/ui/part'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { BillLabels } from './bill-labels'
+import { BillReasons } from './bill-reasons'
 import { addedTo, countsOf, entryName, factsOf, hasRecorded, isOnlyReturns, keptWords, lineWords, mayHaveMoreReturns, returnsIn, wordsIn } from './queue-entry'
 import { partyWords } from './queue-words'
 
@@ -26,6 +27,7 @@ type Props = {
   entry: BillQueueEntry
   seesCosts: boolean
   seesPeople: boolean
+  seesHealth: boolean
   mayClose: boolean
   onBill: ((id: number) => void) | undefined
   /** Null: it is not there any more. Undefined: it could not be loaded. */
@@ -40,7 +42,7 @@ type Props = {
 const OpenBill = ({ onClick }: { onClick: () => void }) => <div><Button variant="outline" size="sm" busy={useContext(Saving)} onClick={onClick}>เปิดบิลนี้</Button></div>
 
 /** Closes only what stands here when somebody presses. What came since is shown first, and never closed by itself. */
-export function CloseEntry({ entry, seesCosts, seesPeople, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
+export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
   const [shown, setShown] = useState(entry)
   const [added, setAdded] = useState<string[]>()
   const [reason, setReason] = useState('')
@@ -93,6 +95,8 @@ export function CloseEntry({ entry, seesCosts, seesPeople, mayClose, onBill, onF
   const [isReturn, isRecorded, returns] = [isOnlyReturns(shown), hasRecorded(shown), returnsIn(shown)]
   const ofBill = lines.map((each) => ({ ...each, whys: reasons.filter(({ line, returnNo }) => line === each.line && !returnNo).map(({ why }) => why) })).filter(({ line: at, whys }) => whys.length > 0 || !reasons.some(({ line }) => line === at))
   const canClose = mayClose && !isMissing
+  /** As in closeEntry of the server: what the stock lacked stays, as it waits for a lot and not for somebody here. */
+  const leavesShort = countsOf(shown).map(([why]) => why).toSorted().join(' ') === 'below_cost short'
   return (
     <ConfirmDialog startAtTop title={`ตรวจรายการ ${name}`} confirm={canClose ? 'ปิดรายการนี้' : undefined} cancel={canClose ? 'ยังไม่ปิด' : 'ปิดกล่องนี้'} focusAfter={focusAfter} onConfirm={confirm} onCancel={cancel}>
       <div ref={notes} role="status" className="flex flex-col gap-3 empty:hidden">
@@ -106,11 +110,12 @@ export function CloseEntry({ entry, seesCosts, seesPeople, mayClose, onBill, onF
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
       {billId !== null && onBill && <OpenBill onClick={() => onBill(billId)} />}
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
-      <Part title="เรื่องที่ต้องดู การปิดจะปิดทั้งหมดนี้">
+      <Part title={`เรื่องที่ต้องดู การปิดจะปิด${leavesShort ? 'เฉพาะเรื่องต่ำกว่าทุน' : 'ทั้งหมดนี้'}`}>
+        {leavesShort && <p>เรื่องของในระบบไม่พอไม่ถูกปิด คนที่มีสิทธิ์รับเข้าทำต่อที่แท็บค้างรับเข้าในหน้าใบรับ</p>}
         <ul className="flex flex-col gap-3">
           {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsIn(shown, why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsIn(shown, why)[1]}</p></li>)}
         </ul>
-        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว{mayHaveMoreReturns(shown) && ' แต่อาจมีใบคืนที่ไม่ได้แสดงที่นี่ เปิดบิลดูใบคืนให้ครบก่อนปิด'}</Notice>}
+        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย${leavesShort ? ' เฉพาะเรื่องต่ำกว่าทุน' : ''}`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว{mayHaveMoreReturns(shown) && ' แต่อาจมีใบคืนที่ไม่ได้แสดงที่นี่ เปิดบิลดูใบคืนให้ครบก่อนปิด'}</Notice>}
       </Part>
       {kept.length > 0 && <Part title={isRecorded ? 'ฉบับที่เครื่องส่งมา และไม่เหมือนใบที่บันทึกไว้' : `ของที่เครื่องส่งมาและไม่ได้เป็น${isReturn ? 'ใบคืน' : 'บิล'}`}><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsIn(shown, each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
       {returns.length > 0 && (
@@ -125,6 +130,7 @@ export function CloseEntry({ entry, seesCosts, seesPeople, mayClose, onBill, onF
           </ul>
         </Part>
       )}
+      {billId === null && shown.hasGateReasons && <BillReasons key={`reasons ${shown.ref}`} of={{ entry: shown.ref, count: shown.gateReasonCount, mayBeOfOther: kept.length > 1 || !!lastClosing }} has seesHealth={seesHealth} rights={`${seesHealth}`} />}
       {!isReturn && <BillLabels key={shown.ref} of={shown.billId === null ? { entry: shown.ref } : { bill: shown.billId, no: shown.no }} rights={`${seesPeople}`} />}
       {mayClose && <TextField label="เหตุผลที่ปิด" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={isUnsure || isMissing} />}
     </ConfirmDialog>

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	rulesVersion      = 24   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 25   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
@@ -50,7 +50,8 @@ type found struct {
 	asks      []ask
 	sums      sums
 	given     []given
-	needsDuty bool // something in it is, or may be, a drug that only a pharmacist on duty hands over
+	needsDuty bool    // something in it is, or may be, a drug that only a pharmacist on duty hands over
+	who       []int64 // see pharmacistsOf
 }
 
 // sums are what it comes to. Each line that has a price is there by its number, and the whole bill as line 0.
@@ -151,7 +152,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		return all, err
 	}
 	needsDuty := slices.ContainsFunc(products, func(u *catalog.ToPrice) bool { return u != nil && mayBeControlled(*u) })
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, isApproved, given), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], inShop)), sums, given, needsDuty}, nil
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, isApproved, given), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], inShop)), sums, given, needsDuty, pharmacistsOf(b, people[amount(b.Seller)], others)}, nil
 }
 
 // given is what somebody gave over a ceiling and nobody approved, for the owner to see later (docs/adr/0040-block-warn-or-review-later.md).
