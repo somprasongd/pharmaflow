@@ -279,6 +279,8 @@ var (
 		133: `insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, event_id, reason, created_by) select 1, min(id), 1, 'not_coming', gen_random_uuid(), 'made up', 1 from stock.backorder;
 			insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, undoes_id, event_id, reason, created_by) select 1, backorder_id, 1, 'waits_again', id, gen_random_uuid(), 'made up', 1 from stock.backorder_drop where kind = 'not_coming';`,
 		134: `insert into customer.customer_change (legal_entity_id, customer_id, name, phone, created_by) select 1, id, 'made up before', '0000000002', 1 from customer.customer;`,
+		136: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up' from sale.sale where shop_id = 1 limit 1;
+			insert into sale.sale_customer (shop_id, legal_entity_id, sale_id, role, customer_key) select 1, 1, max(id), r, gen_random_uuid() from sale.sale, unnest('{patient,buyer}'::text[]) r where shop_id = 1 group by r;`,
 	}
 )
 

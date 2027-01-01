@@ -30,6 +30,7 @@ func said(b Bill) (all []ask) {
 	add(slices.ContainsFunc(b.Approvals, func(a Approval) bool { _, isRight := a.read(); return !isRight }), 0, ApprovalUnreadable)
 	add(b.Checked != nil && (b.Checked.Asked == "" || b.RulesVersion == rulesVersion && !b.isBelieved()), 0, GatesUnreadable)
 	add(b.InDate != nil && !b.InDate.isRight(len(b.Lines)), 0, InDateUnreadable)
+	add(slices.ContainsFunc([]*string{b.Customer, b.BuyerCustomer}, func(key *string) bool { return key != nil && !isKey(*key) }), 0, CustomerUnreadable)
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.From == catalog.FromMember, i+1, MemberPrice)

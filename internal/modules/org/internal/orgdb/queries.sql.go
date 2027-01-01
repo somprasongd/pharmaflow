@@ -2917,6 +2917,22 @@ func (q *Queries) ShopName(ctx context.Context) (string, error) {
 	return name, err
 }
 
+const shopNow = `-- name: ShopNow :one
+select h.name, h.legal_entity_id from org.shop h where h.id = org.shop()
+`
+
+type ShopNowRow struct {
+	Name          string
+	LegalEntityID int64
+}
+
+func (q *Queries) ShopNow(ctx context.Context) (ShopNowRow, error) {
+	row := q.db.QueryRow(ctx, shopNow)
+	var i ShopNowRow
+	err := row.Scan(&i.Name, &i.LegalEntityID)
+	return i, err
+}
+
 const stayActive = `-- name: StayActive :exec
 update org.staff_unlock set active_at = now() where shop_id = org.shop() and id = $1 and locked_at is null
   and active_at between now() - org.idle_limit(shop_id, staff_id) - interval '30 seconds' and now() + interval '30 seconds'

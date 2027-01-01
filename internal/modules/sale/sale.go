@@ -44,6 +44,9 @@ type Bill struct {
 	InDate  *InDate  `json:"inDate,omitzero"` // nil: nobody had to say it, or the device does not say
 	// NewProducts are those of its lines that somebody added while they sold. Each bill with one of them says all of it, so the first that comes makes it.
 	NewProducts []NewProduct `json:"newProducts,omitzero"`
+	// Customer is the key of the file of who takes the goods, and BuyerCustomer that of who bought them for somebody else. Nil: the bill does not say. Empty: it could not be read, and is not kept.
+	Customer      *string `json:"customer,omitzero"`
+	BuyerCustomer *string `json:"buyerCustomer,omitzero"`
 }
 
 // NewProduct is all that the device says about one (test/scenarios/POS-03.md).
@@ -308,6 +311,9 @@ const (
 
 // InDateUnreadable: what the bill says of goods that had not expired cannot be read, or names a line that it has not. Nothing of it counts.
 const InDateUnreadable = "in_date_unreadable"
+
+// CustomerUnreadable: what the bill says of whom it is for is no key of a file. That there is no such file is no reason to look: it may still come.
+const CustomerUnreadable = "customer_unreadable"
 
 // What the server found to be wrong when it looked itself (law.go), of a line and as it was when it was sold. The first and the last two are said in place of what
 // nobody looked at below.

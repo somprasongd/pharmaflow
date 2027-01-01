@@ -695,3 +695,14 @@ select exists (select from sale.sale_reason r join sale.sale s on s.shop_id = r.
 select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = sqlc.arg(bill) order by r.id;
 -- name: CountReasons :many
 select r.bill_event_id, count(*) as n from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = any (sqlc.arg(bills)::uuid[]) group by r.bill_event_id;
+
+-- name: AddBillCustomer :exec
+insert into sale.sale_customer (sale_id, role, customer_key) values (sqlc.arg(sale), sqlc.arg(role), sqlc.arg(key));
+
+-- name: ListCustomerBills :many
+-- The bills for one customer in this shop, the newest first. Once when somebody bought for themselves. only_of and before: as in ListBills.
+select s.id, s.bill_no, s.listed_at, s.sold_at, s.total from sale.sale s
+where s.shop_id = sqlc.arg(shop)::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = sqlc.arg(shop)::bigint and c.customer_key = sqlc.arg(key))
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+  and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
+order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;

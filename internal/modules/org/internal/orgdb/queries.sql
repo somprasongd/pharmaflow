@@ -118,6 +118,9 @@ select (pg_relation_size('org.organization') = 0)::boolean as is_needed;
 -- name: ShopName :one
 select h.name from org.shop h where h.id = org.shop();
 
+-- name: ShopNow :one
+select h.name, h.legal_entity_id from org.shop h where h.id = org.shop();
+
 -- name: LockDevices :exec
 -- One browser signs in to a shop at a time: which code is free, and who uses a device, hold until the end.
 select pg_advisory_xact_lock(hashtextextended('org.device', org.shop()));

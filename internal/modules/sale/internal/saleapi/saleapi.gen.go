@@ -1146,6 +1146,27 @@ type ConditionInSet struct {
 // ConditionInSetKind gene: the result of a test, which is another question than what somebody suffers from
 type ConditionInSetKind string
 
+// CustomerBill As BillInList, from any shop. Null is not known
+type CustomerBill struct {
+	// BillId getBill opens only one of the shop that the device is in
+	BillId      int64      `json:"billId"`
+	ListedAt    time.Time  `json:"listedAt"`
+	No          *string    `json:"no"`
+	ShopId      int64      `json:"shopId"`
+	ShopName    string     `json:"shopName"`
+	SoldAt      *time.Time `json:"soldAt"`
+	TotalSatang *int64     `json:"totalSatang"`
+}
+
+// CustomerBillPage defines model for CustomerBillPage.
+type CustomerBillPage struct {
+	Bills   []CustomerBill `json:"bills"`
+	HasFile bool           `json:"hasFile"`
+
+	// Next As in BillPage
+	Next *string `json:"next,omitempty"`
+}
+
 // CutoffInSet defines model for CutoffInSet.
 type CutoffInSet struct {
 	// Minute As in CutoffTime
@@ -2351,6 +2372,12 @@ type ReturnGoodsParams struct {
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
 }
 
+// ListCustomerBillsParams defines parameters for ListCustomerBills.
+type ListCustomerBillsParams struct {
+	// Page next of the answer before
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // ListForOwnerParams defines parameters for ListForOwner.
 type ListForOwnerParams struct {
 	// From As in listBills, but a bill is there when it was sold or when it came to the server from from to to
@@ -2465,6 +2492,9 @@ type ServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(c fiber.Ctx, id Id, params ReturnGoodsParams) error
+	// ListCustomerBills The numbers of the bills for one customer, the newest first. The trace says who looked
+	// (GET /api/customers/{key}/bills)
+	ListCustomerBills(c fiber.Ctx, key openapi_types.UUID, params ListCustomerBillsParams) error
 	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
 	// (POST /api/label-prints)
 	SendLabelPrints(c fiber.Ctx) error
@@ -2962,6 +2992,51 @@ func (siw *ServerInterfaceWrapper) ReturnGoods(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListCustomerBills operation middleware
+func (siw *ServerInterfaceWrapper) ListCustomerBills(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCustomerBillsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListCustomerBills(c, key, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // SendLabelPrints operation middleware
 func (siw *ServerInterfaceWrapper) SendLabelPrints(c fiber.Ctx) error {
 
@@ -3344,6 +3419,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	}
 
 	router.Get(options.BaseURL+"/api/products/:id/merged", wrapper.ListMergedProducts)
+
+	router.Get(options.BaseURL+"/api/customers/:key/bills", wrapper.ListCustomerBills)
 
 	router.Get(options.BaseURL+"/api/bills", wrapper.ListBills)
 
@@ -3763,6 +3840,36 @@ func (response ReturnGoodsdefaultJSONResponse) VisitReturnGoodsResponse(ctx fibe
 	return ctx.JSON(&response.Body)
 }
 
+type ListCustomerBillsRequestObject struct {
+	Key    openapi_types.UUID `json:"key"`
+	Params ListCustomerBillsParams
+}
+
+type ListCustomerBillsResponseObject interface {
+	VisitListCustomerBillsResponse(ctx fiber.Ctx) error
+}
+
+type ListCustomerBills200JSONResponse CustomerBillPage
+
+func (response ListCustomerBills200JSONResponse) VisitListCustomerBillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListCustomerBillsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListCustomerBillsdefaultJSONResponse) VisitListCustomerBillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type SendLabelPrintsRequestObject struct {
 	Body *SendLabelPrintsJSONRequestBody
 }
@@ -4119,6 +4226,9 @@ type StrictServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(ctx context.Context, request ReturnGoodsRequestObject) (ReturnGoodsResponseObject, error)
+	// ListCustomerBills The numbers of the bills for one customer, the newest first. The trace says who looked
+	// (GET /api/customers/{key}/bills)
+	ListCustomerBills(ctx context.Context, request ListCustomerBillsRequestObject) (ListCustomerBillsResponseObject, error)
 	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
 	// (POST /api/label-prints)
 	SendLabelPrints(ctx context.Context, request SendLabelPrintsRequestObject) (SendLabelPrintsResponseObject, error)
@@ -4545,6 +4655,34 @@ func (sh *strictHandler) ReturnGoods(ctx fiber.Ctx, id Id, params ReturnGoodsPar
 		return err
 	} else if validResponse, ok := response.(ReturnGoodsResponseObject); ok {
 		if err := validResponse.VisitReturnGoodsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListCustomerBills operation middleware
+func (sh *strictHandler) ListCustomerBills(ctx fiber.Ctx, key openapi_types.UUID, params ListCustomerBillsParams) error {
+	var request ListCustomerBillsRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListCustomerBills(ctx.Context(), request.(ListCustomerBillsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCustomerBills")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListCustomerBillsResponseObject); ok {
+		if err := validResponse.VisitListCustomerBillsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

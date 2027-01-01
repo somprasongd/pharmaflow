@@ -157,19 +157,42 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 	case !slices.Contains(shops, who.Shop):
 		return Caller{}, errNoShop
 	}
-	c := Caller{Session: Session{Actor: who}}
-	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		now, err := orgdb.New(r).Working(ctx, who.Staff)
-		if db.NoRow(err) { // closed after the line above
-			return errSignedOut
-		} else if err != nil {
-			return err
-		}
-		c.OwnBillsOnly = now.SalesScope == ownBills
-		c.rights = personOf(now).rights()
-		return nil
+	var c Caller
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) (err error) {
+		c, err = callerIn(ctx, r)
+		return err
 	})
 	return c, err
+}
+
+func callerIn(ctx context.Context, r db.Reader) (Caller, error) {
+	c := Caller{Session: Session{Actor: r.Actor()}}
+	now, err := orgdb.New(r).Working(ctx, c.Staff)
+	if db.NoRow(err) { // closed after the shops were asked for
+		return c, errSignedOut
+	} else if err != nil {
+		return c, err
+	}
+	c.OwnBillsOnly = now.SalesScope == ownBills
+	c.rights = personOf(now).rights()
+	return c, nil
+}
+
+// ShopNow is the shop of a transaction.
+type ShopNow struct {
+	Name        string
+	LegalEntity int64
+}
+
+// CallerNow is what the person of r may do in the shop of r, and that shop. For a question of another module about several shops,
+// each in a transaction of its own.
+func CallerNow(ctx context.Context, r db.Reader) (Caller, ShopNow, error) {
+	c, err := callerIn(ctx, r)
+	if err != nil {
+		return c, ShopNow{}, err
+	}
+	shop, err := orgdb.New(r).ShopNow(ctx)
+	return c, ShopNow{Name: shop.Name, LegalEntity: shop.LegalEntityID}, err
 }
 
 func personOf(now orgdb.WorkingRow) person {

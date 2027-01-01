@@ -94,6 +94,10 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 	}
 
+	if err := keepCustomers(ctx, tx, bill, b); err != nil {
+		return Recorded{}, err
+	}
+
 	products := []int64{}
 	for _, l := range b.Lines {
 		products = append(products, l.Product)

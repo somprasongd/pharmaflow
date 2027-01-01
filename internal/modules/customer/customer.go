@@ -244,6 +244,15 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 	return out, nil
 }
 
+// NumberOf gives the number of the file with this key, for the trace of another module. 0: this legal entity has none, and nothing tells whether another one has.
+func NumberOf(ctx context.Context, r db.Reader, key pgtype.UUID) (int64, error) {
+	row, err := customerdb.New(r).ReadCustomer(ctx, key)
+	if db.NoRow(err) {
+		return 0, nil
+	}
+	return row.ID, err
+}
+
 // fileOf is the file with what was in it before, and the names of who added and changed it.
 func fileOf(ctx context.Context, r db.Reader, key pgtype.UUID, row customerdb.ReadCustomerRow) (out customerapi.Customer, err error) {
 	before, err := customerdb.New(r).ReadChanges(ctx, customerdb.ReadChangesParams{ID: row.ID, Most: onFile + 1})
