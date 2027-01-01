@@ -276,6 +276,7 @@ test('BIL-01/S151 BIL-01/S165 after a bill the focus is on its row, the next sca
 
 test('BIL-01/S151 a scan is read whole also on a machine so slow that the page draws itself again in the middle of the code', async () => {
   await open()
+  await look('ยาสมมติ') // drawn again, the field gets back what the page knows, unless the page heard of each letter
   button(no(1)).focus()
   for (const [i, key] of [...'2000000000039'].entries()) { await press(key, { after: i ? 5 : 300 }); if (i === 7) await pass(300) }
   await press('Enter', { after: 5 })
