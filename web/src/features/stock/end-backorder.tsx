@@ -102,7 +102,7 @@ export function EndBackorder({ its, staffId, focusAfter, onClose }: EndBackorder
     if (now !== undefined) setLeft(now)
     const of = (name: string) => problem.fields?.find(({ field }) => field === name)?.message
     setWrong({ qty: now && mine.qty > now ? `ค้างแค่ ${n(now)}` : of('qty'), reason: of('reason') })
-    setRefused(now === undefined || isUndo ? problem.message : `ตอนนี้ค้าง ${n(now)} อาจมีคนบอก Lot เลิกค้าง หรือลูกค้าคืนไปก่อน`)
+    setRefused(now === undefined || isUndo ? problem.message : `ตอนนี้ค้าง ${n(now)} อาจมีคนบอก Lot หรือเลิกค้างไปก่อน หรือลูกค้าคืนแล้ว`)
     setStop({})
   }
   function close() {
