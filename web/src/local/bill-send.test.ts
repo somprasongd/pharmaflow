@@ -5,7 +5,7 @@ import pins from '../../../test/cases/sealed-pin.json'
 import file from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
 import type { Proof } from './approval'
-import { first, keepSending, look, rest } from './bill-send'
+import { first, keepSending, look, rest, sendBillsOnce } from './bill-send'
 import { billStore, type Queue } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
@@ -1325,4 +1325,37 @@ test('OFF-01/S303 each time a bill goes it says what the clock of the device say
   expect(server.clocks).toEqual(['2026-12-01T10:15:00.000+07:00', '2026-12-01T10:05:00.000+07:00'])
   expect([sent[1], server.asked[1]]).toEqual([sent[0], server.asked[0]])
   expect(JSON.parse(sent[0]!)).toEqual(((await page.db.table('bills').get(uuid(1))) as { content: object }).content)
+})
+const once = (within?: number, stopped = new AbortController().signal) => sendBillsOnce(stopped, within, openStore({ name: `send${last}` }))
+test('BIL-01/S277 the one try before leaving sends all in order, after what has a lower number, and each once', async () => {
+  const page = await withScreen()
+  await page.unlock()
+  await page.sellApproved(1)
+  await page.lock()
+  await page.sell(2)
+  const numbered = await page.numbered()
+  await once()
+  isInOrder(numbered)
+  expect([events(), (await page.queue()).unsent]).toEqual([[1, 2].map(uuid), 0])
+  await once()
+  expect(events()).toHaveLength(2)
+})
+test('BIL-01/S277 BIL-01/S279 it ends at the first bill that does not get through, in time without an answer, and with the box', async () => {
+  const page = await ready()
+  for (const n of [1, 2]) await page.sell(n)
+  await page.db.table('bills').update(uuid(1), { reasons: [{ event: uuid(9), gates: [6], code: null, text: 'เหตุผลสมมติ' }] })
+  server.says = broken
+  await once()
+  expect([events(), await page.states()]).toEqual([[uuid(1)], ['waiting', 'waiting']])
+  server.says = () => new Promise<Response>(() => {})
+  await once(20)
+  const gone = new AbortController()
+  const its = once(60_000, gone.signal)
+  await until(() => expect(events()).toHaveLength(3))
+  gone.abort()
+  await its
+  expect([await page.states(), (await page.queue()).withReasons]).toEqual([['waiting', 'waiting'], 1])
+  server.says = (event) => (event === uuid(1) ? Promise.resolve(answer({ result: 'kept', billId: null, checks: 1 })) : undefined)
+  await once()
+  expect([await page.states(), (await page.queue()).unsent, (await page.queue()).withReasons]).toEqual([['stuck', 'sent'], 0, 0])
 })

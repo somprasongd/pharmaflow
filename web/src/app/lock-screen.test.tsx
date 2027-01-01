@@ -908,7 +908,7 @@ test('SYS-04/S52 whoever cannot leave as this device has no numbers hears that i
   await see('จึงเก็บการออกเวรไม่ได้')
   expect([text().includes('เก็บการยืนยัน'), (await duties()).length]).toEqual([false, 1])
 })
-test('SYS-04/S34 one PIN on the panel puts the pharmacist on duty and confirms the bill', async () => {
+test('SYS-04/S34 SYS-04/S72 one PIN on the panel puts the pharmacist on duty and confirms the bill', async () => {
   await withPharmacist()
   await scan(codeOf(10))
   await looks()
