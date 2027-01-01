@@ -260,6 +260,15 @@ func TestNewProductsOnThePages(t *testing.T) {
 	}
 }
 
+func TestNewProductsComeBackBeforeTheyCameIn(t *testing.T) {
+	s := setup(t)
+	a, b := fresh(1, ""), fresh(2, "")
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a, b}, a.of(3), b.of(1))))
+	equal(t, "POS-03/S27 some of a line", s.gives(t, till, 1, 1, asks(300, without(1, 1, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-1 300 1:2, 2:1")
+	equal(t, "POS-03/S27 the rest of the bill, and nothing waits", s.gives(t, till, 1, 2, voids(asks(1000, without(1, 2, unchecked), without(2, 1, unsellable))))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-2 1000 1:0, 2:0")
+	equal(t, "POS-03/S27 all of the money went back", fmt.Sprint(*s.returnsOf(t, 1).LeftSatang), "0")
+}
+
 func TestNewProductsComeBack(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 2, 9, nil, nil)
@@ -269,7 +278,7 @@ func TestNewProductsComeBack(t *testing.T) {
 	next.No = "RX-2569-12-A-000002"
 	s.send(t, 1, event(2), "2", body(next))
 	whole := voids(asks(2300, back(1, 0, 3, sellable), back(2, 0, 1, sellable), back(3, 0, 1, sellable)))
-	equal(t, "POS-03/S27 not before it came in", s.gives(t, till, 2, 1, asks(300, back(1, 0, 1, sellable)))+", "+s.gives(t, till, 1, 2, whole), "goods_not_received 1, goods_not_received 1")
+	equal(t, "POS-03/S27 nobody says what never had a lot", s.gives(t, till, 2, 1, asks(300, back(1, 0, 1, sellable)))+", "+s.gives(t, till, 1, 2, whole), "lines.0.lotId, lines.0.lotId")
 	products := strings.Split(s.rows(t, "select product_id from catalog.till_product order by name"), ", ")
 	for i, qty := range []int32{10, 4} { // lots 2 and 3
 		product, err := strconv.ParseInt(products[i], 10, 64)

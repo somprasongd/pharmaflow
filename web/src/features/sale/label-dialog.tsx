@@ -1,8 +1,8 @@
 import { Printer, X } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { KeptBill } from '@/local/bill'
-import { spotsOf, withPrints, type Print, type Spot } from '@/local/label-print'
+import { printKept, spotsOf, type Print, type Spot } from '@/local/label-print'
 import { shopOnLabel } from '@/local/label-shop'
 import { labelStore, type LabelsHere, type TickList } from '@/local/label-store'
 import { doseFrom, fieldWords, isOfShop, noLabelWords, whoFor, type DrugLabel, type LabelLineField } from '@/local/label-words'
@@ -65,8 +65,8 @@ function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<type
   return here.noneBecause ? noLabelWords[here.noneBecause] : ['ไม่มีฉลากของยานี้', own]
 }
 
-/** now: by the clock that bills are sold by. by: who is here, and so prints. labels: of the cart that this is or was. keys, spots: of its lines, before the payment. person: another one each time that somebody else takes the drug. onDraft: only of a cart, which has what is typed: once it goes there, it is gone here. whyNotYet: by the key of a line, why it cannot be sold as it is now. */
-export interface LabelDialogProps { bill: ToLabel; set: SaleSet; now: () => number; by?: number | undefined; taker?: Taker | undefined; labels?: { keys?: readonly number[]; spots?: readonly Spot[]; person?: number; draft?: LabelDraft | undefined }; onDraft?: (draft: LabelDraft) => void; whyNotYet?: (key: number) => string; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
+/** now: by the clock that bills are sold by. by: who is here, and so prints. labels: of the cart that this is or was. keys, spots: of its lines, before the payment. round: another one each time that somebody else takes the drug. onDraft: only of a cart, which has what is typed: once it goes there, it is gone here. whyNotYet: by the key of a line, why it cannot be sold as it is now. */
+export interface LabelDialogProps { bill: ToLabel; set: SaleSet; now: () => number; by?: number | undefined; taker?: Taker | undefined; labels?: { keys?: readonly number[]; spots?: readonly Spot[]; round?: string; draft?: LabelDraft | undefined }; onDraft?: (draft: LabelDraft) => void; whyNotYet?: (key: number) => string; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
 export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft, whyNotYet, focusAfter, onClose, children }: LabelDialogProps) {
   const drugs = useMemo(() => drugsIn(bill, set), [bill, set])
   const { shop, soldAt, no } = bill.content
@@ -110,7 +110,7 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
 
   const ageNow = `${typed.years.trim()} ${typed.months.trim()}`
   const forNow = [ageNow, name.trim()] as const
-  const person = JSON.stringify([...forNow, !!ofCart?.draft, ofCart?.person])
+  const person = JSON.stringify([...forNow, !!ofCart?.draft, ofCart?.round])
   const isOld = (its: LabelDraft['wroteFor'][string] | undefined) => !its || its[0] !== ageNow || (!!its[1] && its[1] !== forNow[1])
   /** What stood in the field as somebody came into it. A scanner types into it, and then that is there again. */
   const from = useRef<{ at: string; text: string; wroteFor?: LabelDraft['wroteFor'][string] | undefined }>(undefined)
@@ -118,9 +118,9 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
   const rename = (text: string) => { const before = from.current?.at === 'name' ? from.current.text : ''; write({ name: text, wroteFor: Object.fromEntries(Object.entries(wroteFor).map(([at, [years, who]]) => [at, [years, who || before]])) }) }
   const [sizes, setSizes] = useState<Readonly<Record<number, number | null>>>({})
   const fit = (at: number, size: number | null) => setSizes((was) => (was[at] === size ? was : { ...was, [at]: size }))
-  /** Those that are on the paper, as they were kept. */
-  const [onPaper, setOut] = useState<readonly { at: number; on: OnLabel; size: number | null | undefined }[]>([])
-  const [told, setTold] = useState<'opened' | 'refused'>()
+  /** Those that are on the paper, only for as long as they are as they were kept. */
+  const [out, setOut] = useState<{ at: readonly number[]; as: string }>()
+  const [told, setTold] = useState<'opened' | 'refused' | 'changed'>()
   const [isUnkept, setUnkept] = useState(false)
   /** Between the press and the page to print on. */
   const [isKeeping, setKeeping] = useState(false)
@@ -158,6 +158,13 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
   })
   const missing = all.some(({ isOfLaw }) => isOfLaw) ? lacks([['ชื่อร้าน', ofBill.shop], ['ที่อยู่ร้าน', ofBill.address], ['เบอร์โทรร้าน', ofBill.phone], ['วันที่', ofBill.day], ['ชื่อผู้รับยา', ofBill.taker], ['ชื่อเภสัชกร', ofBill.pharmacist]]) : []
   const stopped = all.find(({ why }) => why)
+  /** Another word, name, age, person, label or bill is another paper. */
+  const asKept = (these: typeof all) => JSON.stringify([bill.id, person, these.map(({ key, on }) => [key, on])])
+  const papers = out ? all.filter(({ at }) => out.at.includes(at)) : []
+  const isAsKept = !!out && asKept(papers) === out.as
+  if (out && !isAsKept) setOut(undefined)
+  const isOnPaper = useRef(false)
+  useLayoutEffect(() => { isOnPaper.current = isAsKept }, [isAsKept])
   if (picking && labels && !(picking.person === person && all.some(({ key }) => key === picking.key))) setPicking(undefined)
 
   /** What goes with the bill: all that is on these labels, and nothing else. */
@@ -165,7 +172,7 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
     const spots = ofCart?.spots ?? spotsOf(bill.content.lines)
     const whom = { name: orNull(ofBill.taker), years: age?.years ?? null, months: age?.months ?? null }
     return {
-      bill: bill.id, at: now(), isBeforeSale: no === null,
+      bill: bill.id, round: ofCart?.round, at: now(), isBeforeSale: no === null,
       sheet: { staffId: by ?? null, epoch: set.epoch, setAt: new Date(set.serverTime).toISOString(), shopName: orNull(ofBill.shop), shopAddress: orNull(ofBill.address), shopPhone: orNull(ofBill.phone), day: orNull(ofBill.day), pharmacist: orNull(ofBill.pharmacist), person: whom.name || whom.years !== null ? whom : null },
       labels: these.map(({ on, label, index }) => {
         const [{ used_for: usedFor, dose, frequency, meal, warning }, before] = [on.texts, textsOf(label)]
@@ -181,17 +188,16 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
     const these = all.filter(({ at, why }) => which.includes(at) && !why)
     if (isKeeping || !these.length) return
     setKeeping(true)
-    const its = printOf(these)
-    const answer = await withPrints((prints) => prints.keep(set, its)).catch(() => null)
-    const ids = Array.isArray(answer) ? answer : []
-    let isOpened = false
-    if (isHere.current) {
-      // On the paper before the browser reads it.
-      flushSync(() => { setTold(undefined); setUnkept(!ids.length); setKeeping(false); setOut(these) })
-      isOpened = openPrint()
-      setTold(isOpened ? 'opened' : 'refused')
-    }
-    if (!isOpened && ids.length) void withPrints((prints) => prints.undo(ids))
+    const [its, next] = [printOf(these), { at: these.map(({ at }) => at), as: asKept(these) }]
+    const isWithBill = await printKept((prints) => prints.keep(set, its), (isKept) => {
+      if (!isHere.current) return false
+      // On the paper before the browser reads it. What changed meanwhile was not kept, and is not on it.
+      flushSync(() => { setTold(undefined); setUnkept(!isKept); setKeeping(false); setOut(next) })
+      const isOpened = isOnPaper.current && openPrint()
+      setTold(isOpened ? 'opened' : isOnPaper.current ? 'refused' : 'changed')
+      return isOpened
+    })
+    if (!isWithBill) setUnkept(true)
   }
   const isStray = useStray()
   const number = (of: 'years' | 'months', label: string, most: number) =>
@@ -206,6 +212,7 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
           {children}
           {told === 'refused' && <Notice kind="warn" title="เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์">บิลยังอยู่และขายต่อได้ กดพิมพ์อีกครั้ง{no !== null && ' หรือโหลดหน้าใหม่แล้วเปิดฉลากยาล่าสุด'}</Notice>}
+          {told === 'changed' && <Notice kind="warn" title="ยังไม่ได้พิมพ์ เพราะข้อมูลบนฉลากเปลี่ยนระหว่างเตรียมพิมพ์">อ่านทวน แล้วกดพิมพ์อีกครั้ง</Notice>}
           {told === 'opened' && isUnkept && <Notice kind="warn" title="ฉลากที่พิมพ์ครั้งนี้จะไม่อยู่กับบิล">พิมพ์ได้ตามปกติ แต่เก็บลงเครื่องนี้ไม่ได้ ถ้าต้องมีไว้ดูภายหลัง ให้เก็บสำเนากระดาษไว้</Notice>}
           <DialogDescription className="text-sm text-muted-foreground">{no === null ? `ยังไม่รับเงิน จึงยังไม่มีเลขบิล · วันที่บนฉลาก ${day} · ที่แก้ในหน้านี้ยังอยู่เมื่อเปิดฉลากหลังรับเงินบิลนี้` : `บิล ${no} · ${formatDateTime(soldAt ?? null)} · ที่แก้ในหน้านี้ใช้กับการพิมพ์ครั้งนี้เท่านั้น`}</DialogDescription>
           <div className="grid items-start gap-3 sm:grid-cols-[2fr_2fr_1fr_1fr]">
@@ -264,8 +271,8 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
         </DialogFooter>
       </DialogContent>
       {createPortal(
-        <div className={`paper ${onPaper.length ? 'on-label' : ''}`}>
-          {onPaper.length ? onPaper.map(({ at, on, size }) => <LabelPaper key={at} on={on} size={size ?? smallest} />) : <p>ยังไม่ใช่ฉลาก กดปุ่ม “พิมพ์” ในหน้าฉลากยาของโปรแกรม</p>}
+        <div className={`paper ${isAsKept ? 'on-label' : ''}`}>
+          {isAsKept ? papers.map(({ at, on, size }) => <LabelPaper key={at} on={on} size={size ?? smallest} />) : <p>ยังไม่ใช่ฉลาก กดปุ่ม “พิมพ์” ในหน้าฉลากยาของโปรแกรม</p>}
         </div>, document.body)}
     </Dialog>
   )

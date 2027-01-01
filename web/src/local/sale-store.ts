@@ -33,6 +33,8 @@ type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
 export interface Asked { till: Till | null; first?: number | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number; outs?: number | undefined }
 
 export { isSame }
+/** Of how many bills labels went before the server had them, until somebody was told. */
+export const lostLabels = 'pharmaflow-labels-lost'
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
@@ -52,6 +54,11 @@ export function saleStore({ db, inOne, watch }: Store) {
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
   const clear = () => Promise.all([dropSeals(db), ...mine.map((each) => each.clear())])
+  /** Labels of bills that were sold go too, also what the server does not have yet, and the sign-in screen says so. */
+  async function noteLost() {
+    const gone = await db.table<{ bill: string; text?: string }>('printed').filter((r) => !!r.text).toArray()
+    if (gone.length) try { localStorage.setItem(lostLabels, `${new Set(gone.map(({ bill }) => bill)).size + (Number(localStorage.getItem(lostLabels)) || 0)}`) } catch { /* Then nobody is told. */ }
+  }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
     rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt, hasKeys: 3 })
   /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
@@ -72,6 +79,7 @@ export function saleStore({ db, inOne, watch }: Store) {
     if ((now && isSame(now, who)) || isOwed?.() === false) return { is: 'saved' }
     if (was !== undefined && !isSame(now, was)) return refused('other_till')
     if (!now && before !== undefined && before !== (await first())) return refused('other_till')
+    await noteLost()
     await clear()
     if (now || !who) forgetTime()
     if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })

@@ -1,0 +1,159 @@
+package sale
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
+)
+
+const (
+	waiting = "select concat(l.backorder_id, ':', l.qty) from stock.backorder_left l order by l.backorder_id"
+	moved   = "select concat_ws(' ', lot_id, type, qty_delta) from stock.stock_movement where type <> 'receive' order by id"
+)
+
+// fills is what somebody gets who fills a backorder: its code when it is refused.
+func (s shop) fills(t *testing.T, backorder int64, by int, lot int64, qty int32) string {
+	t.Helper()
+	err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+		_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: backorder, By: fmt.Sprint("purchase.goods_receipt_line:", by), Lot: lot, Qty: qty})
+		return err
+	})
+	if errors.Is(err, stock.ErrFilled) {
+		return "filled"
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return "ok"
+}
+
+func TestWhatNeverHadALotComesBack(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 2, nil, nil)
+	s.record(t, till, 1, bill(1, soaps(5, 1000), pieces(1, 3))) // 2 of lot 1 and 3 of none, and 3 of none
+	went, no := s.rows(t, moved), "RF-RX-2569-12-A-000001-"
+	equal(t, "BUY-04/S8 what waits", s.rows(t, waiting), "1:3, 2:3")
+	equal(t, "BUY-04/S11 a part", s.gives(t, till, 1, 1, asks(1000, without(1, 1, sellable))), no+"1 1000")
+	equal(t, "BUY-04/S8 BUY-04/S11 what waits, and no lot moved", s.rows(t, waiting)+"|"+s.rows(t, moved), "1:2, 2:3|"+went)
+	equal(t, "BUY-04/S12 again", s.gives(t, till, 1, 1, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, waiting), no+"1 1000 1:2, 2:3")
+	equal(t, "BUY-04/S8 more than waits", s.gives(t, till, 1, 2, asks(3000, without(1, 3, unchecked)))+" "+s.gives(t, till, 1, 3, asks(3000, without(1, 1, unchecked), without(1, 2, unsellable)))+" "+s.rows(t, waiting), "returned_too_many 1 returned_too_many 1 1:2, 2:3")
+	equal(t, "BUY-04/S11 all of the lot", s.gives(t, till, 1, 4, asks(2000, back(1, 1, 2, sellable)))+" "+s.rows(t, waiting), no+"2 2000 1:2, 2:3")
+	equal(t, "BUY-04/S10 not all of it", s.gives(t, till, 1, 5, voids(asks(4000, without(1, 2, unchecked), without(2, 2, unchecked)))), "bill_not_whole 2")
+	went = s.rows(t, moved)
+	equal(t, "BUY-04/S10 the rest of the bill", s.gives(t, till, 1, 6, voids(asks(5000, without(1, 2, unchecked), without(2, 3, unsellable))))+" "+s.rows(t, waiting), no+"3 5000 1:0, 2:0")
+	equal(t, "BUY-04/S14 nothing is kept apart, and the return says in what state it was", s.rows(t, moved)+"|"+s.rows(t, balances)+"|"+s.rows(t, "select concat_ws(' ', coalesce(lot_id::text, '-'), qty_base, condition) from sale.sale_return_line order by id"),
+		went+"|1 sellable 2|- 1 sellable, 1 2 sellable, - 2 unchecked, - 3 unsellable")
+	is := s.returnsOf(t, 1)
+	equal(t, "BUY-04/S10 all of the money", fmt.Sprint(*is.LeftSatang), "0")
+	equal(t, "BUY-04/S13 nothing is left to fill", func() string { s.receive(t, 2, 1, 9, nil, nil); return s.fills(t, 2, 2, 2, 1) }(), "filled")
+}
+
+func TestABillOfGoodsWithAndWithoutLots(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 2, nil, nil)
+	s.record(t, till, 1, bill(1, soaps(5, 1000)))
+	equal(t, "BUY-04/S10 at once", s.gives(t, till, 1, 1, voids(asks(5000, back(1, 1, 2, sellable), without(1, 3, sellable)))), "RF-RX-2569-12-A-000001-1 5000")
+	equal(t, "BUY-04/S10 what waits and what there is", s.rows(t, waiting)+"|"+s.rows(t, balances), "1:0|1 sellable 2")
+}
+
+func TestSomeComesBackAndTheRestIsFilled(t *testing.T) {
+	s := setup(t)
+	s.record(t, till, 1, bill(1, pieces(1, 5)))
+	equal(t, "BUY-04/S13 a part", s.gives(t, till, 1, 1, asks(2000, without(1, 2, unchecked))), "RF-RX-2569-12-A-000001-1 2000")
+	s.receive(t, 1, 1, 9, nil, nil)
+	equal(t, "BUY-04/S13 more than the rest, and the rest", s.fills(t, 1, 1, 1, 4)+" "+s.fills(t, 1, 1, 1, 2)+" "+s.rows(t, waiting), "filled ok 1:1")
+	lots := body(s.returnsOf(t, 1).Lines[0].Lots)
+	if !strings.Contains(lots, `"leftQty":2,"lotId":1`) || !strings.Contains(lots, `"leftQty":1,"lotId":0`) {
+		t.Errorf("BUY-04/S13 no lot counts as back: %s", lots)
+	}
+	equal(t, "BUY-04/S13 all of the lot, and what still waits", s.gives(t, till, 1, 2, asks(3000, back(1, 1, 2, unsellable), without(1, 1, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-2 3000 1:0")
+}
+
+func TestWithoutALotFromADeviceThatWasOffline(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, pieces(1, 3)))
+	two := took(1, 1, fields{"lines": lines(back(1, 0, 2, unchecked)), "amountSatang": 2000, "payments": inWays(2000)})
+	equal(t, "BUY-04/S9 and again", s.brings(t, 1, "", two)+" "+s.rows(t, waiting)+" "+s.brings(t, 1, "", two)+" "+s.rows(t, waiting), "ok 1:1 ok 1:1")
+	equal(t, "BUY-04/S9 people still look at it", s.rows(t, "select why || ' ' || qty from sale.sale_check where why = 'return_no_lot'"), "return_no_lot 2")
+	more := took(2, 1, fields{"lines": lines(back(1, 0, 2, unchecked)), "amountSatang": 2000, "payments": inWays(2000)})
+	equal(t, "BUY-04/S9 more than waits", s.brings(t, 1, "", more)+" "+s.rows(t, waiting), "ok 1:0")
+}
+
+func TestADrugWithoutALotIsSoldAgain(t *testing.T) {
+	s := setup(t)
+	s.record(t, till, 1, bill(1, pieces(1, 2)))
+	s.run(t, "update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 1")
+	equal(t, "BUY-04/S14 who is no pharmacist", s.gives(t, till, 1, 1, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, waiting), errNeedsPharmacist.Code+" 1:2")
+	equal(t, "BUY-04/S14 a pharmacist looks at it later", s.gives(t, till, 1, 2, asks(1000, without(1, 1, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-1 1000 1:1")
+}
+
+func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
+	s := setup(t)
+	s.run(t, closers)
+	s.receive(t, 1, 2, 1, nil, nil)
+	s.receive(t, 2, 1, 9, nil, nil)
+	s.receive(t, 3, 2, 1, new("2099-12-31"), nil)
+	onBox, later := pieces(2, 2), pieces(2, 2, 2, 2) // lot 2 is of another product
+	onBox.OnBox, later.OnBox = new("2026-01-31"), new("2099-01-31")
+	for i, l := range []Line{pieces(2, 4, 1, 4), pieces(2, 4, 1, 2, 3, 2), onBox, later} {
+		s.record(t, till, byte(i+1), bill(i+1, l))
+	}
+	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id in (1, 2)")
+	const day = `"expiresOn":"2026-01-31","isExpired":true,"leftQty":%d,"lotId":0`
+	for i, left := range []int{3, 3, 2} { // by the lot that the seller named, by one of two, and by the box
+		if lots := body(s.returnsOf(t, int64(i+1)).Lines[0].Lots); !strings.Contains(lots, fmt.Sprintf(day, left)) {
+			t.Errorf("BIL-03/S130 the day of bill %d: %s", i+1, lots)
+		}
+		equal(t, fmt.Sprint("BIL-03/S130 bill ", i+1), s.gives(t, till, int64(i+1), 1, asks(1000, without(1, 1, sellable)))+" "+s.gives(t, till, int64(i+1), byte(i+2), asks(1000, without(1, 1, unsellable))),
+			fmt.Sprintf("lot_expired 1 RF-RX-2569-12-A-%06d-1 1000", i+1))
+	}
+	equal(t, "BIL-03/S130 a lot of another product says nothing", s.gives(t, till, 4, 5, asks(1000, without(1, 1, sellable))), "RF-RX-2569-12-A-000004-1 1000")
+	for i, bill := range []byte{3, 4} {
+		equal(t, "BIL-03/S131 it is recorded", s.brings(t, 1, "", took(i+1, bill, fields{"lines": lines(back(1, 0, 1, sellable))})), "ok")
+	}
+	equal(t, "BIL-03/S131 who looks at it, and nothing moved", s.rows(t, "select concat_ws(' ', sale_id, why, qty) from sale.sale_check where why in ('return_held', 'return_no_lot') order by sale_id, why")+"|"+s.rows(t, waiting)+"|"+s.rows(t, "select count(*)::text from stock.stock_movement where type = 'return'"),
+		"3 return_held 1, 3 return_no_lot 1, 4 return_no_lot 1|1:2, 2:1, 3:1, 4:0, 5:0|0")
+}
+
+func TestWithoutALotAtOnce(t *testing.T) {
+	const refused = "returned_too_many 1"
+	one := func(s shop, key byte) string {
+		return s.gives(t, db.Actor{Shop: 1, Staff: 1, Device: int64(key)}, 1, key, asks(2000, without(1, 2, unchecked)))
+	}
+	for name, c := range map[string]struct {
+		other func(s shop) string
+		want  []string // of the two, whoever is first. Without a line: it was there when the return was read
+	}{
+		"two devices": {func(s shop) string { return one(s, 2) }, []string{"RF-RX-2569-12-A-000001-1 2000|" + refused}},
+		"a fill":      {func(s shop) string { return s.fills(t, 1, 2, 2, 2) }, []string{"RF-RX-2569-12-A-000001-1 2000|filled", "ok|" + refused, "ok|returned_too_many"}},
+	} {
+		s := setup(t)
+		s.receive(t, 1, 2, 9, nil, nil)
+		s.record(t, till, 1, bill(1, pieces(1, 3)))
+		s.receive(t, 2, 1, 9, nil, nil)
+		answers := make(chan string, 2)
+		if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+			if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
+				return err
+			}
+			go func() { answers <- one(s, 1) }()
+			go func() { answers <- c.other(s) }()
+			return s.waits(t, 2)
+		}); err != nil {
+			t.Fatal("BUY-04/S12 ", name, err)
+		}
+		both := []string{soon.From(t, "one", answers), soon.From(t, "the other", answers)}
+		slices.Sort(both)
+		if got := strings.Join(both, "|"); !slices.Contains(c.want, got) {
+			t.Errorf("BUY-04/S12 %s at once: %s", name, got)
+		}
+		equal(t, "BUY-04/S12 what waits after "+name, s.rows(t, waiting), "1:1")
+	}
+}

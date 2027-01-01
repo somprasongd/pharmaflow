@@ -8,6 +8,7 @@ import type { BillLabels, BillQueueEntry, LabelPrint, PrintedLabel } from '@/api
 import file from '../../../test/cases/printed-labels.json'
 import { BillQueue } from '@/features/bills/bill-queue'
 import { BillsPage } from '@/features/bills/bills-page'
+import { keepSendingLabels } from '@/local/event-send'
 import { printStore } from '@/local/label-print'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { seriesStore, type AskedSeries } from '@/local/series-store'
@@ -36,6 +37,7 @@ beforeEach(async () => {
   paper.mockReset()
   vi.stubGlobal('print', () => { dispatchEvent(new Event('beforeprint')); paper(find('.paper').textContent) })
   vi.stubGlobal('fetch', async (path: string) => {
+    if (path === '/api/label-prints') { asked.push(path); return answer({ results: ['ok'] }) }
     if (path.includes('/labels')) {
       asked.push(path)
       if (!status) throw new TypeError('net')
@@ -155,6 +157,37 @@ test('LBL-04/S34 a label of no line can only be seen, one that cannot be kept is
   await push(again)
   await shows('เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์')
   await until(async () => { expect(await kept()).toEqual([]) })
+})
+
+test('LBL-04/S39 LBL-04/S34 once the name is another one there is no label to print until somebody presses again, and one that changed before the page to print on opened is neither printed nor kept', async () => {
+  its.prints = [printed({ person: null })]
+  await open()
+  await choose(name()[0]!, 'สมมติ หนึ่ง')
+  await push(again)
+  expect(find('.paper').textContent).toContain('สมมติ หนึ่ง')
+  for (const typed of ['สมมติ สอง', 'สมมติ หนึ่ง']) {
+    await choose(name()[0]!, typed)
+    expect(find('.paper').textContent).toContain('ยังไม่ใช่ฉลาก')
+  }
+  await click(document.querySelector<HTMLElement>(`button[aria-label="${again}"]`)!)
+  await choose(name()[0]!, 'สมมติ สาม')
+  await shows('ยังไม่ได้พิมพ์ เพราะแก้ชื่อระหว่างเตรียมพิมพ์')
+  await until(async () => { expect(await kept()).toHaveLength(1) })
+  expect([paper.mock.calls.length, find('.paper').textContent.includes('ยังไม่ใช่ฉลาก')]).toEqual([1, true])
+})
+
+const sent = () => asked.filter((path) => path === '/api/label-prints').length
+test('LBL-04/S41 LBL-04/S34 while this device sends, what a browser refused to print never goes', async () => {
+  onTestFinished(keepSendingLabels())
+  await open()
+  vi.stubGlobal('print', () => {})
+  await push(again)
+  await shows('เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์')
+  await until(async () => { expect(await kept()).toEqual([]) })
+  expect(sent()).toBe(0)
+  vi.stubGlobal('print', () => { dispatchEvent(new Event('beforeprint')) })
+  await push(again)
+  await until(() => { expect(sent()).toBe(1) })
 })
 
 test.each<[string, Partial<BillLabels>, string]>([

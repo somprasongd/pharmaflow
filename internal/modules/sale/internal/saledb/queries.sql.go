@@ -481,7 +481,7 @@ func (q *Queries) AddReturnChecks(ctx context.Context, arg AddReturnChecksParams
 
 const addReturnLine = `-- name: AddReturnLine :one
 insert into sale.sale_return_line (return_id, line_id, lot_id, qty_base, condition, amount)
-values ($1, $2, $3, $4, $5, $6) returning id
+values ($1, $2, nullif($3::bigint, 0), $4, $5, $6) returning id
 `
 
 type AddReturnLineParams struct {
@@ -902,7 +902,7 @@ func (q *Queries) BillReasons(ctx context.Context, arg BillReasonsParams) ([]Bil
 }
 
 const billReturnLines = `-- name: BillReturnLines :many
-select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
+select t.return_id, l.position, coalesce(t.lot_id, 0)::bigint as lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
   join sale.sale_line l on l.shop_id = t.shop_id and l.id = t.line_id
 where r.shop_id = $1::bigint and r.sale_id = $2 order by t.id
 `
@@ -921,6 +921,7 @@ type BillReturnLinesRow struct {
 	Amount    *int64
 }
 
+// lot_id 0: it never had one.
 func (q *Queries) BillReturnLines(ctx context.Context, arg BillReturnLinesParams) ([]BillReturnLinesRow, error) {
 	rows, err := q.db.Query(ctx, billReturnLines, arg.Shop, arg.Sale)
 	if err != nil {
@@ -3058,7 +3059,7 @@ type ReturnedWithoutLotRow struct {
 	Qty      int32
 }
 
-// What came back of each line and had no lot then, so it is in no line of a return.
+// What came back of each line while its device had no server, and had no lot then, so it is in no line of a return.
 func (q *Queries) ReturnedWithoutLot(ctx context.Context, arg ReturnedWithoutLotParams) ([]ReturnedWithoutLotRow, error) {
 	rows, err := q.db.Query(ctx, returnedWithoutLot, arg.Shop, arg.Sale, arg.Why)
 	if err != nil {

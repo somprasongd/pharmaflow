@@ -32,7 +32,7 @@ export function CartLabels({ sale: { cart, names, result }, set, bills, only, no
   const lines = useMemo(() => cart.lines.filter(({ key }) => only === undefined || key === only), [cart, only])
   const bill = useMemo((): ToLabel => ({ id: cart.id, content: { no: null, soldAt, shop: set.shop, lines: linesOf({ lines }, set, names) } }), [cart.id, lines, names, set, soldAt])
   const draft = useSyncExternalStore(bills.watch, () => bills.draftOf(cart.id))
-  const person = useSyncExternalStore(bills.watch, bills.person)
+  const round = useSyncExternalStore(bills.watch, () => bills.roundOf(cart.id))
   const spots = spotsOf(linesOf(cart, set)).filter((_, i) => isAsked(cart.lines[i]!))
-  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), spots, person, draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
+  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), spots, round, draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
 }

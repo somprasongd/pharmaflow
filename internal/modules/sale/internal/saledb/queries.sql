@@ -379,7 +379,7 @@ on conflict (shop_id, event_id) do nothing returning id, return_no, created_at;
 
 -- name: AddReturnLine :one
 insert into sale.sale_return_line (return_id, line_id, lot_id, qty_base, condition, amount)
-values (sqlc.arg(return), sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg(condition), sqlc.narg(amount)) returning id;
+values (sqlc.arg(return), sqlc.arg(line), nullif(sqlc.arg(lot)::bigint, 0), sqlc.arg(qty), sqlc.arg(condition), sqlc.narg(amount)) returning id;
 
 -- name: AddReturnPayment :exec
 insert into sale.sale_return_payment (return_id, method, channel, amount) values (sqlc.arg(return), sqlc.arg(method), sqlc.narg(channel), sqlc.arg(amount));
@@ -401,12 +401,13 @@ insert into sale.sale_check (sale_id, return_id, line_id, why, qty) select sqlc.
 from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i;
 
 -- name: ReturnedWithoutLot :many
--- What came back of each line and had no lot then, so it is in no line of a return.
+-- What came back of each line while its device had no server, and had no lot then, so it is in no line of a return.
 select l.position, sum(c.qty)::integer as qty from sale.sale_check c join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) and c.why = sqlc.arg(why) and c.return_id is not null group by l.position;
 
 -- name: BillReturnLines :many
-select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
+-- lot_id 0: it never had one.
+select t.return_id, l.position, coalesce(t.lot_id, 0)::bigint as lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
   join sale.sale_line l on l.shop_id = t.shop_id and l.id = t.line_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by t.id;
 

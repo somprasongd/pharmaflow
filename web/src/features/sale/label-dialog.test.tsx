@@ -1263,10 +1263,10 @@ test('LBL-04/S26 LBL-04/S28 printed before and after the payment it is of that b
   })
   await press('Escape')
   await press('Enter')
-  await shows(() => expect(document.body.textContent).toMatch(/มีฉลากของบิล 1 ใบที่เซิร์ฟเวอร์ไม่รับ.*\(RX-/))
+  await shows(() => expect(document.body.textContent).toMatch(/มีฉลากของบิล 1 ใบที่ไม่ได้ไปอยู่กับบิลในระบบ.*\(RX-/))
   expect(document.body.textContent).not.toContain('ผู้รับลับ')
   await click(button('รับทราบ')!)
-  await shows(() => expect(document.body.textContent).not.toContain('ที่เซิร์ฟเวอร์ไม่รับ'))
+  await shows(() => expect(document.body.textContent).not.toContain('ที่ไม่ได้ไปอยู่กับบิล'))
 })
 
 test('LBL-04/S27 the box for warnings goes with whoever it was for, also when nothing was typed in the labels', async () => {
@@ -1283,4 +1283,40 @@ test('LBL-04/S27 the box for warnings goes with whoever it was for, also when no
   vi.setSystemTime(Date.now() + longAfter)
   await pass(15_000)
   await shows(() => expect(isPicking()).toBe(false))
+})
+
+const paper = () => find('.paper').textContent
+test('LBL-04/S39 LBL-04/S23 the paper is only what is on the screen: with another word, name, age or label there is none until somebody presses again', async () => {
+  await keep([adult, { ...adult, code: 'TWIN' }])
+  await open(billOf(ofSimple!, ofFull!))
+  await choose(field('ข้อความจาก')!, 'ADULT')
+  const no = 'ยังไม่ใช่ฉลาก'
+  const [how, dose] = ['ข้อความจาก', 'ขนาด'].map((words) => () => fieldOf(simple!.tradeName, words))
+  for (const [what, value, then] of [[dose, 'ขนาดแก้แล้ว', undefined], [() => field('ชื่อผู้รับยา')!, 'ผู้รับสอง', ''], [() => field('อายุ (ปี)')!, '40', ''], [how, 'TWIN', 'ADULT']] as const) {
+    await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+    expect(paper()).toContain(simple!.tradeName)
+    const was = what!().value
+    await choose(what!(), value)
+    expect(paper()).toContain(no)
+    await choose(what!(), then ?? was)
+    expect(paper()).toContain(no)
+  }
+  // Another drug is another label.
+  await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+  await choose(fieldOf(full!.tradeName, 'ขนาด'), 'ของอีกดวง')
+  expect(paper()).toContain(simple!.tradeName)
+  await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+  expect([paper().includes('ของอีกดวง'), paper().includes(simple!.tradeName)]).toEqual([true, false])
+  // Changed between the press and the page to print on: neither printed nor kept.
+  const [before, kept] = [print.mock.calls.length, await printed((_, rows) => rows.length)]
+  const { transaction } = IDBDatabase.prototype
+  let isIn = false
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, names, mode, options) {
+    if (!isIn && mode === 'readwrite' && [names].flat().includes('printed')) { isIn = true; void choose(fieldOf(full!.tradeName, 'ขนาด'), 'แก้ระหว่างรอ') }
+    return transaction.call(this, names, mode, options)
+  })
+  await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+  await shows(() => expect(box().textContent).toContain('ยังไม่ได้พิมพ์ เพราะข้อมูลบนฉลากเปลี่ยน'))
+  expect([isIn, print.mock.calls.length, paper().includes(no)]).toEqual([true, before, true])
+  await shows(async () => expect(await printed((_, rows) => rows.length)).toBe(kept))
 })

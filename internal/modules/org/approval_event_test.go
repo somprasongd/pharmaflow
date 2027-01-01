@@ -84,7 +84,7 @@ func TestApprovalsGoLikeUnlocks(t *testing.T) {
 			t.Errorf("OFF-01/S269 it holds %s, want %s", got, one.held)
 		}
 	}
-	if got := rows(t, owner, "select string_agg(concat_ws(' ', staff_id, source, result), ', ' order by id) from org.pin_attempt"); got != "3 unlock right, 3 approve right, 3 unlock wrong, 3 approve wrong, 5 unlock wrong, 5 approve wrong" {
+	if got := rows(t, owner, "select string_agg(concat_ws(' ', staff_id, source, result), ', ' order by id) from "+pinTries); got != "3 unlock right, 3 approve right, 3 unlock wrong, 3 approve wrong, 5 unlock wrong, 5 approve wrong" {
 		t.Errorf("OFF-01/S269 OFF-01/S271 counted: %s", got)
 	}
 
@@ -95,7 +95,7 @@ func TestApprovalsGoLikeUnlocks(t *testing.T) {
 	if got := approvals(t, s, at[1], till.Device, eventOf(2), eventOf(70)); got != "3 right false made 03:00" {
 		t.Errorf("OFF-01/S271 the first one is %s now", got)
 	}
-	if got := rows(t, owner, "select count(*) || ' ' || string_agg(distinct why, ' ') from org.device_event_other") + " " + rows(t, owner, "select count(*)::text from org.pin_attempt"); got != "3 other_content 6" {
+	if got := rows(t, owner, "select count(*) || ' ' || string_agg(distinct why, ' ') from org.device_event_other") + " " + rows(t, owner, "select count(*)::text from "+pinTries); got != "3 other_content 6" {
 		t.Errorf("OFF-01/S271 for people: %s", got)
 	}
 }
@@ -122,7 +122,7 @@ func TestApprovalsOfAPause(t *testing.T) {
 		if got := approvals(t, s, at[1], till.Device, events...); got != heard {
 			t.Errorf("OFF-01/S270 OFF-01/S275 %s: %s, want %s", when, got, heard)
 		}
-		if n := rows(t, owner, "select count(*)::text from org.pin_attempt"); n != "10" {
+		if n := rows(t, owner, "select count(*)::text from "+pinTries); n != "10" {
 			t.Errorf("OFF-01/S270 %s: %s were counted", when, n)
 		}
 	}

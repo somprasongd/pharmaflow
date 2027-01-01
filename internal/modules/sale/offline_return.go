@@ -349,8 +349,9 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		if before != nil {
 			a.LotId = nil // the number may be of another lot since
 		}
-		lots, lot := l.lots, slices.IndexFunc(l.lots, func(lot returnableLot) bool {
-			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(l.lots) == 1 && l.lacks == 0
+		lots := l.lots[:len(l.lots)-min(1, int(l.lacks))] // the last one is what waits for a lot, which people have to look at
+		lot := slices.IndexFunc(lots, func(lot returnableLot) bool {
+			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(lots) == 1 && l.lacks == 0
 		})
 		if lot >= 0 {
 			lots = lots[lot : lot+1]
@@ -382,6 +383,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		}
 		if some := min(rest, room[at]); lot < 0 && some > 0 {
 			look(true, l.id, ReturnNoLot, some)
+			look(l.lacks > 0 && l.lots[len(l.lots)-1].IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
 			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
 		}
 		look(rest > 0, l.id, ReturnTooMany, rest)
@@ -406,7 +408,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 		return "", err
 	}
-	added, err := s.addReturn(ctx, tx, b, row, payments, parts, each)
+	added, _, err := s.addReturn(ctx, tx, b, row, payments, parts, without, each)
 	if errors.Is(err, errReused) { // of another bill, at the same moment
 		return r.keep(ctx, tx, said, ReturnOther, isClockOther)
 	} else if err != nil {

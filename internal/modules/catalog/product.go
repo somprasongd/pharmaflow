@@ -114,7 +114,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, IsQuick: row.IsQuick, SuspendedBecause: row.SuspendedReason}
 	}
 	if row.FromTill {
-		p.fromTill = &catalogapi.ProductFromTill{IsElsewhere: row.TillElsewhere}
+		p.fromTill = &catalogapi.ProductFromTill{IsElsewhere: row.TillElsewhere, IsBarcodeOfDrug: row.IsBarcodeOfDrug}
 		if row.SaidAt.Valid {
 			p.fromTill.SaidAt = &row.SaidAt.Time
 		}
