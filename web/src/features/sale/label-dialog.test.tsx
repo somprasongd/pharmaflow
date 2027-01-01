@@ -10,7 +10,7 @@ import type { AskedLabels, TickList } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
-import { saleStore } from '@/local/sale-store'
+import { lostLabels, saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, drug, goods, lot, people, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click as clickNow, described, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
@@ -1267,6 +1267,33 @@ test('LBL-04/S26 LBL-04/S28 printed before and after the payment it is of that b
   expect(document.body.textContent).not.toContain('ผู้รับลับ')
   await click(button('รับทราบ')!)
   await shows(() => expect(document.body.textContent).not.toContain('ที่ไม่ได้ไปอยู่กับบิล'))
+})
+
+test('LBL-04/S46 the page to sell on says of how many bills labels went with the data of the shop, until somebody knows', async () => {
+  localStorage.setItem(lostLabels, '2')
+  await openTill()
+  const title = 'ฉลากที่พิมพ์แล้วของบิล 2 ใบไม่ได้ไปอยู่กับบิลในระบบ'
+  await shows(() => expect(document.body.textContent).toContain(title))
+  await click(button('รับทราบ')!)
+  expect([document.body.textContent.includes(title), localStorage.getItem(lostLabels)]).toEqual([false, null])
+})
+
+test('LBL-04/S50 the open page to sell on says so at once when the labels go', async () => {
+  await openTill()
+  const opened = openStore()
+  await opened.db.table('printed').add({ id: 'one', bill: 'made-up-1', spots: [], text: '{}' })
+  await saleStore(opened).belongTo({ shopId: 1, deviceId: 2 })
+  opened.db.close()
+  await shows(() => expect(document.body.textContent).toContain('ฉลากที่พิมพ์แล้วของบิล 1 ใบไม่ได้ไปอยู่กับบิลในระบบ'))
+})
+
+test.each([['ก ลับสมมติ', true], [null, undefined]])('LBL-04/S51 a label without a name only says whether its cart had one: %s', async (receiver, isNamed) => {
+  await keep([adult])
+  await mount(<CartLabels sale={{ cart: { id: 'c1', receiver, lines: [inCart(4, 10)] }, names: new Map(), result: { stops: [] } } as unknown as Sale} set={set} bills={openBills()} only={undefined} now={() => at} focusAfter={() => null} onClose={() => {}} />)
+  await shows(() => expect(field('ขนาด')!.value).not.toBe(''))
+  await write('ชื่อผู้รับยา', '')
+  await click(button('พิมพ์')!)
+  await shows(() => printed((_, rows) => expect([rows.map((r) => (r as { isNamed?: true }).isNamed), JSON.stringify(rows).includes('ลับสมมติ')]).toEqual([[isNamed], false])))
 })
 
 test('LBL-04/S27 the box for warnings goes with whoever it was for, also when nothing was typed in the labels', async () => {
