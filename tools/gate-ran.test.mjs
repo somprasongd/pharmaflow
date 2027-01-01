@@ -1,12 +1,13 @@
 // Tests of what counts as a test that ran. See test/scenarios/gate.md.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { copyTools, repo, verified } from './gate-repo.mjs'
 import { goResults } from './go-results.mjs'
+import { goLimit, goTimeout } from './run.mjs'
 import { checks, memory } from './steps.mjs'
 import { gatesFor } from './verify.mjs'
 
@@ -99,11 +100,13 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   copyTools(r.root)
   r.write('go.mod', 'module shop\n\ngo 1.27\n')
   r.write('slow/a_test.go', `package a\n\nimport ("testing"; "time")\n\nfunc TestQuick(t *testing.T) {}\nfunc TestLast(t *testing.T) { time.Sleep(time.Minute) }\n`)
-  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', GOFLAGS: '-timeout=2s' }
+  // The one place that has the limit, and what the machine says of it does not count (gate/S66).
+  r.write('tools/run.mjs', readFileSync(join(r.root, 'tools/run.mjs'), 'utf8').replace('goLimit = 1200', 'goLimit = 2'))
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', GOFLAGS: '-timeout=10m' }
   delete env.NODE_TEST_CONTEXT
   const { status, stdout } = spawnSync(process.execPath, ['tools/test.mjs', 'nobody'], { cwd: r.root, encoding: 'utf8', env })
   assert.notEqual(status, 0)
-  assert.match(stdout, /^ช้า shop\/slow ใช้ \d+ วินาที .*: TestLast \d+\.\d \(ยังไม่จบ\), TestQuick \d+\.\d$/m) // a busy machine takes longer
+  assert.match(stdout, /^ช้า shop\/slow ใช้ \d+ วินาที go test ตัดที่ 2 วินาที .*: TestLast \d+\.\d \(ยังไม่จบ\), TestQuick \d+\.\d$/m) // a busy machine takes longer
 
   const read = async (lines) => {
     const all = []
@@ -112,7 +115,7 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   }
   const said = (seconds) => read([{ Action: 'run', Test: 'TestA' }, { Action: 'run', Test: 'TestA/b' }, { Action: 'pass', Test: 'TestA/b', Elapsed: 9 }, { Action: 'pass', Test: 'TestA', Elapsed: 8 }, { Action: 'output', Output: 'ok\n' }, { Action: 'pass', Elapsed: seconds }])
   assert.deepEqual(await said(300), ['ok'])
-  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
+  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 1200 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
 
   const at = (seconds) => new Date(seconds * 1000).toISOString()
   const ended = [3, 1, 5, 2, 4].flatMap((seconds) => [{ Action: 'run', Test: `Test${seconds}`, Time: at(0) }, { Action: 'pass', Test: `Test${seconds}`, Elapsed: seconds }])
@@ -123,6 +126,14 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   const goes = (Test, seconds) => ({ Action: 'cont', Test, Time: at(seconds) })
   const beside = await read([...waits, goes('TestDone', 1), { Action: 'pass', Test: 'TestDone', Elapsed: 15 }, goes('TestNow', 16), { Action: 'output', Test: 'TestNow', Output: 'panic: test timed out after 20s\n' }, { Action: 'fail', Elapsed: 20, Time: at(20) }])
   assert.match(beside.at(-1), /: TestDone 15\.0, TestNow 4\.0 \(ยังไม่จบ\)$/, 'and not one that never began')
+})
+
+test('gate/S66 every step that runs the Go tests gives a package the same 20 minutes', () => {
+  assert.deepEqual([goLimit, goTimeout], [1200, '-timeout=1200s'])
+  for (const file of ['test', 'steps', 'thai-time']) {
+    const calls = readFileSync(new URL(`./${file}.mjs`, import.meta.url), 'utf8').split("['test', ").slice(1)
+    assert.ok(calls.length && calls.every((one) => one.split(']')[0].includes('goTimeout')), file)
+  }
 })
 
 test('gate/S59 one setting is enough for the Go tests, and they say which', async (t) => {
