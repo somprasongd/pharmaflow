@@ -46,6 +46,9 @@ export interface BillContent {
   inDate?: { by: number; lines: number[] }
   /** All of each product that is in the bill and was added here. Missing: there is none. */
   newProducts?: SentProduct[]
+  /** The key of the file of who takes the drug, and of who buys it when that is somebody else. Never a name. Missing: none was chosen. */
+  customer?: string
+  buyerCustomer?: string
 }
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
@@ -110,6 +113,8 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
     ...(looked && { checked: { lines: looked.lines.map((l) => l && { gates: l.gates, known: l.known }), asked: looked.asked } }),
     ...(inDate && { inDate }),
     ...(added.length && { newProducts: added.map(sentOf) }),
+    ...(bill.customer && { customer: bill.customer }),
+    ...(bill.buyerCustomer && { buyerCustomer: bill.buyerCustomer }),
   }
 }
 

@@ -63,6 +63,7 @@ function isSamePerson(name: string | undefined, was: Cart, now: Cart, answersHou
   if (was === now) return true
   // Whoever changes the bill clears them first, and what they answer then is new.
   if (withoutOldAnswers(was, { at: now.changedAt ?? NaN, answersHours }) !== was) return false
+  if (was.customer && was.customer.key !== now.customer?.key) return false
   const typed = name?.trim()
   if (was.receiver !== now.receiver && (was.receiver || (typed && typed !== now.receiver))) return false
   // Nobody said yet: the dialog shows it as whoever buys.
@@ -350,8 +351,8 @@ export function openBills() {
         const known = mayBe?.mark === waits?.mark ? mayBe : undefined
         asides.delete(whose)
         if (!known) rounds.delete(whose)
-        const { receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared } = known?.cart ?? cart
-        const itsCart = { ...cart, receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared }
+        const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, changedAt, areAnswersCleared } = known?.cart ?? cart
+        const itsCart = { ...cart, receiver, buyer, isForAnother, customer, buyerCustomer, answers, changedAt, areAnswersCleared }
         show(mine.till, { cart: itsCart, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
         taken = known?.taken ?? null
         // Its lines were counted again.

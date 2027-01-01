@@ -1,0 +1,202 @@
+import { X } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import type { CustomerOfBill } from '@/local/cart'
+import type { AddedCustomer, CustomersHere, FoundCustomer } from '@/local/customer-store'
+import type { WrongCustomer } from '@/local/new-customer'
+import { isEnough, isPhone, isTooLong, isUnfinished, phoneOf } from '@/local/phone'
+import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
+import { plainText, withDigits } from '@/ui/answers'
+import { Button, IconButton } from '@/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { TextField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
+import { Saving } from '@/ui/saving'
+import { codeOf, hasCode } from '@/ui/scan'
+import { usePaused } from '@/ui/use-paused'
+import type { Sale } from './use-sale'
+
+// Who takes the drugs of this bill, by their file (test/scenarios/POS-04.md). Names and phones are never in a log, a trouble or what is kept of a cart.
+
+/** Each for whoever is at the device now, with what they may do now. ask: the server. */
+export interface Customers {
+  find: (typed: string) => Promise<CustomersHere>
+  ask: (typed: string, signal: AbortSignal) => Promise<{ customers: FoundCustomer[]; isMore: boolean }>
+  add: (its: { name: string; phone: string; isSure: boolean }) => Promise<AddedCustomer>
+}
+
+const notChecked = 'ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม'
+const notScanned = 'เหมือนเลข Barcode จึงไม่ใช้ และยังไม่ได้ใส่สินค้าในบิล ปิดกล่องนี้แล้วยิงใหม่'
+const how = 'ชื่ออย่างน้อย 2 ตัวอักษร เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์'
+
+/** What a scanner left here that is slow, sends no Enter or writes Thai letters. A phone in Thailand is no barcode, nor is the beginning of one. */
+export function isOfScanner(typed: string) {
+  const text = withDigits(codeOf(typed))
+  if (!isPhone(text)) return hasCode(text)
+  const digits = text.replace(/[\s\-–().]/g, '')
+  return /^(\d{8}|\d{12,})$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits)
+}
+
+/** What is known of q, and nothing of what was typed before it. */
+function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Promise<Its>) {
+  const [last, setLast] = useState<{ q: string; its: Its | 'failed' }>()
+  const asks = useEffectEvent(ask)
+  useEffect(() => {
+    if (!q) return
+    const over = new AbortController()
+    const tell = (its: Its | 'failed') => { if (!over.signal.aborted) setLast({ q, its }) }
+    void asks(q, over.signal).then(tell, () => tell('failed'))
+    return () => over.abort()
+  }, [q])
+  return last?.q === q ? last.its : undefined
+}
+
+function useFound(customers: Customers, typed: string) {
+  const text = typed.trim()
+  const canAsk = isEnough(text) && !isTooLong(text) && !isOfScanner(text)
+  // What is here costs nothing. The server is asked once somebody stops typing.
+  const [soon, later] = [usePaused(typed, 100), usePaused(typed)]
+  const here = useAnswer(canAsk && soon === text ? text : '', customers.find)
+  const server = useAnswer(canAsk && later === text ? text : '', customers.ask)
+  const isHere = here && here !== 'failed' && here.is === 'searched'
+  const mine = !here || here === 'failed' ? [] : here.is === 'searched' ? here.customers : here.is === 'no_list' ? (here.added ?? []) : []
+  const [theirs, isAway] = [server && server !== 'failed' ? server.customers : [], server === 'failed']
+  // Those that are shown stay where they are, or somebody presses another one.
+  const rows = canAsk ? [...mine.map((each) => theirs.find(({ key }) => key === each.key) ?? each), ...theirs.filter(({ key }) => !mine.some((each) => each.key === key))] : []
+  const isMore = (isHere && here.isMore) || (!!server && server !== 'failed' && server.isMore)
+  function words() {
+    if (!text || isOfScanner(text)) return ''
+    if (isTooLong(text)) return 'ยาวเกินไป ใช้ชื่อไม่เกิน 100 ตัวอักษร หรือเบอร์ไม่เกิน 15 หลัก'
+    if (rows.length) return [isMore ? `แสดง ${rows.length} รายแรก ยังมีอีก พิมพ์ให้ละเอียดขึ้น` : `พบ ${rows.length} ราย`, isAway ? 'เฉพาะที่เครื่องนี้รู้จัก เพราะติดต่อเซิร์ฟเวอร์ไม่ได้' : !server && 'กำลังถามเซิร์ฟเวอร์…'].filter(Boolean).join(' · ')
+    if (isUnfinished(text)) return 'เบอร์ยังไม่ครบ พิมพ์ให้ครบ หรือใช้แค่ 4 ตัวท้าย'
+    if (!canAsk) return `พิมพ์เพิ่ม ${how}`
+    if (!here || !server) return isHere ? 'ไม่พบในเครื่องนี้ กำลังถามเซิร์ฟเวอร์…' : 'กำลังค้นหา…'
+    if (!isAway) return 'ไม่พบในแฟ้มลูกค้าของร้าน'
+    return isHere ? 'ไม่พบในเครื่องนี้ อาจมีแฟ้มที่สาขาอื่น · ติดต่อเซิร์ฟเวอร์ไม่ได้' : 'ยังไม่ได้ค้น เพราะเครื่องนี้ไม่มีรายชื่อลูกค้าให้ค้น และติดต่อเซิร์ฟเวอร์ไม่ได้ ลูกค้าอาจมีแฟ้มอยู่แล้ว'
+  }
+  return { rows, words: words() }
+}
+
+const Customer = ({ customer: { name, phoneEnd }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
+  <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onClick={onPick}>
+    <span className="min-w-0 wrap-anywhere">{name}</span>{phoneEnd && <span className="shrink-0 text-sm font-normal">เบอร์ลงท้าย {phoneEnd}</span>}
+  </Button>
+)
+
+interface CustomerDialogProps { sale: Sale; customers: Customers; children?: ReactNode; onChoose: (customer: CustomerOfBill | null) => void; focusAfter: () => HTMLElement | null; onClose: () => void }
+
+/** Finds the customer of this bill, or adds one. children: what was scanned over this. */
+export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller } }, customers, children, onChoose, focusAfter, onClose }: CustomerDialogProps) {
+  const [typed, setTyped] = useState('')
+  const [adding, setAdding] = useState<{ name: string; phone: string }>()
+  const { rows, words } = useFound(customers, adding ? '' : typed)
+  function onKeyDown(event: KeyboardEvent) {
+    // That of a scanner was stopped before it came here (useScanGuard).
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.isDefaultPrevented()) return
+    event.preventDefault()
+    if (rows.length === 1) onChoose(rows[0]!)
+  }
+  const text = typed.trim()
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-[32rem]" finalFocus={focusAfter}>
+        <DialogHeader>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{adding ? 'เพิ่มลูกค้าใหม่' : 'ลูกค้าของบิลนี้'}</DialogTitle>
+          <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
+        </DialogHeader>
+        {adding ? <AddCustomer first={adding} add={customers.add} onChoose={onChoose} onBack={() => setAdding(undefined)}>{children}</AddCustomer> : <>
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
+            {children}
+            {!isSeller ? <Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงเลือกลูกค้าไม่ได้" quiet>รับช่วงบิลก่อน</Notice> : <>
+              <DialogDescription className="text-sm text-muted-foreground">เลือกคนที่ใช้ยา ชื่อจะขึ้นบนฉลาก · {notChecked}</DialogDescription>
+              {customer && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2">
+                  <p className="min-w-0 flex-[1_1_12rem] wrap-anywhere"><span className="font-semibold">{customer.name}</span><span className="block text-sm text-muted-foreground">เปลี่ยนหรือเอาออก แล้วต้องซักประวัติใหม่</span></p>
+                  <Button variant="outline" onClick={() => onChoose(null)}>เอาลูกค้าออก</Button>
+                </div>
+              )}
+              <TextField label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? notScanned : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
+              {/* As high with and without them, so that none moves under a hand when the server answers. */}
+              <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0">
+                <p role="status" className="text-sm text-muted-foreground">{words}</p>
+                <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onPick={() => onChoose(each)} /></li>)}</ul>
+              </div>
+            </>}
+          </div>
+          <DialogFooter>
+            {isSeller && <Button variant="outline" className="sm:mr-auto" onClick={() => setAdding(isOfScanner(text) ? { name: '', phone: '' } : isPhone(text) ? { name: '', phone: text } : { name: text, phone: '' })}>เพิ่มลูกค้าใหม่</Button>}
+            <Button onClick={onClose}>กลับไปขายต่อ</Button>
+          </DialogFooter>
+        </>}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Kept on this device first, the same with and without the server (test/scenarios/CUS-02.md, S45). */
+function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name: string; phone: string }; add: Customers['add']; children: ReactNode; onChoose: (customer: CustomerOfBill) => void; onBack: () => void }) {
+  const [{ name, phone }, setIts] = useState(first)
+  const [wrong, setWrong] = useState<WrongCustomer>({})
+  /** Those that have this phone. The next press adds another one with it. */
+  const [same, setSame] = useState<{ customers: FoundCustomer[]; isMore: boolean }>()
+  const [failed, setFailed] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  // The state only changes with the next render, which is too late for a second press.
+  const running = useRef(false)
+  const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
+  const [isTooSoon, isGone] = [useTooSoon(same), useGone()]
+  const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
+  const scanned = { name: hasCode(name) && !isPhone(name) ? notScanned : isOfScanner(name) ? notScanned : undefined, phone: isOfScanner(phone) ? `${notScanned} · เบอร์ต่างประเทศให้ขึ้นต้นด้วย +` : undefined }
+  async function save() {
+    setFailed(undefined)
+    setWrong({})
+    if (scanned.name || scanned.phone) return
+    const its = await add({ name, phone, isSure: !!same })
+    // Somebody else may be here by now, with another bill. Who was added is found on this device.
+    if (isGone.current) return
+    if (its.is === 'saved') return onChoose({ key: its.key, name: plainText(name) })
+    if (its.is === 'same_phone') return setSame(its)
+    if (its.is === 'wrong') return setWrong(its.wrong)
+    setFailed(its.is === 'failed' && its.because === 'no_room' ? 'ที่เก็บของเครื่องนี้เต็ม ขายต่อได้โดยไม่เลือกลูกค้า' : 'เครื่องนี้เก็บไม่ได้ ลองอีกครั้ง หรือขายต่อได้โดยไม่เลือกลูกค้า')
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (running.current || isTooSoon()) return
+    running.current = true
+    pressed()
+    setBusy(true)
+    await save()
+    running.current = false
+    setBusy(false)
+    answered()
+  }
+  return (
+    <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={onKeyDownCapture} onSubmit={(event) => void submit(event)}>
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
+        {children}
+        <Saving value={busy}>
+          <TextField autoFocus label="ชื่อ" hint="ใส่แค่ชื่อ อย่าใส่เรื่องแพ้ยาหรือโรค" autoComplete="off" value={name} onChange={(text) => setIts({ name: text, phone })} error={scanned.name ?? wrong.name} />
+          <TextField label="เบอร์" hint="เว้นว่างได้ถ้าไม่ทราบ" inputMode="tel" autoComplete="off" value={phone} onChange={(text) => { setIts({ name, phone: text }); setSame(undefined) }} error={scanned.phone ?? wrong.phone} />
+        </Saving>
+        <div ref={notice} tabIndex={-1} className="flex flex-col gap-3 rounded-md empty:hidden">
+          {same && <Notice kind="warn" title={`มีคนใช้เบอร์นี้แล้ว ${same.isMore ? 'มากกว่า ' : ''}${same.customers.length} ราย`} actions={same.customers.map((each) => <Customer key={each.key} customer={each} isBusy={busy} onPick={() => { if (!isTooSoon()) onChoose(each) }} />)}>ถ้าเป็นคนเดียวกันให้เลือกคนเดิม ถ้าเป็นคนละคน เช่น คนในบ้านใช้เบอร์เดียวกัน กด “บันทึกเป็นคนใหม่” ได้</Notice>}
+          {failed && <Notice kind="block" title="ยังไม่ได้เพิ่มลูกค้า">{failed}</Notice>}
+        </div>
+      </div>
+      <DialogFooter>
+        <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังบันทึก…'}</p>
+        <Button variant="outline" busy={busy} onClick={onBack}>กลับไปค้น</Button>
+        <Button type="submit" busy={busy}>{same ? 'บันทึกเป็นคนใหม่' : 'เพิ่มและเลือกคนนี้'}</Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. */
+export function CustomerRow({ customer, shortcut, isPaying, onOpen }: { customer: CustomerOfBill | null; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+  return (
+    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${customer ? 'basis-full' : ''}`}>
+      {customer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{customer.name}</span><span className="block text-muted-foreground">{notChecked}</span></p>}
+      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{customer ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
+    </div>
+  )
+}

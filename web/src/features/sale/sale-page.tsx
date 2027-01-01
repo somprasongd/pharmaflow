@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import type { CartLine } from '@/local/cart'
+import { setCustomer, type CartLine, type CustomerOfBill } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -22,6 +22,7 @@ import { BillDiscountRow } from './bill-discount'
 import { FirstSteps, type FirstStepsProps } from './first-steps'
 import { CartCosts, type AskCosts } from './cart-costs'
 import { CartLabels, drugKeysOf } from './cart-labels'
+import { CustomerDialog, CustomerRow, type Customers } from './customer-dialog'
 import { CoverageLine } from './gate-coverage'
 import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
@@ -37,7 +38,7 @@ import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, notPaying, soldAs, whyNot } from './sale-words'
 import { doubtWords, notMovedWords, notParked } from './till-words'
 import { useKeys } from './use-keys'
-import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
+import { toldSince, useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { put, useScans } from './use-scans'
 
 export interface SalePageProps extends SaleInput {
@@ -74,12 +75,14 @@ export interface SalePageProps extends SaleInput {
   central?: Central | undefined
   /** What one of the base unit of each of these lots costs, from the server. Missing: whoever is here may not see that. */
   askCosts?: AskCosts | undefined
+  /** To choose whose bill it is. Missing: whoever is here may not see the customers. */
+  customers?: Customers | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, pictures, central, askCosts, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, pictures, central, askCosts, customers, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -219,12 +222,18 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     void parkNow.current(sale.nextId)
   }
   /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
-  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; create?: ToCreate & { trouble?: number }; picture?: { line: number; blob: Blob; of: string | undefined } }>()
+  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; /** By whom: nobody else sees who was found. */ customer?: number; create?: ToCreate & { trouble?: number }; picture?: { line: number; blob: Blob; of: string | undefined } }>()
   /** Which picture a line has now. */
   const pictureOf = (line?: CartLine) => line && pictures?.(line.productId)?.queryKey.join(' ')
   const compared = asking?.picture && cart.lines.find(({ key }) => key === asking.picture!.line)
-  if (asking && (asking.bill !== cart.id || payment || (asking.picture && pictureOf(compared) !== asking.picture.of))) setAsking(undefined)
+  if (asking && (asking.bill !== cart.id || payment || (asking.picture && pictureOf(compared) !== asking.picture.of) || (asking.customer !== undefined && (!customers || asking.customer !== around.person.id)))) setAsking(undefined)
   const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
+  const askCustomer = () => { if (customers) setAsking({ bill: cart.id, since: sale.nextId, customer: around.person.id }) }
+  function chooseCustomer(customer: CustomerOfBill | null) {
+    const its = customer && { key: customer.key, name: customer.name }
+    sale.run('ลูกค้า', (now, at) => setCustomer(now, at, its), (_, { customer: was }) => ({ text: `${its ? `ลูกค้า ${its.name}` : 'เอาลูกค้าออกแล้ว'}${was && was.key !== its?.key ? ' · คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่' : ''}`, line: null }))
+    setAsking(undefined)
+  }
   /** What has a label: of the line with that key, or all of them. */
   const drugs = useMemo(() => (labelSet ? drugKeysOf(cart, labelSet) : undefined), [cart, labelSet])
   const openLabels = (labels: number | 'all', since = sale.nextId) => { if (!isCovered()) setAsking({ bill: cart.id, since, labels }) }
@@ -232,8 +241,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const mayCreate = !!props.onNewProduct && !payment && result.isSeller
   const openNew = (create: ToCreate & { trouble?: number }) => { if (mayCreate && !isCovered()) setAsking({ bill: cart.id, since: sale.nextId, create }) }
   const over = asking?.since ?? listing
-  const scannedOver = over === undefined ? undefined : troubles.find(({ id }) => id >= over)
-  const scannedNotice = scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>
+  const scannedNotice = over !== undefined && toldSince(troubles, over).map((its) => <Notice key={its.id} kind={its.kind} title={its.title}>{its.text}</Notice>)
   /** Those that were added here, and have the barcode of a drug of the shop. */
   const likeDrugs = cart.lines.flatMap(({ key, productId, quantity }) => {
     const added = around.products.get(productId)?.added
@@ -273,6 +281,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'help') return setShowingKeys(true)
     if (does === 'park') return void park(since)
     if (does === 'history') return askHistory()
+    if (does === 'customer') return askCustomer()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null, what: string = does) => { const its = where?.querySelector<HTMLElement>(`[data-does=${what}]`); its?.click(); return !!its }
@@ -377,6 +386,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
         <div className={beside}>
+          {customers && <CustomerRow customer={cart.customer} shortcut={keys.customer} isPaying={!!payment} onOpen={() => { if (!isCovered()) askCustomer() }} />}
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
           {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current} />}
@@ -399,7 +409,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {asking?.labels && labelSet && <CartLabels sale={sale} by={around.person.id} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
       {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} checkPin={props.checkPin} staters={props.pins?.classify} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
       {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PictureDialog>}
-      {asking && !asking.labels && !asking.create && !asking.picture && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking?.customer !== undefined && customers && <CustomerDialog sale={sale} customers={customers} onChoose={chooseCustomer} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CustomerDialog>}
+      {asking && !asking.labels && !asking.create && !asking.picture && asking.customer === undefined && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel

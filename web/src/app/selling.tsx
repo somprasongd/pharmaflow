@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
+import { findCustomers } from '@/api/customer'
 import { listPharmacistPosts } from '@/api/org'
 import { listLotCosts } from '@/api/stock'
 import { whyNot, type Why } from '@/features/org/own-unlock'
@@ -38,6 +39,8 @@ export async function askCosts(lots: number[], signal: AbortSignal) {
   const all = await Promise.all(pages.map((ids) => loaded(listLotCosts({ ids }, { signal: AbortSignal.any([signal, inTime()]) }))))
   return new Map(all.flatMap((page) => page.lots.map(({ id, cost }) => [id, cost.perUnit] as const)))
 }
+/** Names stay no longer than they are looked at, and the server decides who may have them. */
+export const askCustomers = (q: string, signal: AbortSignal) => loaded(findCustomers({ q }, { signal: AbortSignal.any([signal, inTime()]) }))
 /** Only for a hint on an empty bill. Nothing that is sold waits for it (ADR 0006). */
 export const hasPost = async () => (await loaded(listPharmacistPosts({ signal: inTime() }))).posts.some(({ state }) => state === 'now' || state === 'later')
 const online = 'ต่อกับเซิร์ฟเวอร์ให้ได้ก่อน'
@@ -135,7 +138,7 @@ export function SellPage({ me, bills, day, names, pins }: Selling) {
   const { id, name } = me
   // They stay for as long as the page, as the bill may name one who can confirm nothing any more.
   useEffect(() => { for (const [each, its] of [...others.names, [id, name] as const]) names.set(each, its) }, [names, others, id, name])
-  return <TillPage askCosts={person.seesCost ? askCosts : undefined} shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} duty={duty} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} mayRefund={me.rights.includes('refund')} salesScope={me.salesScope} onBills={(bill) => navigate(`/sale/bills${bill === undefined ? '' : `?bill=${bill}`}`)} mayAddDrug={me.rights.includes('edit-products') && me.rights.includes('edit-prices')} firstSteps={{ rights: me.rights, onGo: navigate, hasPost }} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
+  return <TillPage askCosts={person.seesCost ? askCosts : undefined} shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} duty={duty} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} rights={me.rights} askCustomers={askCustomers} mayRefund={me.rights.includes('refund')} salesScope={me.salesScope} onBills={(bill) => navigate(`/sale/bills${bill === undefined ? '' : `?bill=${bill}`}`)} mayAddDrug={me.rights.includes('edit-products') && me.rights.includes('edit-prices')} firstSteps={{ rights: me.rights, onGo: navigate, hasPost }} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
 }
 
 const words = {

@@ -122,8 +122,8 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
   })
-  const { receiver, buyer, isForAnother, answers, inDate } = cart
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, inDate, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, inDate } = cart
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, ...(customer && { customer: customer.key }), ...(buyerCustomer && { buyerCustomer: buyerCustomer.key }), answers, inDate, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

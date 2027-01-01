@@ -49,6 +49,13 @@ export interface SaleInput {
 /** What was put in, taken out or put together last. key: its line. */
 interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
+/** The title of what says so. Nothing that is told after it takes its place. */
+export const notScannedIn = 'ยังไม่ได้ใส่สินค้าที่ยิง'
+/** What was told from since on, for a dialog that covers the page: that what was scanned is not in the bill, and the last other thing. */
+export function toldSince(troubles: readonly Trouble[], since: number) {
+  const told = troubles.filter(({ id }) => id >= since)
+  return [told.find(({ title }) => title === notScannedIn), told.find(({ title }) => title !== notScannedIn)].filter((its) => its !== undefined)
+}
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number }; /** A barcode that the shop does not have. */ missing?: { code: string; quantity: number } }
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
 export interface ToPay { set: Till; around: Now; checked: CheckedCart; approvals: readonly Proven[] }
@@ -378,7 +385,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const approvers = () => approversOf(cart, forBill(around), result, approvals).filter(({ staffId }) => canPin(staffId))
 
   /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. What came is not said: it may be a PIN. */
-  const refuseScan = (before = '') => warn({ kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะรับเงินหรือมีกล่องเปิดอยู่ กลับมาที่บิลแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` })
+  const refuseScan = (before = '') => warn({ kind: 'warn', title: notScannedIn, text: `ยิงขณะรับเงินหรือมีกล่องเปิดอยู่ กลับมาที่บิลแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` })
   /** keys: of a scanner. before: what stood in the search. */
   function takeScan(keys: string, before: string) {
     const whole = readEntry(before + keys, true)

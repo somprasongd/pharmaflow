@@ -64,6 +64,9 @@ export interface Seen {
 /** numbers: a fingerprint of the numbers on the boxes that were compared, as the cart never has the numbers. Missing: nothing was held. */
 export interface SaidItem extends InDateItem { numbers?: string }
 
+/** Of the file of a customer. In memory alone, as the names in a cart: neither is kept on the device with it. */
+export interface CustomerOfBill { key: string; name: string }
+
 export interface Cart {
   version: 1
   id: string
@@ -76,6 +79,9 @@ export interface Cart {
   receiver: string | null
   buyer: string | null
   isForAnother: boolean | null
+  /** Whose file it is: of who takes the drug, and of who buys it when that is somebody else. null: none was chosen. */
+  customer: CustomerOfBill | null
+  buyerCustomer: CustomerOfBill | null
   /** Of who takes the drug. */
   answers: Answers
   /** When somebody last changed the bill or an answer. null: not known. */
@@ -107,7 +113,7 @@ export const isLineDiscount = (how: unknown) => isObject(how) && (has(how, 'pric
 export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'satang', 1) || has(how, 'share', 1, 10_000))
 
 /** A bill of which nobody was asked anything, as one that was kept before there were answers. */
-export const notAsked = { receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, changedAt: null, areAnswersCleared: false }
+export const notAsked = { receiver: null, buyer: null, isForAnother: null, customer: null, buyerCustomer: null, answers: nothingAsked, changedAt: null, areAnswersCleared: false }
 export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
@@ -158,6 +164,13 @@ export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAno
 }
 /** For somebody else. What is in the bill stays, and nothing went that the screen would have to say (areAnswersCleared). */
 export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null = null) => byTheSeller(cart, around, (now) => did({ ...now, ...notAsked, isForAnother }))
+/** The one who takes the drug, by their file (test/scenarios/POS-04.md). The first one may be who was asked just now, so what they said stays. After that another one, or none, is somebody else, and nothing of the one before may stay. */
+export function setCustomer(cart: Cart, around: Around, customer: CustomerOfBill | null): Did {
+  return byTheSeller(cart, around, (now) => {
+    const isSame = now.customer === null || now.customer.key === customer?.key
+    return did({ ...now, ...(!isSame && notAsked), ...(customer && { customer, receiver: customer.name }) })
+  })
+}
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
 
