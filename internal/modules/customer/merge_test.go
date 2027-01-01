@@ -260,15 +260,28 @@ func bothWait(t *testing.T, owner *pgxpool.Pool, calls ...func() string) []strin
 	return all
 }
 
+// word is said for a goroutine, which may not end the test.
+func word(err error) string {
+	if err == nil {
+		return ""
+	}
+	return strings.TrimPrefix(err.Error(), "problem: ")
+}
+
 func TestMergeAtOnce(t *testing.T) {
 	s, owner := merging(t)
 	confirms := func(who db.Actor, from, into int, seen string) func() string {
-		return func() string { _, got := s.asks(t, who, from, into, seen); return got }
+		return func() string {
+			ask, err := s.merge(t.Context(), who, keyOf(from), customerapi.CustomerMerge{IntoKey: key(into), Seen: &seen})
+			return ask.Code + word(err)
+		}
 	}
 	seen := s.seen(t, 1, 2)
 	equal(t, "CUS-03/S11 the same by two", bothWait(t, owner, confirms(pharmacist, 1, 2, seen), confirms(second, 1, 2, seen)), []string{"", ""})
 	equal(t, "CUS-03/S11 one merge", rows(t, owner, "select count(*) from customer.customer_merge"), "1")
-	split := func(who db.Actor) func() string { return func() string { return s.splits(t, who, 1, 1) } }
+	split := func(who db.Actor) func() string {
+		return func() string { return word(s.split(t.Context(), who, keyOf(1), 1)) }
+	}
 	equal(t, "CUS-03/S11 split by two", bothWait(t, owner, split(pharmacist), split(second)), []string{"", ""})
 	equal(t, "CUS-03/S11 split once", rows(t, owner, "select count(*) from platform.audit_log where action = 'customer.split'"), "3")
 
