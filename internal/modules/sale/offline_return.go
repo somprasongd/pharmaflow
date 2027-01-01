@@ -319,11 +319,16 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		return "", err
 	}
 	parts, without, products, room := []part{}, []part{}, []int64{}, make([]int32, len(b.lines)) // room: what of each line did not come back
+	named, refs := []stock.UnfilledOf{}, []string{}
 	for i, l := range b.lines {
-		products = append(products, amount(l.product))
+		refs, products = append(refs, refOf(l.id)), append(products, amount(l.product))
 		if room[i] = l.qty - l.back; l.qty == 0 { // not known. All that came back can still be counted
 			room[i] = math.MaxInt32 - l.back
 		}
+	}
+	waits, err := stock.StillWaits(ctx, tx, refs)
+	if err != nil {
+		return "", err
 	}
 	out, err := stock.TakenOutSince(ctx, tx, products, at.Add(-fastClock)) // its clock may be ahead by so much
 	if err != nil {
@@ -361,11 +366,14 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 				from = append(from, &lots[i])
 			}
 		}
-		if lot >= 0 && l.lacks > 0 { // the device sold more of the lot than there was. What is over that came back too, so it waits no longer
+		if lot >= 0 && l.lacks > 0 { // the device sold more of the lot than there was. What is over that came back too, so it waits no longer, but for what waits for another lot
 			from = append(from, &l.lots[len(lots)])
 		}
 		for _, its := range from {
 			one := part{at, its.Lot, min(rest, its.Qty-its.back), a.Condition}
+			if its.Lot == 0 {
+				one.qty = waits[refOf(l.id)].Drop(lots[lot].Lot, one.qty)
+			}
 			if one.qty <= 0 {
 				continue
 			}
@@ -382,6 +390,13 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 					look(true, l.id, ReturnHeld, one.qty)
 				}
 			}
+			if its.Lot == 0 {
+				of := stock.UnfilledOf{Unfilled: stock.Unfilled{Ref: refOf(l.id), Qty: one.qty}, Lot: lots[lot].Lot}
+				if one.condition != saleapi.ReturnedSellable {
+					of.Apart = one.qty
+				}
+				named = append(named, of)
+			}
 			its.back, rest, room[at] = its.back+one.qty, rest-one.qty, room[at]-one.qty
 			if same := slices.IndexFunc(parts, func(p part) bool { return p.line == at && p.lot == one.lot && p.condition == one.condition }); same >= 0 {
 				parts[same].qty += one.qty
@@ -395,6 +410,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 			if l.lacks > 0 {
 				its := &l.lots[len(lots)]
 				its.back += min(some, its.Qty-its.back)
+				waits[refOf(l.id)].Drop(0, some)
 			}
 			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
 		}
@@ -420,7 +436,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 		return "", err
 	}
-	added, _, err := s.addReturn(ctx, tx, b, row, payments, parts, without, each)
+	added, _, err := s.addReturn(ctx, tx, b, row, payments, parts, without, each, named...)
 	if errors.Is(err, errReused) { // of another bill, at the same moment
 		return r.keep(ctx, tx, said, ReturnOther, isClockOther)
 	} else if err != nil {

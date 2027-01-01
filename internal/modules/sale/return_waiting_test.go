@@ -78,6 +78,12 @@ func TestInWhatStateWhatWaitedCameBack(t *testing.T) {
 	s := tooFew(t, 1)
 	equal(t, "BIL-03/S137 in two states", s.alone(t, 1, back(1, 1, 4, sellable), back(1, 1, 1, unsellable))+" "+s.rows(t, linesBack)+"|"+s.rows(t, whyLook)+"|"+s.rows(t, apart)+"|"+s.rows(t, balances),
 		"ok 1 3 sellable, - 1 sellable, - 1 unsellable||2 1|1 sellable 3")
+	s = setup(t)
+	s.receive(t, 1, 1, 3, nil, nil)
+	onBox := pieces(1, 5, 1, 5)
+	onBox.OnBox = new("2026-01-31")
+	s.record(t, till, 1, bill(1, onBox))
+	equal(t, "BIL-03/S137 only the day on the box is over", s.alone(t, 1, back(1, 1, 5, sellable))+" "+s.rows(t, linesBack)+"|"+s.rows(t, whyLook)+"|"+s.rows(t, apart), "ok 1 3 sellable, - 2 unchecked|return_held 2|2 2")
 	for name, c := range map[string]struct{ change, want string }{
 		"a drug":  {"update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 1", "1 3 unchecked, - 2 unchecked|return_held 5|2 2"},
 		"expired": {"update stock.lot set exp_date = '2026-01-31'", "1 3 unchecked, - 2 unchecked|return_held 5|2 2"},
@@ -109,12 +115,44 @@ func TestAReceiptAroundTheReturn(t *testing.T) {
 	receipt(s, 1, "ok")
 	equal(t, "BIL-03/S138 before, for some", s.alone(t, 1, back(1, 1, 5, unchecked))+" "+s.rows(t, waiting)+"|"+s.rows(t, balances)+"|"+s.rows(t, whyLook), "ok 1:0|"+all+", 2 sellable 8|return_too_many 1, return_amount_other")
 
-	s = tooFew(t, 1)
-	receipt(s, 2, "ok")
-	s.alone(t, 1, back(1, 2, 1, unchecked))
-	equal(t, "BIL-03/S139 voided since", s.voided(t, 2)+" "+s.rows(t, waiting), "<nil> 1:1")
-	equal(t, "BIL-03/S139 by a device that knows of the lot", s.alone(t, 2, back(1, 2, 1, unchecked))+" "+s.rows(t, waiting)+"|"+s.rows(t, whyLook), "ok 1:0|")
-	equal(t, "BIL-03/S139 the rest", s.alone(t, 3, back(1, 1, 3, unchecked))+" "+s.rows(t, balances)+"|"+s.rows(t, whyLook), "ok "+all+"|")
+	for _, c := range []struct {
+		sold            Line
+		want, why, rest string // rest: the money of the one too many is still over
+	}{{pieces(1, 5), "ok 1:0|", "", ""}, {pieces(1, 5, 1, 5), "ok 1:1|", "return_too_many 1, return_amount_other", ", return_amount_other"}} {
+		s = setup(t)
+		s.receive(t, 1, 1, 3, nil, nil)
+		s.record(t, till, 1, bill(1, c.sold))
+		receipt(s, 2, "ok")
+		s.alone(t, 1, back(1, 2, 1, unchecked))
+		equal(t, "BIL-03/S139 voided since", s.voided(t, 2)+" "+s.rows(t, waiting), "<nil> 1:1")
+		equal(t, "BIL-03/S139 by a device that knows of the lot", s.alone(t, 2, back(1, 2, 1, unchecked))+" "+s.rows(t, waiting)+"|"+s.rows(t, whyLook), c.want+c.why)
+		equal(t, "BIL-03/S139 the rest", s.alone(t, 3, back(1, 1, 3, unchecked))+" "+s.rows(t, balances)+"|"+s.rows(t, whyLook), "ok "+all+"|"+c.why+c.rest)
+	}
+}
+
+func TestALineThatLacksTwoLots(t *testing.T) {
+	const byBackorder = "select concat_ws(' ', b.claimed_lot, d.qty, d.apart) from stock.backorder_drop d join stock.backorder b on b.id = d.backorder_id order by d.id"
+	const byLot = "select concat(b.claimed_lot, ':', l.qty) from stock.backorder_left l join stock.backorder b on b.id = l.backorder_id order by b.claimed_lot"
+	for name, its := range map[string]Line{"the held one first": pieces(1, 4, 1, 2, 2, 2), "the held one last": pieces(1, 4, 2, 2, 1, 2)} {
+		s := setup(t)
+		s.receive(t, 1, 1, 2, nil, nil)
+		s.receive(t, 2, 1, 1, nil, nil)
+		s.run(t, "select set_config('pf.staff_id', '1', true); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', -1, 'adjust', 'stock.made_up:1', 'x'), (1, 1, 'quarantined', 1, 'adjust', 'stock.made_up:1', 'x')")
+		s.record(t, till, 1, bill(1, its))
+		equal(t, "BIL-03/S135 BIL-03/S137 of lot 2, "+name, s.alone(t, 1, back(1, 2, 2, unsellable))+" "+s.rows(t, byLot)+"|"+s.rows(t, byBackorder)+"|"+s.rows(t, whyLook), "ok 1:1, 2:0|2 1 1|")
+		equal(t, "BIL-03/S135 more of it, "+name, s.alone(t, 2, back(1, 2, 1, unsellable))+" "+s.rows(t, byLot)+"|"+s.rows(t, whyLook), "ok 1:1, 2:0|return_too_many 1, return_amount_other")
+	}
+	s := setup(t)
+	s.receive(t, 1, 1, 3, nil, nil)
+	s.receive(t, 2, 1, 5, nil, nil)
+	s.record(t, till, 1, bill(1, pieces(1, 10, 1, 5, 2, 5)))
+	s.gives(t, till, 1, 1, asks(1000, back(1, 2, 1, unchecked)))
+	equal(t, "BIL-03/S135 one piece twice, while another lot waits", s.alone(t, 1, back(1, 2, 5, unchecked))+" "+s.rows(t, byLot)+"|"+s.rows(t, whyLook), "ok 1:2|return_too_many 1, return_amount_other")
+
+	s = setup(t)
+	s.receive(t, 1, 1, 3, nil, nil)
+	s.record(t, till, 1, bill(1, pieces(1, 5)))
+	equal(t, "BIL-03/S134 the seller named none", s.alone(t, 1, back(1, 1, 4, sellable), back(1, 0, 1, unchecked))+" "+s.rows(t, waiting)+"|"+s.rows(t, apart)+"|"+s.rows(t, whyLook), "ok 1:0|2 1|return_no_lot 1")
 }
 
 // What was cut from the lots, what waits and what came back have to add up, in whatever order all of it arrives.
@@ -137,9 +175,17 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 		b := int(key) + 1
 		receive(3)
 		first, came, asked, last := lot, 3, 0, ""
-		in := map[int]int{lot: 3} // what each lot came in with
-		s.record(t, till, key+1, bill(b, pieces(1, 5, int32(lot), 5)))
-		backorder := number("select max(id) from stock.backorder")
+		its, sold := pieces(1, 5, int32(lot), 5), 5
+		if b%2 == 0 { // of two lots, and each has too few
+			receive(1)
+			its, sold, came = pieces(1, 7, int32(first), 5, int32(lot), 2), 7, 4
+		}
+		own, in := lot, map[int]int{} // in: what each later lot came in with
+		s.record(t, till, key+1, bill(b, its))
+		const ofBill = "from stock.backorder_left l join stock.backorder b on b.id = l.backorder_id where b.ref = (select 'sale.sale_line:' || id from sale.sale_line where sale_id = %d)"
+		waitsFor := func(lot int) int {
+			return number("select coalesce(sum(l.qty), 0) "+ofBill+" and b.claimed_lot = %d", b, lot)
+		}
 		left := func() map[int]int { // of each lot that can still come back. 0: of what waits
 			all := map[int]int{}
 			for _, l := range s.returnsOf(t, int64(b)).Lines[0].Lots {
@@ -159,22 +205,23 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 				last = took(n, key+1, fields{"lines": lines(back(1, int64(named), some, conditions[throw(3)]))})
 				asked += qty
 				const tooMany = "select coalesce(sum(qty), 0) from sale.sale_check where why = 'return_too_many'"
-				before := number(tooMany)
+				before, waited := number(tooMany), waitsFor(named)
 				what = fmt.Sprintf("%d of lot %d: %s", qty, named, s.brings(t, 1, "", last))
 				if ofLot, isOfBill := was[named]; isOfBill {
 					is, over := left(), max(0, qty-ofLot)
-					if over > 0 && was[0] > 0 {
+					if over > 0 && waited > 0 {
 						overTheLot++
 					}
 					equal(t, fmt.Sprintf("BIL-03/S140 bill %d step %d, %s, from %v: the lot, what waits, and too many", b, step, what, was),
-						fmt.Sprint(is[named], is[0], number(tooMany)-before), fmt.Sprint(max(0, ofLot-qty), max(0, was[0]-over), max(0, over-was[0])))
+						fmt.Sprint(is[named], waitsFor(named), is[0], number(tooMany)-before), fmt.Sprint(max(0, ofLot-qty), max(0, waited-over), was[0]-min(waited, over), max(0, over-waited)))
 				}
 			case kind == 3 && was[0] > 0:
 				receive(9)
-				qty := []int32{1, 2, 3, 4, 5}[throw(was[0])]
+				backorder := number("select min(b.id) "+ofBill+" and l.qty > 0", b)
+				qty := []int32{1, 2, 3, 4, 5}[throw(number("select qty from stock.backorder_left where backorder_id = %d", backorder))]
 				in[lot], came = 9, came+9
 				what = fmt.Sprintf("%d filled from lot %d: %s", qty, lot, s.fills(t, int64(backorder), lot, int64(lot), qty))
-			case kind == 4 && lot > first && in[lot] > 0:
+			case kind == 4 && lot > own && in[lot] > 0:
 				what = fmt.Sprintf("lot %d voided: %s", lot, s.voided(t, lot))
 				came, in[lot] = came-in[lot], 0
 			case last != "":
@@ -184,13 +231,13 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 			without := number("select coalesce(sum(l.qty_base), 0) from sale.sale_return_line l join sale.sale_return r on r.id = l.return_id where r.sale_id = %d and l.lot_id is null", b) +
 				number("select coalesce(sum(qty), 0) from sale.sale_check where sale_id = %d and why = 'return_no_lot'", b)
 			tooMany := number("select coalesce(sum(qty), 0) from sale.sale_check where sale_id = %d and why = 'return_too_many'", b)
-			waits, there := number("select qty from stock.backorder_left where backorder_id = %d", backorder), number("select coalesce(sum(qty), 0) from stock.stock_balance where lot_id >= %d", first)
+			waits, there := number("select sum(l.qty) "+ofBill, b), number("select coalesce(sum(qty), 0) from stock.stock_balance where lot_id >= %d", first)
 			rest := 0
 			for _, qty := range left() {
 				rest += qty
 			}
 			equal(t, fmt.Sprintf("BIL-03/S140 bill %d step %d, %s: what was sold, what came back, what waits and what there is", b, step, what),
-				fmt.Sprint(rest+returned+without, returned+without+tooMany, left()[0], there), fmt.Sprint(5, asked, waits, came-(5-waits-without)+returned))
+				fmt.Sprint(rest+returned+without, returned+without+tooMany, left()[0], there), fmt.Sprint(sold, asked, waits, came-(sold-waits-without)+returned))
 		}
 	}
 	if overTheLot < 3 {

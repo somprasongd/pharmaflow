@@ -1754,7 +1754,7 @@ func (q *Queries) NamesOfLots(ctx context.Context, arg NamesOfLotsParams) ([]Nam
 }
 
 const openBackorders = `-- name: OpenBackorders :many
-select b.id, b.ref, b.product_id, o.qty from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
+select b.id, b.ref, b.product_id, o.qty, coalesce(b.claimed_lot, 0)::bigint as claimed from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
 where b.shop_id = $1::bigint and b.ref = any ($2::text[]) and o.qty > 0 order by b.why <> 'short', b.id
 `
 
@@ -1768,9 +1768,10 @@ type OpenBackordersRow struct {
 	Ref       string
 	ProductID int64
 	Qty       int32
+	Claimed   int64
 }
 
-// What still waits of these lines of bills, first that of which the seller named no lot.
+// What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then.
 func (q *Queries) OpenBackorders(ctx context.Context, arg OpenBackordersParams) ([]OpenBackordersRow, error) {
 	rows, err := q.db.Query(ctx, openBackorders, arg.Shop, arg.Refs)
 	if err != nil {
@@ -1785,6 +1786,7 @@ func (q *Queries) OpenBackorders(ctx context.Context, arg OpenBackordersParams) 
 			&i.Ref,
 			&i.ProductID,
 			&i.Qty,
+			&i.Claimed,
 		); err != nil {
 			return nil, err
 		}

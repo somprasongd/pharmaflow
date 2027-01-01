@@ -335,7 +335,7 @@ const (
 
 // Why people have to look at a return that a device made without the server (offline_return.go), or at its place in the bill. It is recorded with the money that was given.
 const (
-	ReturnTooMany       = "return_too_many"       // more than was left of the line, or of the lot and what still waited for one, as when another device was first. What is over did not go to the stock
+	ReturnTooMany       = "return_too_many"       // more than was left of the line, or of the lot and what still waited for it or for any, as when another device was first. What is over did not go to the stock
 	ReturnNoLot         = "return_no_lot"         // the line has no lot, as it was sold before the goods came in, or never took anything from the stock. So nothing went back to it
 	ReturnLineWrong     = "return_line_wrong"     // the bill has no such line
 	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
