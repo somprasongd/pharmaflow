@@ -35,6 +35,11 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
     const { isSuccess, data: now } = await refetch()
     return isSuccess ? now : undefined
   }
+  /** Only when something was sent: every look is in the trace. */
+  async function leave(isOld: boolean) {
+    setEditing(undefined)
+    if (isOld && await look()) setSaid('นี่คือค่าตอนนี้ ตรวจดูก่อนแก้อีกครั้ง')
+  }
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[38rem]">
@@ -43,7 +48,7 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="แฟ้มลูกค้า">
-          <p ref={status} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{isFetching ? 'กำลังโหลด…' : said}</p>
+          <p ref={status} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!isFetching ? said : data ? 'กำลังโหลดค่าตอนนี้ ที่เห็นอาจเป็นค่าเก่า' : 'กำลังโหลด…'}</p>
           {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า' : 'เปิดแฟ้มนี้ไม่ได้'}</Notice>}
           {data && (
             <>
@@ -57,7 +62,7 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
           {data && <Button variant="outline" busy={isFetching || !!error} onClick={() => { keepFocus(); setSaid(false); setEditing(data) }}>แก้ชื่อหรือเบอร์</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
-        {editing && <EditCustomer seen={editing} look={look} onCancel={() => setEditing(undefined)} onDone={() => { setEditing(undefined); setSaid('บันทึกแล้ว'); void look() }} />}
+        {editing && <EditCustomer seen={editing} look={look} onCancel={(isOld) => void leave(isOld)} onDone={() => { setEditing(undefined); setSaid('บันทึกแล้ว'); void look() }} />}
       </DialogContent>
     </Dialog>
   )

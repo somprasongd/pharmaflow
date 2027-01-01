@@ -2765,7 +2765,7 @@ paths:
       description: >-
         Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill
         comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none.
-        It has nothing about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+        On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
       parameters:
         - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills, but a bill is there when it was sold or when it came to the server from from to to" }
         - { name: to, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills" }
@@ -3617,7 +3617,7 @@ components:
         costParts: { type: array, items: { $ref: "#/components/schemas/BillCostPart" }, description: "What to say about each of costs. There when costs is" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
         reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
-        waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back" }
+        waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
         hasGateReasons: { type: boolean, description: "Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did" }
     GateReasons:

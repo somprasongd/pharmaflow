@@ -11,4 +11,5 @@ test.each([
 test.each([
   ['0000', true, false], ['000', false, false], ['00000', false, true], ['00000000', false, true], ['000000001', true, false], ['080000000', true, true], ['0800000000', true, false],
   ['6680000000', true, true], ['668000000', true, true], ['020000000', true, false], ['+66 80 000 000', true, true], ['+66 80 000 0000', true, false],
+  ['+66800', false, true], ['+1200', false, true], ['+668', false, false],
 ])('CUS-01/S24 %s: it can be asked %s, and lacks some %s', (typed, asks, lacks) => { expect([canSearch(typed), isUnfinished(typed)]).toEqual([asks, lacks]) })

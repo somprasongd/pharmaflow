@@ -20,8 +20,11 @@ export function phoneOf(typed: string) {
   return thai || mobile.test(digits) ? `0${thai ?? digits}` : digits
 }
 
-/** What a search needs of a phone: its last 4 digits, or all of it. */
-export const canSearch = (typed: string) => { const { length } = phoneOf(typed); return length === 4 || length >= 9 }
+/** As wholePhone there. */
+export const isWhole = (typed: string) => /^\d{9,15}$/.test(phoneOf(typed))
+
+/** What a search needs of a phone: its last 4 digits, typed as they are, or all of it. */
+export const canSearch = (typed: string) => /^\d{4}$/.test(bare(typed)) || phoneOf(typed).length >= 9
 
 /** More than the last 4 digits and not yet all of it, so that nothing found says nothing. */
-export const isUnfinished = (typed: string) => { const phone = phoneOf(typed); return isPhone(typed) && phone.length > 4 && (phone.length < 9 || unfinished.test(phone) || unfinished.test(bare(typed))) }
+export const isUnfinished = (typed: string) => { const phone = phoneOf(typed); return isPhone(typed) && bare(typed).length > 4 && (phone.length < 9 || unfinished.test(phone) || unfinished.test(bare(typed))) }

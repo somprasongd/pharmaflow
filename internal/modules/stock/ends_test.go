@@ -105,6 +105,7 @@ func TestEndABackorder(t *testing.T) {
 	}
 	equal(t, "BUY-04/S59 the trace, without the reason", rows(t, pool, "select concat_ws(' ', action, entity, entity_id, staff_id, reason, before, after) from platform.audit_log order by id"),
 		"backorder.ended stock.backorder_drop 1 1, backorder.end_undone stock.backorder_drop 2 1")
+	equal(t, "BUY-04/S59 what the trace calls them", Sentences[backorderEnded]+"|"+Sentences[backorderEndUndone], "เลิกค้างรับเข้า เพราะไม่มีใบรับมา|ย้อนการเลิกค้างรับเข้า")
 	if err := dbtest.Meanwhile(t, pool, "update org.staff set updated_at = now() where id = 1; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'adjust-stock', false)", func() error {
 		equal(t, "BUY-04/S56 taken away on the way", s.gaveUp(t, 6, 1, 1), "forbidden")
 		return nil
