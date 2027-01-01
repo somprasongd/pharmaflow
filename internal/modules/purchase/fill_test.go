@@ -13,6 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const waits = "select concat_ws(' ', backorder_id, qty) from stock.backorder_left where qty > 0 order by backorder_id"
@@ -214,6 +215,8 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	late.ReceivedOn = new("2026-02-02")
 	lateTwo := billOf(tablets(2, 200))
 	lateTwo.ReceivedOn = late.ReceivedOn
+	s, pool := checking(t)
+	first := dbtest.Content(t, pool)
 	for _, c := range []struct {
 		name string
 		sql  string // after the sale of 10 in a bill, and 4 of product 2 in another
@@ -239,7 +242,6 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 		{"all of it may be sold", hold, []any{[3]int32{1, 4, 0}, billOf(tablets(5, 500))}, "[]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, pool := checking(t)
 			s.sold(t, 1, 1, 10)
 			s.sold(t, 2, 2, 4)
 			if c.sql != "" {
@@ -279,6 +281,9 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 			}
 			equal(t, "BUY-04/S70 and sent again after the others", strings.Join(later, " "), c.want)
 		})
+		// A database for each case took most of the time.
+		run(t, pool, "truncate purchase.goods_receipt, stock.lot, stock.backorder, platform.audit_log restart identity cascade")
+		equal(t, "what this case leaves: "+c.name, dbtest.Content(t, pool), first)
 	}
 }
 

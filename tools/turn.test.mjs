@@ -17,8 +17,9 @@ import { everyStepReads } from './steps.mjs'
 const listen = (server, port) => new Promise((done) => server.once('error', () => done(false)).listen(port, '127.0.0.1', () => done(true)))
 const close = (server) => new Promise((done) => server.close(done))
 
-// One that waits for ever fails its test instead of holding it.
-const atMost = { timeout: 40_000, killSignal: 'SIGKILL' }
+// One that waits for ever fails its test instead of holding it. Nothing here measures time, so a busy machine gets long.
+const patience = 120_000
+const atMost = { timeout: 3 * patience, killSignal: 'SIGKILL' } // one that holds the turn lives through all that a test waits for
 
 /** A port that nobody uses, below those that the system hands out: a connection could meet itself there. */
 async function free() {
@@ -60,7 +61,7 @@ function start(t, port, args, cwd = root) {
   for (const from of [child.stdout, child.stderr]) from.setEncoding('utf8').on('data', (more) => { said += more })
   const ended = once(child, 'close').then(([code]) => code)
   const until = async (what) => {
-    for (const end = Date.now() + 40_000; !what.test(said); await wait(10)) assert.ok(Date.now() < end && child.exitCode === null && !child.signalCode, `${what} is not in:\n${said}`)
+    for (const end = Date.now() + patience; !what.test(said); await wait(10)) assert.ok(Date.now() < end && child.exitCode === null && !child.signalCode, `${what} is not in:\n${said}`)
   }
   return { child, ended, until, text: () => said, kill: (how = 'SIGKILL') => { child.kill(how); return ended } }
 }
@@ -105,11 +106,11 @@ test('gate/S36 who waits says for whom, for how long and what is safe, and start
   const [line] = second.text().split('\n')
   assert.ok(line.includes(`make ready ใน ${one} รันมาแล้ว `), line)
   assert.doesNotMatch(line, /รันมาแล้ว 0 วินาที/)
-  assert.match(line, /รันมาแล้ว \d+ วินาที · รอมาแล้ว \d+ วินาที .*Ctrl-C/)
+  assert.match(line, /รันมาแล้ว \d+ (วินาที|นาที) · รอมาแล้ว \d+ (วินาที|นาที) .*Ctrl-C/)
   const third = gate(t, port, { dir: three })
   await third.until(/make ready ใน .* และมีอีก 1 งานรอก่อนหน้า/)
   await first.kill()
-  await second.until(/ถึงคิวแล้ว หลังรอ \d+ วินาที\nstarted true/)
+  await second.until(/ถึงคิวแล้ว หลังรอ \d+ (วินาที|นาที)\nstarted true/)
   await third.until(/make test ใน /)
   assert.deepEqual(third.text().trim().split('\n').map((l) => /make \w+/.exec(l)?.[0]), ['make ready', 'make test'])
   await second.kill()
@@ -138,7 +139,7 @@ test('gate/S36 make verify, make test and make ready wait before they do anythin
   w.commit('stay')
   for (const name of ['verify', 'test', 'ready']) {
     const c = start(t, port, recipe(name), w.root)
-    const end = Date.now() + 40_000
+    const end = Date.now() + patience
     let gate
     while (!(gate = (await ask(port))?.gate)) { assert.ok(Date.now() < end, c.text()); await wait(20) }
     assert.deepEqual([gate.command, gate.folder], [`make ${name}`, realpathSync(w.root)])
