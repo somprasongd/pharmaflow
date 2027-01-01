@@ -35,6 +35,7 @@ export interface Asked { till: Till | null; first?: number | null; point: Point 
 export { isSame }
 /** Of how many bills labels went before the server had them, until somebody was told. */
 export const lostLabels = 'pharmaflow-labels-lost'
+const isOther = (set: SetInfo) => (r: Here) => !!tillIn(r) && !isSameHere(r, set)
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
@@ -45,7 +46,7 @@ export function saleStore({ db, inOne, watch }: Store) {
    *  printed: labels, with who takes the drug (label-print.ts). added: products that the server may not have yet. A bill that was not sent says all of those again. */
   const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added, db.table('printed')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
+  const clearOthers = async (set: SetInfo) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withEvents = [...mine, eventsOf(db)]
@@ -54,9 +55,11 @@ export function saleStore({ db, inOne, watch }: Store) {
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
   const clear = () => Promise.all([dropSeals(db), ...mine.map((each) => each.clear())])
-  /** Labels of bills that were sold go too, also what the server does not have yet, and the sign-in screen says so. */
-  async function noteLost() {
-    const gone = await db.table<{ bill: string; text?: string }>('printed').filter((r) => !!r.text).toArray()
+  /** Labels of bills that were sold go too, also what the server does not have yet, and the sign-in screen and the page to sell on say so. Not what somebody was told before. */
+  async function noteLost(goes: (row: Here) => boolean) {
+    const unsent = await db.table<Here & { bill: string; text?: string; why?: string; isSent?: true; isSeen?: true }>('printed').filter((r) => typeof r.bill === 'string' && !r.isSent && !r.isSeen && goes(r)).toArray()
+    const sold = await bills.bulkGet(unsent.map(({ bill }) => bill))
+    const gone = unsent.filter((r, i) => r.text || r.why || sold[i])
     if (gone.length) try { localStorage.setItem(lostLabels, `${new Set(gone.map(({ bill }) => bill)).size + (Number(localStorage.getItem(lostLabels)) || 0)}`) } catch { /* Then nobody is told. */ }
   }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
@@ -74,12 +77,12 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and the time with it, and what
    *  still comes for the one before is not kept. was: whose it was when the server was asked, and first is of then too (Asked). Nothing is done
    *  when that is not so any more. isOwed: whether it still has to be done, asked when it is its turn. */
-  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOne('rw', withEvents, async (): Promise<Saved> => {
+  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOne('rw', [...withEvents, bills], async (): Promise<Saved> => {
     const now = await till()
     if ((now && isSame(now, who)) || isOwed?.() === false) return { is: 'saved' }
     if (was !== undefined && !isSame(now, was)) return refused('other_till')
     if (!now && before !== undefined && before !== (await first())) return refused('other_till')
-    await noteLost()
+    await noteLost(() => true)
     await clear()
     if (now || !who) forgetTime()
     if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })
@@ -139,8 +142,8 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
         await noteServer(origin, set, kept?.epoch, asked.outs)
-        await clearOthers(set)
         await settle(asked, set)
+        await clearOthers(set)
         return { is: 'saved' }
       })
     },
@@ -163,8 +166,8 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
         await noteServer(origin, its, kept.epoch, asked.outs)
-        await clearOthers(its)
         await settle(asked, its)
+        await clearOthers(its)
         return { is: 'saved' }
       })
     },

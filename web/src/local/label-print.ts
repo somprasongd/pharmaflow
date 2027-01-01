@@ -36,7 +36,11 @@ export interface Print { bill: string; round?: string | undefined; at: number; i
 
 type Kept = Omit<Print, 'bill' | 'round' | 'labels'> & { labels: (ToPrint & { isReprint: boolean })[] }
 /** bill: the id of it, which is that of its cart. keptAt: by the clock of this device. text: what is sent, always the same, from when the bill is here. isSent: the server has it, and only what tells that a line was printed is left. isOpening: nobody knows yet whether the page to print on opened. goneAt: when it was first seen that the bill is not here any more. */
-interface PrintRow extends Here { id: string; bill: string; round?: string | undefined; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
+interface PrintRow extends Here, Rounds { id: string; bill: string; round?: string | undefined; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
+
+/** was: those before round, of the same person who was not named yet then. A payment that began in one of them may still sell the bill in it. isLate: too old to keep what it says, and its cart still waits. */
+interface Rounds { was?: string[]; isLate?: true }
+const isOfRound = ({ round, was }: PrintRow, its: string | undefined) => round === its || (its !== undefined && !!was?.includes(its))
 
 /** The server takes no more in one. */
 const mostLabels = 30
@@ -69,15 +73,23 @@ const textOf = (id: string, bill: string, { at, isBeforeSale, sheet, labels }: K
 }
 
 export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
-  const [printed, bills, numbers] = [printsIn(db), db.table<KeptBill, string>('bills'), seriesTables(db)]
+  const [printed, bills, carts, numbers] = [printsIn(db), db.table<KeptBill, string>('bills'), db.table<{ id: string }, string>('carts'), seriesTables(db)]
 
-  /** What is not of a bill that was sold, or was for somebody else than that one. Whether it was sold is looked up as they go. */
-  async function dropUnsold(isGone: (row: PrintRow) => boolean) {
+  /** What is not of a bill that was sold. What was for somebody else than that one, or went by its age before, is not sent, and somebody is told. Whether it was sold is looked up as they go. */
+  async function dropUnsold(isGone: (row: PrintRow) => boolean, isByAge = false) {
     const some = await inOne('r', [printed], async () => (await printed.toArray()).some(mayGo))
-    return some !== true ? some : inOne('rw', [printed, bills], async () => {
+    return some !== true ? some : inOne('rw', [printed, bills, carts], async () => {
       const rows = (await printed.toArray()).filter(mayGo)
-      const sold = await bills.bulkGet(rows.map((r) => r.bill))
-      await printed.bulkDelete(rows.filter((r, i) => { const its = sold[i]; return its === undefined ? isGone(r) : isBill(its) && its.round !== r.round }).map(({ id }) => id))
+      const [sold, open] = [await bills.bulkGet(rows.map((r) => r.bill)), new Set(await carts.toCollection().primaryKeys())]
+      const gone = rows.filter((r, i) => sold[i] === undefined && isGone(r))
+      const stays = (r: PrintRow) => isByAge && open.has(r.bill)
+      await change(gone.flatMap((r) => (stays(r) && !r.isLate ? [r.id] : [])), (r) => { delete r.print; r.isLate = true })
+      await printed.bulkDelete(gone.flatMap((r) => (stays(r) ? [] : [r.id])))
+      for (const [i, r] of rows.entries()) {
+        const its = sold[i]
+        // While the cart is still here what is in it may go on as another bill (renumber).
+        if (isBill(its) && (r.isLate || (!isOfRound(r, its.round) && (!open.has(r.bill) || isOld(r.keptAt))))) await change([r.id], (row) => { unname(row); Object.assign(row, { why: 'other', refusedAt: Date.now(), no: its.no }) })
+      }
     })
   }
   const change = (ids: readonly string[], how: (row: PrintRow) => void) => printed.where('id').anyOf(ids).modify(how)
@@ -100,15 +112,15 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
     release: (ids) => inOne('rw', [printed], () => change(ids, (r) => { delete r.isOpening; delete r.why; delete r.refusedAt; delete r.isSeen })),
     undo: (ids) => inOne('rw', [printed], () => printed.bulkDelete([...ids])),
     async settle(bill, rounds, named) {
-      const moved = named && await inOne('rw', [printed], () => printed.where('bill').equals(bill).filter((r) => { const its = r.print?.sheet.person?.name; return !r.text && r.round === named.from && (!its || its === named.name.trim()) }).modify({ round: named.to }))
-      return isFailed(moved) ? moved : dropUnsold((r) => r.bill === bill && !rounds().includes(r.round!))
+      const moved = named && await inOne('rw', [printed], () => printed.where('bill').equals(bill).filter((r) => { const its = r.print?.sheet.person?.name; return !r.text && r.round === named.from && (!its || its === named.name.trim()) }).modify((r) => { (r.was ??= []).push(named.from); r.round = named.to }))
+      return isFailed(moved) ? moved : dropUnsold((r) => r.bill === bill && !rounds().some((its) => isOfRound(r, its)))
     },
     renumber: (bill, next) => inOne('rw', [printed, bills], async () => {
       const sold = await bills.get(bill)
-      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && sold.round === r.round)).modify({ bill: next })
+      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && isOfRound(r, sold.round))).modify({ bill: next })
     }),
     async sweep() {
-      await dropUnsold((r) => isOld(r.keptAt))
+      await dropUnsold((r) => isOld(r.keptAt), true)
       const changes = await inOne('r', [printed, bills], async () => {
         const every = await printed.toArray()
         const [rows, gone] = [every.filter(hasBill), every.flatMap((r) => (hasBill(r) ? [] : [r.id]))]
@@ -141,7 +153,7 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
         return rows.flatMap((r, i) => {
           const bill = sold[i]
           // Without a bill it was sold when it has a text: the server has had that bill for long.
-          if (!isSameHere(r, here) || (bill === undefined ? !r.text : !isBill(bill) || (!r.text && r.round !== bill.round))) return []
+          if (!isSameHere(r, here) || (bill === undefined ? !r.text : !isBill(bill) || (!r.text && !isOfRound(r, bill.round)))) return []
           let text = r.text
           try { text ??= r.print && textOf(r.id, r.bill, r.print, spotsOf(bill!.content.lines)) } catch { /* It is damaged, and keeps no other back. */ }
           const isThere = !bill || (isOf(bill, here.epoch) && (bill.state === 'sent' || bill.state === 'settled' || isOnServer(bill)))
