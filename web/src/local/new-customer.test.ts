@@ -152,7 +152,7 @@ test.each([['another device', { ...here, deviceId: 8 }], ['another shop', { ...h
   const its = await till()
   for (const name of ['ก สมมติ', 'ข สมมติ']) await its.add(name)
   await its.queue.answered([((await its.queue.toSend()) as { id: string; text: string }[])[0]!], ['ok'])
-  let say = (_: unknown[]) => {}
+  let say!: (all: unknown[]) => void
   says = () => new Promise((done) => { say = done })
   start()
   await asked(1)

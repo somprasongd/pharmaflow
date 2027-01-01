@@ -655,7 +655,7 @@ test.each(['nothing comes of', 'nobody can read', 'there is no room for'])('CUS-
   const add = () => saleStore(openStore({ name: `p${last}` })).customers.add(its.told.at(-1)!.set!, ['view-customers'], { name: 'ลูกค้าสมมติ ข', phone: '', by: 1, at: Date.now() })
   expect(await add()).toMatchObject(saved)
   customers.mockImplementation(async () => answer(customersHere()))
-  let free = () => {}
+  let free = undefined as (() => void) | undefined
   const isHeld = what === 'nothing comes of' ? its.db.transaction('rw', 'newCustomers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000)) : undefined
   const broken = what === 'nobody can read' ? ['get', 'getAll', 'getAllKeys', 'count', 'openCursor'] as const : what === 'there is no room for' ? ['add', 'put'] as const : []
   for (const name of broken) {
@@ -666,7 +666,7 @@ test.each(['nothing comes of', 'nobody can read', 'there is no room for'])('CUS-
     for (const position of [6, 7, 8]) await nextRound(its, position)
     if (broken.length) expect((await add()).is).toBe(what === 'nobody can read' ? 'saved' : 'failed')
     if (broken.length) await until(async () => expect(await findHere(its)).toMatchObject({ is: 'searched', customers: [{ key: 'k1' }] })) // they come after the prices
-  } finally { free(); await isHeld }
+  } finally { free?.(); await isHeld }
 })
 test('CUS-02/S25 the next round of prices does not wait for the customers', async () => {
   server.mockImplementation(async () => answer(sent(5)))
