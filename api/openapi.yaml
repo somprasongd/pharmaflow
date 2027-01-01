@@ -1837,6 +1837,59 @@ paths:
               schema: { $ref: "#/components/schemas/BackorderConflict" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/customers:
+    post:
+      tags: [customer]
+      operationId: addCustomer
+      x-permission: view-customers
+      summary: Add the file of a customer, for all shops of the legal entity
+      description: >-
+        Another file may have the same phone, as in a family. Search for it first and let the person decide. Nothing about health goes in here
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerAdd" }
+      responses:
+        "204":
+          description: "Added, or the same was sent before. 409 customer_key_taken: this key has a file with another name or phone, which stays as it is"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/search:
+    post:
+      tags: [customer]
+      operationId: findCustomers
+      x-permission: view-customers
+      summary: Up to 20 customers of the legal entity, by name. It changes nothing, and is a POST so that no name or phone is in an address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerSearch" }
+      responses:
+        "200":
+          description: What was found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomersFound" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/{key}:
+    get:
+      tags: [customer]
+      operationId: openCustomer
+      x-permission: view-customers
+      summary: The file of one customer. The trace says who opened it
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "The file. 404 customer_not_found also for one of another legal entity"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Customer" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -6506,6 +6559,40 @@ components:
         supplierName: { type: [string, "null"] }
         billNo: { type: [string, "null"] }
         receivedOn: { type: [string, "null"] }
+    CustomerAdd:
+      type: object
+      required: [key, name, phone]
+      properties:
+        key: { type: string, format: uuid, description: "Whoever adds the customer makes it, once. Sent again with the same key there is still one file" }
+        name: { type: string, description: "Up to 200 characters. Nothing about allergies or diseases" }
+        phone: { type: [string, "null"], description: "9 to 15 digits, with or without what people write between them. Null: not known" }
+    CustomerSearch:
+      type: object
+      required: [q]
+      properties:
+        q: { type: string, description: "Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone" }
+    CustomersFound:
+      type: object
+      required: [customers, isMore]
+      properties:
+        customers: { type: array, items: { $ref: "#/components/schemas/CustomerInList" } }
+        isMore: { type: boolean, description: "true: there are more than these. Ask for more letters" }
+    CustomerInList:
+      type: object
+      required: [key, name, phoneEnd]
+      properties:
+        key: { type: string, format: uuid }
+        name: { type: string }
+        phoneEnd: { type: [string, "null"], description: "The last 4 digits. Null: not known" }
+    Customer:
+      type: object
+      required: [key, name, phone, addedAt, addedBy]
+      properties:
+        key: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: [string, "null"], description: "Only digits. Null: not known" }
+        addedAt: { type: string, format: date-time }
+        addedBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
     SupplierPage:
       type: object
       required: [suppliers]
