@@ -167,7 +167,7 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 
 func callerIn(ctx context.Context, r db.Reader) (Caller, error) {
 	c := Caller{Session: Session{Actor: r.Actor()}}
-	now, err := orgdb.New(r).Working(ctx, c.Actor.Staff)
+	now, err := orgdb.New(r).Working(ctx, c.Staff)
 	if db.NoRow(err) { // closed after the shops were asked for
 		return c, errSignedOut
 	} else if err != nil {
@@ -178,14 +178,21 @@ func callerIn(ctx context.Context, r db.Reader) (Caller, error) {
 	return c, nil
 }
 
-// CallerNow is what the person of r may do in the shop of r, and the name of that shop. For a question of another module about several shops,
+// ShopNow is the shop of a transaction.
+type ShopNow struct {
+	Name        string
+	LegalEntity int64
+}
+
+// CallerNow is what the person of r may do in the shop of r, and that shop. For a question of another module about several shops,
 // each in a transaction of its own.
-func CallerNow(ctx context.Context, r db.Reader) (c Caller, shop string, err error) {
-	if c, err = callerIn(ctx, r); err != nil {
-		return c, "", err
+func CallerNow(ctx context.Context, r db.Reader) (Caller, ShopNow, error) {
+	c, err := callerIn(ctx, r)
+	if err != nil {
+		return c, ShopNow{}, err
 	}
-	shop, err = orgdb.New(r).ShopName(ctx)
-	return c, shop, err
+	shop, err := orgdb.New(r).ShopNow(ctx)
+	return c, ShopNow{Name: shop.Name, LegalEntity: shop.LegalEntityID}, err
 }
 
 func personOf(now orgdb.WorkingRow) person {

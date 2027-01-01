@@ -69,25 +69,20 @@ func (s *Service) customerBills(ctx context.Context, who db.Actor, key pgtype.UU
 	all, entity, maySee := []saleapi.CustomerBill{}, int64(0), false
 	for i, shop := range shops {
 		if err := s.db.Read(ctx, db.Actor{Shop: shop, Staff: who.Staff}, func(ctx context.Context, r db.Reader) error {
-			q := saledb.New(r)
-			of, err := q.LegalEntity(ctx)
+			me, its, err := org.CallerNow(ctx, r)
 			if i == 0 {
-				entity = of
+				entity = its.LegalEntity
 			}
-			if err != nil || of != entity {
+			if err != nil || its.LegalEntity != entity || !me.SeesBills() || !me.May(org.ViewCustomers) {
 				return err
 			}
-			me, name, err := org.CallerNow(ctx, r)
-			if err != nil || !me.SeesBills() || !me.May(org.ViewCustomers) {
-				return err
-			}
-			maySee, ask.OnlyOf = true, nil
+			maySee, ask.Shop, ask.OnlyOf = true, shop, nil
 			if me.OwnBillsOnly {
 				ask.OnlyOf = &who.Staff
 			}
-			rows, err := q.ListCustomerBills(ctx, ask)
+			rows, err := saledb.New(r).ListCustomerBills(ctx, ask)
 			for _, b := range rows {
-				all = append(all, saleapi.CustomerBill{BillId: b.ID, No: orNull(b.BillNo), ListedAt: b.ListedAt.Time, SoldAt: when(b.SoldAt), TotalSatang: b.Total, ShopId: shop, ShopName: name})
+				all = append(all, saleapi.CustomerBill{BillId: b.ID, No: orNull(b.BillNo), ListedAt: b.ListedAt.Time, SoldAt: when(b.SoldAt), TotalSatang: b.Total, ShopId: shop, ShopName: its.Name})
 			}
 			return err
 		}); err != nil {

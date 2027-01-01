@@ -693,13 +693,10 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by r.id
 -- name: AddBillCustomer :exec
 insert into sale.sale_customer (sale_id, role, customer_key) values (sqlc.arg(sale), sqlc.arg(role), sqlc.arg(key));
 
--- name: LegalEntity :one
-select org.legal_entity()::bigint as id;
-
 -- name: ListCustomerBills :many
 -- The bills for one customer in this shop, the newest first. Once when somebody bought for themselves. only_of and before: as in ListBills.
 select s.id, s.bill_no, s.listed_at, s.sold_at, s.total from sale.sale s
-where s.shop_id = org.shop() and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = org.shop() and c.customer_key = sqlc.arg(key))
+where s.shop_id = sqlc.arg(shop)::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = sqlc.arg(shop)::bigint and c.customer_key = sqlc.arg(key))
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
   and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
 order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;

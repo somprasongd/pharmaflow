@@ -2115,17 +2115,6 @@ func (q *Queries) LastSeries(ctx context.Context, arg LastSeriesParams) (LastSer
 	return i, err
 }
 
-const legalEntity = `-- name: LegalEntity :one
-select org.legal_entity()::bigint as id
-`
-
-func (q *Queries) LegalEntity(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, legalEntity)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const lineCosts = `-- name: LineCosts :many
 select l.sale_id, l.id, l.qty_base, coalesce(sum(t.qty_base), 0)::integer as taken, coalesce(sum(t.qty_base) filter (where t.unit_cost is not null), 0)::integer as known,
   coalesce(trim_scale(sum(t.qty_base * t.unit_cost))::text, '0')::text as cost
@@ -2324,13 +2313,14 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 
 const listCustomerBills = `-- name: ListCustomerBills :many
 select s.id, s.bill_no, s.listed_at, s.sold_at, s.total from sale.sale s
-where s.shop_id = org.shop() and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = org.shop() and c.customer_key = $1)
-  and ($2::bigint is null or s.seller_id = $2::bigint)
-  and ($3::timestamptz is null or (s.listed_at, s.id) < ($3::timestamptz, $4::bigint))
-order by s.listed_at desc, s.id desc limit $5::integer
+where s.shop_id = $1::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = $1::bigint and c.customer_key = $2)
+  and ($3::bigint is null or s.seller_id = $3::bigint)
+  and ($4::timestamptz is null or (s.listed_at, s.id) < ($4::timestamptz, $5::bigint))
+order by s.listed_at desc, s.id desc limit $6::integer
 `
 
 type ListCustomerBillsParams struct {
+	Shop     int64
 	Key      pgtype.UUID
 	OnlyOf   *int64
 	Before   pgtype.Timestamptz
@@ -2349,6 +2339,7 @@ type ListCustomerBillsRow struct {
 // The bills for one customer in this shop, the newest first. Once when somebody bought for themselves. only_of and before: as in ListBills.
 func (q *Queries) ListCustomerBills(ctx context.Context, arg ListCustomerBillsParams) ([]ListCustomerBillsRow, error) {
 	rows, err := q.db.Query(ctx, listCustomerBills,
+		arg.Shop,
 		arg.Key,
 		arg.OnlyOf,
 		arg.Before,
