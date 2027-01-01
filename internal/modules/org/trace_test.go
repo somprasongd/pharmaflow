@@ -244,3 +244,28 @@ func TestTraceOfAReturn(t *testing.T) {
 		t.Errorf("BIL-03/S67 a row that is gone: %v", gone.Fields)
 	}
 }
+
+func TestTraceOfWhoSawALabel(t *testing.T) {
+	s, owner := setup(t)
+	saw := func(table string, id int64) {
+		t.Helper()
+		if err := dbtest.Write(t, s.db, at(1, boss), func(ctx context.Context, tx *db.Tx) error {
+			return audit.Event(ctx, tx, labelSeen, "", audit.Row{Table: table, ID: id})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saw("sale.sale", 57)
+	saw("sale.sale_sent", 8)
+	const one = `{"device":null,"did":[{"reason":null,"sentence":"เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา"}],"isSystem":false,"moreRows":0,"rows":[{"change":"event","fields":[{"after":"%s","before":null,"isKept":true,"label":"%s","type":"text"}],"kind":"bill","label":"%s","name":null}],"who":"สมมติ เจ้าของ"}`
+	want := fmt.Sprintf(one, "8", "เลขภายใน", "ของที่เครื่องส่งมาและยังไม่เป็นบิล") + "\n" + fmt.Sprintf(one, "57", "เลขภายในของบิล", "บิล")
+	for what, asks := range map[string]orgapi.ListTraceParams{"everything": {}, "of bills": about(orgapi.TraceKindBill)} {
+		if got := traceOf(t, s, at(1, boss), asks); got != want {
+			t.Errorf("LBL-04/S38 %s: %s, want %s", what, got, want)
+		}
+	}
+	exec(t, owner, "update org.staff set sales_scope = 'own' where id = 1")
+	if got := traceOf(t, s, at(1, boss), orgapi.ListTraceParams{}); got != "" {
+		t.Errorf("LBL-04/S38 who cannot open every bill: %s", got)
+	}
+}

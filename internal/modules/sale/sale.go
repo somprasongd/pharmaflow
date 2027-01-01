@@ -161,7 +161,7 @@ type Picked struct {
 	Qty int32 `json:"qty"` // in the base unit
 }
 
-// Recorded is the same each time that the same bill comes, apart from isNew.
+// Recorded is the same each time that the same bill comes, apart from isNew and from Costs, which may be known later.
 type Recorded struct {
 	ID          int64
 	others      []int64   // people whom it does not mean, see strangers

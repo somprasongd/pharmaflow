@@ -178,7 +178,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 			add(look != stock.LotDayUnknown || needs, lines[i], string(look))
 		}
 	}
-	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: shop, Sale: bill})
+	costs, err := CostsNow(ctx, tx, []int64{bill})
 	if err != nil {
 		return Recorded{}, err
 	}
@@ -206,6 +206,10 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		over, made = more.given, more.sums
 	}
 	review := saledb.AddReviewsParams{Sale: bill}
+	texts := []string{}
+	for _, cost := range costs[bill] {
+		texts = append(texts, *cmp.Or(cost.Satang, new("")))
+	}
 	list := func(topic saleapi.OwnerListTopic, all []given) {
 		for _, g := range all {
 			by := amount(g.by)
@@ -217,7 +221,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	}
 	list(saleapi.Discount, over)
 	list(saleapi.InDate, ofInDate(b))
-	list(saleapi.BelowCost, ofCosts(news.main, costs, made))
+	list(saleapi.BelowCost, ofCosts(news.main, texts, made))
 	list(saleapi.NewProduct, news.list)
 	if err := q.AddReviews(ctx, review); err != nil {
 		return Recorded{}, err
@@ -272,14 +276,12 @@ func isOtherBill(was, content []byte) (first Bill, isOther bool, err error) {
 
 func read(ctx context.Context, r db.Reader, bill int64) (Recorded, error) {
 	q, out := saledb.New(r), Recorded{ID: bill}
-	costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: r.Actor().Shop, Sale: bill})
+	costs, err := CostsNow(ctx, r, []int64{bill})
 	if err != nil {
 		return out, err
 	}
-	for _, cost := range costs {
-		if out.Costs = append(out.Costs, &cost); cost == "" {
-			out.Costs[len(out.Costs)-1] = nil
-		}
+	for _, cost := range costs[bill] {
+		out.Costs = append(out.Costs, cost.Satang)
 	}
 	checks, err := q.ListChecks(ctx, saledb.ListChecksParams{Shop: r.Actor().Shop, Sale: bill})
 	for _, c := range checks {

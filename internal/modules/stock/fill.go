@@ -80,6 +80,23 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 	return q.AddFills(ctx, fills)
 }
 
+// Since is what happened to the backorders of a line of a bill after the sale. It says something about costs: only for who may see them.
+type Since struct {
+	Qty, Known int32  // what lots filled, and how much of it is of lots with a known cost
+	Cost       string // of Known, in satang with up to 6 decimals
+	Dropped    int32  // what came back before it had a lot
+}
+
+// FilledSince says it of all of these lines in one read. A line without a backorder has no entry.
+func FilledSince(ctx context.Context, r db.Reader, refs []string) (map[string]Since, error) {
+	rows, err := stockdb.New(r).FilledSince(ctx, stockdb.FilledSinceParams{Shop: r.Actor().Shop, Refs: refs})
+	all := make(map[string]Since, len(rows))
+	for _, row := range rows {
+		all[row.Ref] = Since{row.Qty, row.Known, row.Cost, row.Dropped}
+	}
+	return all, err
+}
+
 // ToKeepApart is how many of each product somebody has to move to the quarantine after these lines of a document brought it in: customers brought it back without a lot before, nobody may
 // sell it, and the document counts it as for sale. Each document says no more than it still has for sale after FillReceived, and the next one says the rest. What a voided one said is for the next one
 // too. It goes through what happened in its order, so a document says the same whenever it is asked.

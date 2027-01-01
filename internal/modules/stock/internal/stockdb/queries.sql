@@ -44,6 +44,15 @@ union all select b.ref, 0, sum(o.qty)::integer, coalesce(min(least(b.box_expires
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot l on l.shop_id = b.shop_id and l.id = b.claimed_lot and l.product_id = b.product_id
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref order by 1, 2;
 
+-- name: FilledSince :many
+-- What filled the backorders of these lines of bills, less what was taken back of that. known: how many of qty are of lots with a cost, and cost is of those, in satang. dropped: what came back without a lot.
+select b.ref, coalesce(sum(f.qty), 0)::integer as qty, coalesce(sum(f.known), 0)::integer as known, coalesce(trim_scale(sum(f.cost))::text, '0')::text as cost, coalesce(sum(d.qty), 0)::integer as dropped
+from stock.backorder b
+  cross join lateral (select -sum(m.qty_delta) as qty, -sum(m.qty_delta) filter (where l.unit_cost is not null) as known, -sum(m.qty_delta * l.unit_cost) as cost
+    from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id where m.shop_id = b.shop_id and m.backorder_id = b.id) f
+  cross join lateral (select sum(p.qty) as qty from stock.backorder_drop p where p.shop_id = b.shop_id and p.backorder_id = b.id) d
+where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref;
+
 -- name: ReadBackorder :many
 -- A backorder, once for each movement that filled some of it, also one that was undone since. filled 0: nothing did yet. open: what still waits.
 select b.ref, b.product_id, o.qty as open, b.sold_at, coalesce(m.filled_by, '')::text as filled_by, coalesce(m.lot_id, 0)::bigint as lot_id, coalesce(-m.qty_delta, 0)::integer as filled,

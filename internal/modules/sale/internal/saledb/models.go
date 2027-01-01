@@ -3,25 +3,3 @@
 //   sqlc v1.32.0
 
 package saledb
-
-type SaleLabelPrinted struct {
-	ShopID       int64
-	ID           int64
-	Print        int64
-	Line         *int32
-	Copies       int32
-	IsReprint    bool
-	Drug         string
-	Generic      *string
-	Strength     *string
-	Quantity     *string
-	UsedFor      *string
-	Dose         *string
-	Frequency    *string
-	Meal         *string
-	Warning      *string
-	Edited       []string
-	LabelCode    *string
-	LabelRelease *int32
-	IsChecked    *bool
-}

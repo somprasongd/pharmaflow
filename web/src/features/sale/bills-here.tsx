@@ -18,7 +18,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { endsWith, goodsIn, maySellOf, paidIn, returnsHere, toGive, whyFailed, whyNot } from './bills-here-words'
 import { timeOf } from './till-words'
-import { useStray } from './use-scans'
+import { useStray } from '@/ui/scan'
 
 // The bills that are still on this device, and the one way to give money back for them while the server is away (test/scenarios/BIL-03.md, from S111 on).
 

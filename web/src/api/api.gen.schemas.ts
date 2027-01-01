@@ -920,6 +920,16 @@ export interface BillLine {
 }
 
 /**
+ * In the base unit. Both are 0 when the cost is not known
+ */
+export interface BillCostPart {
+  /** How many got their lot, and with it their cost, from a receipt after the sale */
+  laterQty: number;
+  /** How many came back before they had a lot. They are not in the cost */
+  returnedQty: number;
+}
+
+/**
  * Null: not known
  */
 export interface BillPayment {
@@ -975,8 +985,10 @@ export interface BillDetails {
      */
   roundingSatang: number | null;
   lines: BillLine[];
-  /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs */
+  /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs */
   costs?: (string | null)[];
+  /** What to say about each of costs. There when costs is */
+  costParts?: BillCostPart[];
   payments: BillPayment[];
   /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
@@ -1765,9 +1777,26 @@ export interface PrintedLabel {
 }
 
 /**
+ * What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. to_choose: the product or a label of it changed since somebody chose, so the shop has to choose again. not_chosen: the shop chose another one for somebody like the one it was for. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
+ */
+export type LabelNow = typeof LabelNow[keyof typeof LabelNow];
+
+
+export const LabelNow = {
+  LabelSame: 'same',
+  LabelReworded: 'changed',
+  LabelToChoose: 'to_choose',
+  LabelNotChosen: 'not_chosen',
+  LabelGone: 'gone',
+  LabelNowUnknown: 'unknown',
+} as const;
+
+/**
  * As of LabelPrints. Null for a text: it was left to write by hand
  */
 export interface LabelPrint {
+  /** As in LabelPrints, for who prints it again */
+  billEventId: string;
   /**
      * By the clock of the device. Null: not known
      * @nullable
@@ -1807,6 +1836,8 @@ export interface LabelPrint {
   /** There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so */
   isPersonHidden: boolean;
   labels: PrintedLabel[];
+  /** One for each of labels */
+  now: LabelNow[];
 }
 
 export interface BillLabels {
@@ -5815,6 +5846,14 @@ export type ListBillQueueParams = {
    * @maxLength 60
    */
   page?: string;
+};
+
+export type GetKeptLabelsParams = {
+  /**
+   * ref of an entry without billId
+   * @maxLength 80
+   */
+  ref: string;
 };
 
 export type ListForOwnerParams = {

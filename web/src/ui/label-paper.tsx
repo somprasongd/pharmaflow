@@ -1,9 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
-import { fieldWords } from '@/local/label-words'
-import type { Texts } from './label-choice'
+import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type Ref } from 'react'
+import { fieldWords, type LabelLineField } from '@/local/label-words'
 
 /** What stands on one label. Empty: nobody knows, and there is a line to write it on. */
-export interface OnLabel { shop: string; address: string; phone: string; day: string; taker: string; drug: string; generic: string; strength: string; quantity: string; texts: Texts; pharmacist: string }
+export interface OnLabel { shop: string; address: string; phone: string; day: string; taker: string; drug: string; generic: string; strength: string; quantity: string; texts: Record<LabelLineField, string>; pharmacist: string }
 
 /** In pt, the first one that fits. Smaller than the last one is hard to read on paper. */
 const sizes = [10, 9.5, 9, 8.5, 8, 7.5, 7]
@@ -49,5 +48,12 @@ export function LabelPaper({ on: { texts, ...on }, size, box }: { on: OnLabel; s
 export function LabelPreview({ on, size, onFit }: { on: OnLabel; size: number | null; onFit: (size: number | null) => void }) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { onFit(fitIn(box.current!)) })
+  // Measured again with the letters that it is printed in: until they are here, others stand there.
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const { fonts } = document as Partial<Document>
+    fonts?.addEventListener('loadingdone', redraw)
+    return () => fonts?.removeEventListener('loadingdone', redraw)
+  }, [])
   return <div role="group" aria-label={`ตัวอย่างฉลาก ${on.drug} 70×50 มม.`} className="paper-preview w-fit shrink-0 border border-border"><LabelPaper on={on} size={size ?? smallest} box={box} /></div>
 }

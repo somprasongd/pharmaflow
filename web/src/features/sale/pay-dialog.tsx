@@ -18,7 +18,7 @@ import { isLikeCard, likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type
 import { ReceiptDialog } from './receipt-dialog'
 import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
-import { useStray } from './use-scans'
+import { useStray } from '@/ui/scan'
 
 /** In milliseconds. Two presses that somebody meant as one are closer. Whoever presses Enter twice on purpose is slower, or nearly. */
 const rest = 300

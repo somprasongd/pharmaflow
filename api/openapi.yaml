@@ -2385,6 +2385,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueuePage" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/labels:
+    get:
+      tags: [sale]
+      operationId: getKeptLabels
+      x-permission: refund
+      summary: The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+      description: "As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string, maxLength: 80 }, description: ref of an entry without billId }
+      responses:
+        "200":
+          description: Every print, the first one first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillLabels" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/close:
     post:
       tags: [sale]
@@ -3236,7 +3253,8 @@ components:
         bill: { $ref: "#/components/schemas/BillInList" }
         roundingSatang: { type: [integer, "null"], format: int64, description: "What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillLine" } }
-        costs: { type: array, items: { type: [string, "null"] }, description: "Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs" }
+        costs: { type: array, items: { type: [string, "null"] }, description: "Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs" }
+        costParts: { type: array, items: { $ref: "#/components/schemas/BillCostPart" }, description: "What to say about each of costs. There when costs is" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
         reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
@@ -3297,6 +3315,13 @@ components:
         tradeName: { type: string }
         unitName: { type: string, description: One that the device sold is as much as one of this unit }
         factor: { type: integer, format: int32, description: How many of the base unit are in that }
+    BillCostPart:
+      type: object
+      description: "In the base unit. Both are 0 when the cost is not known"
+      required: [laterQty, returnedQty]
+      properties:
+        laterQty: { type: integer, format: int32, description: "How many got their lot, and with it their cost, from a receipt after the sale" }
+        returnedQty: { type: integer, format: int32, description: "How many came back before they had a lot. They are not in the cost" }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]
@@ -3779,8 +3804,9 @@ components:
     LabelPrint:
       type: object
       description: "As of LabelPrints. Null for a text: it was left to write by hand"
-      required: [printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, isPersonHidden, labels]
+      required: [billEventId, printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, isPersonHidden, labels, now]
       properties:
+        billEventId: { type: string, description: "As in LabelPrints, for who prints it again" }
         printedAt: { type: [string, "null"], format: date-time, description: "By the clock of the device. Null: not known" }
         receivedAt: { type: string, format: date-time }
         isBeforeSale: { type: boolean, description: "Printed from the cart, before the payment" }
@@ -3803,6 +3829,14 @@ components:
         isPersonRemoved: { type: boolean, description: "There was a name or an age, and it was removed since. Say so, and not that it is not known" }
         isPersonHidden: { type: boolean, description: "There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so" }
         labels: { type: array, items: { $ref: "#/components/schemas/PrintedLabel" } }
+        now: { type: array, items: { $ref: "#/components/schemas/LabelNow" }, description: One for each of labels }
+    LabelNow:
+      type: string
+      enum: [same, changed, to_choose, not_chosen, gone, unknown]
+      x-enum-varnames: [LabelSame, LabelReworded, LabelToChoose, LabelNotChosen, LabelGone, LabelNowUnknown]
+      description: >-
+        What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. to_choose: the product or a label of it changed since somebody chose, so the shop has to choose again. not_chosen: the shop chose another one for somebody like the one it was for. gone: the label is not for the
+        product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
     LabelPerson:
       type: [object, "null"]
       description: "For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden"

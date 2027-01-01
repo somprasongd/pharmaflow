@@ -313,7 +313,7 @@ test('BIL-01/S162 BIL-01/S165 an address opens one bill with every line and paym
   await open('/sale/bills?method=cash&bill=1')
   const said = find('[role=dialog]').textContent
   for (const words of [no(1), 'สินค้าสมมติ 1', '3 แผง', '100.00 ต่อ 3 แผง', 'ส่วนลดท้ายบิล1.00', 'ไม่ได้ตัดจาก Lot ใด 10 หน่วยฐาน', '45.00 ตั้งเอง', 'Lot ไม่ทราบ หมดอายุ ไม่ทราบ จำนวน 20 หน่วยฐาน · มีคนแก้', 'ราคาต่อหน่วย50.00', 'เงินสด 50.00 · รับมา 100.00 · เงินทอน 50.00', 'ธนาคารสมมติ 50.00 · คนยืนยันว่าเงินเข้า สมมติ สาม', 'ส่วนที่ปัดเศษ -0.25']) expect(said).toContain(words)
-  expect([...document.querySelectorAll('[role=dialog] button')].map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual(['ปิด', 'ปิด'])
+  expect([...document.querySelectorAll('[role=dialog] button')].map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual(['ปิด', 'เปิดดูฉลากที่พิมพ์ไว้', 'ปิด'])
   await push('ปิด')
   await pass(20)
   expect([location.search, document.activeElement === field()]).toEqual(['?method=cash', true])
@@ -346,6 +346,16 @@ test('BIL-01/S163 costs go at once with the right to see them, before anything n
   one = () => new Promise(() => {})
   await isNow(1, ['sell'])
   expect([find('[role=dialog]').textContent.includes('กำลังโหลด…'), /43\.215|ทุน/.test(text())]).toEqual([true, false])
+})
+
+test('BUY-04/S27 BUY-04/S28 BUY-04/S30 a cost says what came with a later receipt and what is not in it, and one that is not known says nothing more', async () => {
+  me.rights = ['sell', 'view-cost']
+  const parts = [[3, 0], [1200, 2], [0, 5], [0, 0], [0, 0]].map(([laterQty = 0, returnedQty = 0]) => ({ laterQty, returnedQty }))
+  one = () => whole(bill(1), { lines: [1, 2, 3, 4, 5].map((n) => line(n, { lots: [] })), costs: ['1899.999999', '100', '0', '100', null], costParts: parts })
+  await open('/sale/bills?bill=1')
+  const costs = [...document.querySelectorAll('[role=dialog] tbody tr')].map((row) => [...row.querySelectorAll('td')].at(-1)?.textContent.replace('ทุนทั้งบรรทัด', ''))
+  expect(costs).toEqual(['18.99999999เติมทุนของ 3 หน่วยฐานจากใบรับที่มาทีหลัง', '1.00เติมทุนของ 1,200 หน่วยฐานจากใบรับที่มาทีหลังไม่รวม 2 หน่วยฐานที่คืนก่อนรับเข้า', '0.00ไม่รวม 5 หน่วยฐานที่คืนก่อนรับเข้า', '1.00', 'ไม่ทราบ'])
+  expect(text()).toContain('ตอนขายไม่ได้ตัดจาก Lot ใด 20 หน่วยฐาน')
 })
 
 test('BIL-01/S167 whoever is next never sees a bill, a cost or a word of the one before, also not for a moment', async () => {

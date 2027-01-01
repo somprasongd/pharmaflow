@@ -91,7 +91,7 @@ function Row({ row: { change, kind, label, name, fields }, rights }: { row: Trac
     <div className="not-first:mt-2 wrap-anywhere">
       {`${changes[change] ?? change} ${label}`.trim()}{whose && ` · ${whose}`}
       {isFirst && <span className="block text-sm text-muted-foreground">ตั้งครั้งแรก ก่อนนั้นใช้ค่าเริ่มต้น</span>}
-      {fields.length > 0 && <ul className="text-sm">{fields.map((field) => <li key={field.label}><span className="text-muted-foreground">{field.label}:</span> {kind === 'bill' && change === 'insert' && field.label === 'เลขภายในของบิล' && field.after ? <a href={`/sale/bills?bill=${field.after}`} className="text-link underline underline-offset-3">{field.after}</a> : valuesOf(field, change, rights)}</li>)}</ul>}
+      {fields.length > 0 && <ul className="text-sm">{fields.map((field) => <li key={field.label}><span className="text-muted-foreground">{field.label}:</span> {kind === 'bill' && (change === 'insert' || change === 'event') && field.label === 'เลขภายในของบิล' && field.after ? <a href={`/sale/bills?bill=${field.after}`} className="text-link underline underline-offset-3">{field.after}</a> : valuesOf(field, change, rights)}</li>)}</ul>}
     </div>
   )
 }
@@ -99,8 +99,8 @@ function Row({ row: { change, kind, label, name, fields }, rights }: { row: Trac
 function valuesOf({ type, isKept, before, after }: TraceField, change: string, rights: RightInfo[]) {
   if (!isKept) return 'เปลี่ยนแล้ว แต่ไม่แสดงค่า'
   const [was, is] = [before, after].map((value) => inWords(type, value, rights))
-  // What was added was nothing before, and what is gone is nothing now.
-  return change === 'insert' ? is : change === 'delete' ? was : `${was} → ${is}`
+  // What was added was nothing before, and what is gone is nothing now. Neither was what only happened.
+  return change === 'insert' || (change === 'event' && before === null) ? is : change === 'delete' ? was : `${was} → ${is}`
 }
 
 /** A code that has no words here stays as it is. */

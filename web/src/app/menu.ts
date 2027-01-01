@@ -1,7 +1,7 @@
 import { Activity, Archive, BookOpen, ChartColumn, Eye, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
-const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop', 'record-duty-pharmacists'] as const
+const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop', 'record-duty-pharmacists', 'view-health'] as const
 export type Right = (typeof rights)[number]
 export const allRights: ReadonlySet<Right> = new Set(rights)
 

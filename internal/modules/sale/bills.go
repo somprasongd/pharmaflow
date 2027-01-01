@@ -233,15 +233,15 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			return err
 		}
 		if who.seesCosts {
-			costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: who.Shop, Sale: id})
+			costs, err := CostsNow(ctx, r, []int64{id})
 			if err != nil {
 				return err
 			}
-			all := make([]*string, len(costs))
-			for i, cost := range costs {
-				all[i] = orNull(cost)
+			all, parts := make([]*string, len(costs[id])), make([]saleapi.BillCostPart, len(costs[id]))
+			for i, cost := range costs[id] {
+				all[i], parts[i] = cost.Satang, saleapi.BillCostPart{LaterQty: cost.Later, ReturnedQty: cost.Returned}
 			}
-			out.Costs = &all
+			out.Costs, out.CostParts = &all, &parts
 		}
 		out.Lines, out.Asked, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons)
 		return err
