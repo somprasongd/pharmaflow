@@ -1,34 +1,49 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { CustomerAdd } from '@/api/api.gen.schemas'
+import type { CustomerAdd, CustomerBefore } from '@/api/api.gen.schemas'
 import { choose, click, find, mount, press } from '@/ui/testing'
 import { Program } from './program'
 
 // Every customer here is made up.
 type Reply = { status: number; body?: unknown } | 'no answer'
-type File = { key: string; name: string; phone: string | null }
+type Body = { q?: string; version?: number } & Partial<CustomerAdd>
+type File = { key: string; version: number; name: string; phone: string | null; changes: CustomerBefore[] }
 let files: File[]
 let isMore: boolean
 let rights: string[]
 /** Instead of what the server would say to this path, once each. after: the server does it all the same. */
 let replies: Record<string, (Reply | { after: Reply })[]>
-let asked: { path: string; body?: { q?: string } & Partial<CustomerAdd> }[]
+let asked: { path: string; body?: Body }[]
+/** What somebody else does just before the server answers a change. */
+let meanwhile: (() => void) | undefined
 
 const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status })
-const made = (n: number, name: string, phone: string | null): File => ({ key: `00000000-0000-4000-8000-00000000000${n}`, name, phone })
-function answer(path: string, body: { q?: string } & Partial<CustomerAdd>): Reply {
+const made = (n: number, name: string, phone: string | null): File => ({ key: `00000000-0000-4000-8000-00000000000${n}`, version: 1, name, phone, changes: [] })
+function save(one: File, name = '', phone: string | null = null) {
+  one.changes.unshift({ name: one.name, phone: one.phone, changedAt: '2027-01-02T03:00:00Z', changedBy: 'สมมติ สอง' })
+  Object.assign(one, { name, phone, version: one.version + 1 })
+}
+function answer(path: string, body: Body): Reply {
   if (path === '/api/customers/search') {
     const q = body.q ?? ''
     const customers = files.filter((each) => each.name.includes(q) || each.phone?.includes(q)).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null }))
     return { status: 200, body: { customers, isMore } }
   }
   if (path === '/api/customers') {
-    if (!files.some(({ key }) => key === body.key)) files.push({ key: body.key ?? '', name: body.name ?? '', phone: body.phone ?? null })
+    if (!files.some(({ key }) => key === body.key)) files.push({ ...made(0, body.name ?? '', body.phone ?? null), key: body.key ?? '' })
     return { status: 204 }
   }
-  const one = files.find(({ key }) => path.endsWith(key))
-  return one ? { status: 200, body: { ...one, addedAt: '2027-01-01T03:00:00Z', addedBy: 'สมมติ หนึ่ง' } } : { status: 404, body: { code: 'customer_not_found', message: 'ไม่พบลูกค้านี้' } }
+  const one = files.find(({ key }) => path.includes(key))
+  if (one && path.endsWith('/change')) {
+    meanwhile?.()
+    meanwhile = undefined
+    if (one.name === body.name && one.phone === body.phone) return { status: 204 }
+    if (one.version !== body.version) return { status: 409, body: { code: 'changed', message: 'มีคนแก้ข้อมูลนี้ไปก่อน' } }
+    save(one, body.name, body.phone?.replaceAll('-', ''))
+    return { status: 204 }
+  }
+  return one ? { status: 200, body: { ...one, hasOlderChanges: false, addedAt: '2027-01-01T03:00:00Z', addedBy: 'สมมติ หนึ่ง' } } : { status: 404, body: { code: 'customer_not_found', message: 'ไม่พบลูกค้านี้' } }
 }
 
 beforeEach(() => {
@@ -40,10 +55,11 @@ beforeEach(() => {
   rights = ['view-customers']
   replies = {}
   asked = []
+  meanwhile = undefined
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (path === '/api/me') return json(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (!path.startsWith('/api/customers')) return json(503, { code: 'busy', message: 'ไม่ว่าง' })
-    const body = typeof init.body === 'string' ? JSON.parse(init.body) as { q?: string } : undefined
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) as Body : undefined
     asked.push({ path, body })
     const own = replies[path]?.shift()
     const said = own && typeof own === 'object' && 'after' in own ? (answer(path, body ?? {}), own.after) : own ?? answer(path, body ?? {})
@@ -55,6 +71,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const settle = (time = 30) => act(async () => { await new Promise((done) => setTimeout(done, time)) })
 const open = async () => { await mount(<Program />); await settle() }
+const text = () => document.body.textContent
 const main = () => find('main').textContent
 const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const field = (label: string) => find<HTMLInputElement>(`[id="${[...document.querySelectorAll('label')].findLast((each) => each.textContent.startsWith(label))?.htmlFor}"]`)
@@ -73,6 +90,15 @@ async function fill(name: string, phone: string) {
   await push('เพิ่มลูกค้า')
   await choose(field('ชื่อ'), name)
   await choose(field('เบอร์'), phone)
+}
+const changes = () => asked.filter(({ path }) => path.endsWith('/change')).map(({ body }) => body)
+const past = () => [...document.querySelectorAll('[role=dialog] li p')].map((each) => each.textContent)
+/** The form that changes the first customer, whose phone is 0000000001. */
+async function edit() {
+  await open()
+  await search('สมมติ')
+  await push('ลูกค้าสมมติ ก')
+  await push('แก้ชื่อหรือเบอร์')
 }
 const send = async () => { await press('Enter'); await settle() }
 
@@ -174,4 +200,76 @@ test('CUS-01/S15 without the right there is no menu, no page and no question', a
   rights = ['sell']
   await open()
   expect([document.querySelector('nav a[href="/customers"]'), main().includes('ไม่มีสิทธิ์เปิดหน้านี้'), asked]).toEqual([null, true, []])
+})
+
+test('CUS-01/S20 what was changed shows in the file, in its history and in the list', async () => {
+  await edit()
+  expect([field('ชื่อ').value, field('เบอร์').value]).toEqual(['ลูกค้าสมมติ ก', '0000000001'])
+  replies[`/api/customers/${files[0]?.key}/change`] = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลไม่ถูกต้อง', fields: [{ field: 'name', message: 'ใส่ชื่อลูกค้า' }] } }]
+  await choose(field('ชื่อ'), '')
+  await push('บันทึก')
+  expect([document.activeElement === field('ชื่อ'), field('ชื่อ').getAttribute('aria-invalid')]).toEqual([true, 'true'])
+  await choose(field('ชื่อ'), 'คนใหม่สมมติ')
+  await choose(field('เบอร์'), '')
+  field('เบอร์').focus()
+  await send()
+  expect(changes().at(-1)).toEqual({ version: 1, name: 'คนใหม่สมมติ', phone: null })
+  expect([find('[role=dialog] h2').textContent, facts()['เบอร์'], dialog().includes('บันทึกแล้ว')]).toEqual(['คนใหม่สมมติ', 'ไม่ทราบ', true])
+  expect(past()).toEqual(['2 ม.ค. 2570 10:00 · สมมติ สอง', 'ชื่อ: “ลูกค้าสมมติ ก” แก้เป็น “คนใหม่สมมติ”', 'เบอร์: 0000000001 แก้เป็น ไม่ทราบ'])
+  await push('แก้ชื่อหรือเบอร์')
+  await choose(field('เบอร์'), '0000000007')
+  await push('บันทึก')
+  expect(past()).toEqual(['2 ม.ค. 2570 10:00 · สมมติ สอง', 'เบอร์: ไม่ทราบ แก้เป็น 0000000007', '2 ม.ค. 2570 10:00 · สมมติ สอง', 'ชื่อ: “ลูกค้าสมมติ ก” แก้เป็น “คนใหม่สมมติ”', 'เบอร์: 0000000001 แก้เป็น ไม่ทราบ'])
+  await push('ปิด')
+  expect(rows()[0]).toEqual(['คนใหม่สมมติ', 'ลงท้าย 0007'])
+})
+
+test('CUS-01/S21 a phone of another file warns, and the next press saves it', async () => {
+  files.push(made(3, 'ลูกค้าสมมติ ค', '0000000003'))
+  await edit()
+  const searches = () => asked.filter(({ path }) => path === '/api/customers/search').length
+  const before = searches()
+  await choose(field('ชื่อ'), 'คนใหม่สมมติ')
+  await choose(field('เบอร์'), '000-000-0001')
+  await push('บันทึก')
+  // The list behind the file is asked again. Nothing asked about a phone that is the same.
+  expect([changes().length, asked.slice(-3).some(({ body }) => body?.q === '000-000-0001'), searches() - before]).toEqual([1, false, 1])
+  await push('แก้ชื่อหรือเบอร์')
+  await choose(field('เบอร์'), '000000001') // a part of the phone that this file has itself
+  await push('บันทึก')
+  expect(changes()).toHaveLength(2)
+
+  await push('แก้ชื่อหรือเบอร์')
+  await choose(field('เบอร์'), '0000000003')
+  replies['/api/customers/search'] = ['no answer']
+  await push('บันทึก')
+  expect(text()).toContain('ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้')
+  await push('บันทึก')
+  expect(text()).toContain('มีแฟ้มอื่นที่ใช้เบอร์นี้แล้ว 1 ราย“ลูกค้าสมมติ ค”')
+  expect(changes()).toHaveLength(2)
+  await choose(field('เบอร์'), '0000000004')
+  expect(text()).not.toContain('มีแฟ้มอื่นที่ใช้เบอร์นี้แล้ว')
+  await choose(field('เบอร์'), '0000000003')
+  await push('บันทึก')
+  await push('บันทึกทั้งที่เบอร์ซ้ำ')
+  expect(changes().at(-1)).toMatchObject({ phone: '0000000003' })
+  expect(facts()['เบอร์']).toBe('0000000003')
+})
+
+test('CUS-01/S22 who saves after somebody else is told, and loses nothing', async () => {
+  await edit()
+  await choose(field('ชื่อ'), 'คนหลังสมมติ')
+  meanwhile = () => { if (files[0]) save(files[0], 'คนแรกสมมติ', '0000000008') }
+  await push('บันทึก')
+  expect(text()).toContain('มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก')
+  expect(text()).toContain('ชื่อ: ตอนนี้เป็น “คนแรกสมมติ” แต่คุณพิมพ์ “คนหลังสมมติ”')
+  // What nobody typed here is what the server has now.
+  expect([field('ชื่อ').value, field('เบอร์').value, files[0]?.name]).toEqual(['คนหลังสมมติ', '0000000008', 'คนแรกสมมติ'])
+  replies[`/api/customers/${files[0]?.key}/change`] = [{ after: 'no answer' }]
+  await push('บันทึก')
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  await push('โหลดค่าตอนนี้')
+  expect(text()).toContain('ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก')
+  await push('ไม่บันทึก')
+  expect([find('[role=dialog] h2').textContent, files[0]?.changes.length]).toEqual(['คนหลังสมมติ', 2])
 })
