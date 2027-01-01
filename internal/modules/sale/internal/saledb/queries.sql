@@ -322,7 +322,7 @@ select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.sel
   (select count(*) from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id) as items,
   array(select coalesce(m.method, '') from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id group by m.method order by min(m.id))::text[] as methods,
   coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> 'short' and t.why <> all (sqlc.arg(hidden)::text[]) limit 1), false)::boolean as is_waiting, -- exists would read all that came
-  exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = 'short' and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) as is_short
+  coalesce((select true from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = 'short' and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) limit 1), false)::boolean as is_short
 from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
 where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)

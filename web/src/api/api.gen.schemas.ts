@@ -1932,7 +1932,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck) */
   checks: number;
 }
 

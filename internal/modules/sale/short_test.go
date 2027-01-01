@@ -26,7 +26,7 @@ func (s shop) inQueue(t *testing.T, staff int64) string {
 	who := of(staff)
 	who.seesQueue = true
 	bills := func(waits bool) string {
-		return s.found(t, who, time.Date(2027, 1, 1, 12, 0, 0, 0, thai), saleapi.ListBillsParams{Waiting: &waits})
+		return s.found(t, who, time.Now(), saleapi.ListBillsParams{Waiting: &waits})
 	}
 	return fmt.Sprintf("%s|%d|%s|%s", s.entries(t, who), n, bills(true), bills(false))
 }
@@ -70,6 +70,52 @@ func TestShortWithWhatOnlySomeMaySee(t *testing.T) {
 	equal(t, "BIL-01/S291 BIL-01/S54 whoever sold it, while another sees costs", s.closes(t, 1, s.ref(t, 1), why), "own_bill")
 	s.run(t, "update org.staff set active = false where id = 3") // 4 may close, and does not see that this waits
 	equal(t, "BIL-01/S291 BIL-01/S55 nobody else would find it", s.inQueue(t, 1)+" "+s.closes(t, 1, s.ref(t, 1), why), "1 2:short 1:below_cost|1|1| สมมติ เจ้าของ true")
+}
+
+// What somebody who may not see costs gets is the same before and after somebody else closes what is about costs, and as in a shop where it never was.
+func TestClosingWhatIsAboutCostsLeavesTheShortLines(t *testing.T) {
+	said := map[bool]string{}
+	for _, isBelow := range []bool{true, false} {
+		s := withClosers(t)
+		low := s.cheap(t)
+		s.send(t, 1, event(1), "1", body(bill(1, low, pieces(1, 3))))
+		s.asBefore(t)
+		if !isBelow {
+			s.run(t, "alter table sale.sale_check disable trigger keep; delete from sale.sale_check where why = 'below_cost'; alter table sale.sale_check enable trigger keep")
+		}
+		see := func() string {
+			who, all := of(4), ""
+			who.seesQueue = true
+			for things := range 3 {
+				all += s.closes(t, 4, seen{event(1), 1, int64(things)}.String(), why) + " "
+			}
+			return all + s.inQueue(t, 4) + times.ReplaceAllString(body(s.page(t, of(4), nil))+body(s.details(t, who, 1)), "then")
+		}
+		before := see()
+		if !strings.HasPrefix(before, "not_found not_found not_found |0||1") || !strings.Contains(before, `"isShort":true`) {
+			t.Errorf("BIL-01/S291 %s", before)
+		}
+		ref := ""
+		if isBelow {
+			ref = s.ref(t, 3)
+			equal(t, "BIL-01/S291 who sees costs", s.closes(t, 3, ref, why), "สมมติ สาม false")
+			equal(t, "BIL-01/S291 sent again", s.closes(t, 3, ref, why), "สมมติ สาม false")
+			equal(t, "BIL-01/S291 another reason, and another person", s.closes(t, 3, ref, "สมมติ อื่น")+", "+s.closes(t, 1, ref, why), "entry_closed สมมติ สาม, entry_closed สมมติ สาม")
+			equal(t, "BIL-01/S291 once, and it still waits for a lot", s.rows(t, closings)+"|"+s.inQueue(t, 3)+"|"+s.shown(t, 1), "1 3 f "+why+"||0||1|false true true short")
+			equal(t, "BIL-01/S291 BIL-01/S55 who does not see costs", see(), before)
+		}
+		s.send(t, 1, event(1), "1", body(with(bill(1, low, pieces(1, 3)), func(b *Bill) { b.Total = new(int64(1)) })))
+		equal(t, "BIL-01/S294 something else came", s.entries(t, of(4)), "1 2:short +other_content")
+		if isBelow {
+			equal(t, "BIL-01/S294 the first closing sent again", s.closes(t, 3, ref, why), "สมมติ สาม false")
+		}
+		equal(t, "BIL-01/S294 all of it", s.closes(t, 3, s.ref(t, 3), why)+" "+s.shown(t, 1), "สมมติ สาม false false false - ")
+		if isBelow {
+			equal(t, "BIL-01/S294 and the first once more", s.closes(t, 3, ref, why), "สมมติ สาม false")
+		}
+		said[isBelow] = before + see()
+	}
+	equal(t, "BIL-01/S291 BIL-01/S55", said[true], said[false])
 }
 
 func TestWhatHasNoBackorderStaysInTheQueue(t *testing.T) {

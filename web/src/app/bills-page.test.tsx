@@ -214,14 +214,16 @@ test('BIL-01/S296 a bill of which the stock only had too few is not told as one 
 })
 
 test('BIL-01/S295 its page says why, that the queue does not have it, and leads who receives goods to what waits', async () => {
-  me.rights = ['sell', 'refund', 'receive-goods']
+  me.rights = ['sell', 'refund', 'receive-goods', 'view-sales-report']
   one = short(true)
-  await open('/sale/bills?bill=1')
-  const words = find('[role=dialog]').textContent
-  for (const each of ['บิลนี้มีของที่ยังไม่รู้ว่ามาจาก Lot ใด', 'รายการที่ 1: ของในระบบไม่พอ', 'ไม่อยู่ในคิวตรวจบิล']) expect(words).toContain(each)
-  expect(words).not.toMatch(/รอคนตรวจ|ไปคิวตรวจบิล|คนที่มีสิทธิ์รับเข้า/)
-  await push('ไปแท็บค้างรับเข้า')
-  expect(location.pathname + location.search).toBe('/stock/receipts?view=backorders')
+  for (const path of ['/sale/bills?bill=1', '/sale/owner-list?bill=1']) {
+    await open(path)
+    const words = find('[role=dialog]').textContent
+    for (const each of ['บิลนี้มีของที่ยังไม่รู้ว่ามาจาก Lot ใด', 'รายการที่ 1: ของในระบบไม่พอ', 'ไม่อยู่ในคิวตรวจบิล']) expect(words, path).toContain(each)
+    expect(words, path).not.toMatch(/รอคนตรวจ|ไปคิวตรวจบิล|คนที่มีสิทธิ์รับเข้า/)
+    await push('ไปแท็บค้างรับเข้า')
+    expect(location.pathname + location.search, path).toBe('/stock/receipts?view=backorders')
+  }
 })
 
 test('BIL-01/S295 who may not receive goods reads who can go on', async () => {
@@ -237,7 +239,7 @@ test('BIL-01/S295 BIL-01/S293 nothing of it waits any more', async () => {
   one = short(false)
   await open('/sale/bills?bill=1')
   const words = find('[role=dialog]').textContent
-  expect([words.includes('ตอนนี้ไม่มีรายการค้างรับเข้าแล้ว'), words.includes('รายการที่ 1: ของในระบบไม่พอ'), /ไปแท็บค้างรับเข้า|ไปคิวตรวจบิล|ยังไม่รู้ว่ามาจาก/.test(words)]).toEqual([true, true, false])
+  expect([words.includes('ตอนนี้ไม่มีรายการค้างรับเข้าแล้ว'), words.includes('รายการที่ 1: ของในระบบไม่พอ'), /ไปแท็บค้างรับเข้า|ไปคิวตรวจบิล|ยังไม่รู้ว่ามาจาก|ส่วนที่ขาดเป็นค้างรับเข้า/.test(words)]).toEqual([true, true, false])
 })
 
 test('BIL-01/S164 BIL-01/S108 every reason has the words of the queue, and without the time of the sale nobody says that the lot had expired by then', async () => {

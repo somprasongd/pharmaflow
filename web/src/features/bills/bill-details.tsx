@@ -102,7 +102,7 @@ const askedWords = { all: 'ถามครบทุกเรื่อง', some:
 
 function Whole({ bill, lines, costs, costParts, payments, roundingSatang, reasons, waitsForLots, asked, added, onQueue, onBackorders }: Details & { added: (line: BillLine) => ReactNode; onQueue: () => void; onBackorders: (() => void) | undefined }) {
   const { check } = bill
-  const whys = <ul className="list-disc pl-5 wrap-anywhere">{reasons?.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{wordsIn({ reasonCounts: reasons }, why)[0]}</li>)}</ul>
+  const whys = <ul className="list-disc pl-5 wrap-anywhere">{reasons?.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{why === 'short' && waitsForLots === false ? 'ของในระบบไม่พอตอนขาย' : wordsIn({ reasonCounts: reasons }, why)[0]}</li>)}</ul>
   return (
     <>
       {!!reasons?.length && (!check?.isShort ? <Notice kind="warn" title="บิลนี้รอคนตรวจ" actions={<Button variant="outline" onClick={onQueue}>ไปคิวตรวจบิล</Button>}>{whys}</Notice>

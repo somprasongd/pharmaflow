@@ -2562,7 +2562,7 @@ paths:
       x-permission: refund
       summary: Say that somebody looked at an entry, and why nothing more has to be done about it
       description: >-
-        It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
+        It closes all that the entry had when ref was given, or nothing. When nothing of it waits but below_cost and short, it closes only below_cost, as the other one waits for a lot and not in the queue. The bill, its reasons and what came stay as they are. The same person may send the same again and
         gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired, saw that its money came in or gave money back for it without the server, by anything that came for the entry, does not close it while somebody else in the shop can
       requestBody:
         required: true
@@ -4078,7 +4078,7 @@ components:
       properties:
         result: { type: string, enum: [recorded, same, other, kept], description: "same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two" }
         billId: { type: [integer, "null"], format: int64, description: The bill with this event. Null for kept }
-        checks: { type: integer, format: int64, description: "How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted" }
+        checks: { type: integer, format: int64, description: "How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck)" }
     Health:
       type: object
       required: [version, databaseVersion]
