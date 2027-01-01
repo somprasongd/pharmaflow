@@ -204,7 +204,7 @@ select c.product_id, sum(coalesce(d.apart, d.qty))::bigint as qty
 from came c join stock.backorder b on b.shop_id = $1::bigint and b.product_id = c.product_id join stock.backorder_drop d on d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= c.at
 where coalesce(d.apart, d.qty) > 0 and c.day <= (b.sold_at at time zone 'Asia/Bangkok')::date and not exists (select from stock.lot e where e.shop_id = b.shop_id and e.product_id = c.product_id and e.created_at > d.created_at and e.created_at < c.at
   and coalesce(e.received_on, (e.created_at at time zone 'Asia/Bangkok')::date) <= (b.sold_at at time zone 'Asia/Bangkok')::date
-  and not exists (select from stock.stock_movement v where v.shop_id = e.shop_id and v.lot_id = e.id and v.type = 'void'))
+  and not exists (select from stock.stock_movement v where v.shop_id = e.shop_id and v.lot_id = e.id and v.type = 'void' and v.backorder_id is null))
 group by c.product_id order by c.product_id
 `
 

@@ -241,7 +241,8 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	equal(t, "BUY-04/S70 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
 	third, says := comes(billOf(tablets(5, 500)))
 	equal(t, "BUY-04/S70 the next says it", says, "[{1 1}]")
-	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2") // as one from before 00118
+	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2")                                                                                                                                                                          // as one from before 00118
+	run(t, pool, "insert into stock.stock_movement (shop_id, lot_id, status, type, qty_delta, ref, reason, backorder_id, filled_by) select shop_id, max(id), 'sellable', 'void', 1, 'sale.made_up:1', 'x', 1, 'sale.made_up:9' from stock.lot group by shop_id") // the lot is here, and only what it filled was undone
 	_, says = comes(billOf(tablets(5, 500), productTwo(1, 100)))
 	equal(t, "BUY-04/S70 then nothing", says, "[]")
 	equal(t, "BUY-04/S70 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")

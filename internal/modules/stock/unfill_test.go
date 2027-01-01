@@ -142,19 +142,23 @@ func TestVoidWhatOneLineTookTwice(t *testing.T) {
 
 func TestDatabaseAndUndoing(t *testing.T) {
 	s, pool, _ := undoing(t)
-	s.take(t, owner, out(1, 1, 5))
+	s.take(t, owner, out(1, 1, 5), out(2, 1, 2))
 	s.stocked(t, in(1, 1, 10, nil))
 	s.fill(t, owner, 1, 1, 1, 5)
+	s.fill(t, owner, 2, 1, 1, 2)
 	adds := func(change string) string {
 		_, err := pool.Exec(t.Context(), "insert into stock.stock_movement (shop_id, lot_id, status, type, ref, reason, backorder_id, filled_by, qty_delta) values (1, 1, "+change+")")
 		return said(err)
 	}
-	const its = "'void', 'sale.sale_line:1', 'x', 1, 'purchase.goods_receipt_line:1', "
+	const its = "'void', 'sale.sale_line:2', 'x', 2, 'purchase.goods_receipt_line:1', "
 	equal(t, "BUY-04/S25 it only puts back", adds("'sellable', "+its+"-1")+", "+adds("'quarantined', "+its+"1"), "23514 stock_movement_fills, 23514 stock_movement_fills")
-	equal(t, "BUY-04/S25 once", adds("'sellable', "+its+"1")+", "+adds("'sellable', "+its+"1"), "<nil>, 23505 stock_movement_filled_once")
+	equal(t, "BUY-04/S25 once", adds("'sellable', "+its+"2")+", "+adds("'sellable', "+its+"2"), "<nil>, 23505 stock_movement_filled_once")
+	back := s.back
 	s.back = nil
 	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
 		return s.VoidReceived(ctx, tx, []string{in(1, 1, 1, nil).Ref}, "x")
 	})
 	equal(t, "BUY-04/S26 nobody knows what came back", said(err), "stock: nobody can say what customers brought back, see Undoing")
+	s.back = back
+	equal(t, "BUY-04/S61 what was undone before does not count", s.voids(t, 1), "[] 1|<nil> 1")
 }
