@@ -41,11 +41,13 @@ import type {
   ListEmptyLotsParams,
   ListExpiringLotsParams,
   ListHeldLotsParams,
+  ListLotCostsParams,
   ListLotMovesParams,
   ListProductBalancesParams,
   LotConflict,
   LotCorrected,
   LotCorrection,
+  LotCosts,
   LotMoveConflict,
   LotMovePage,
   LotMoveRequest,
@@ -497,6 +499,140 @@ export function useListProductBalances<TData = Awaited<ReturnType<typeof listPro
   const queryOptions = getListProductBalancesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listLotCostsResponse200 = {
+  data: LotCosts
+  status: 200
+}
+
+export type listLotCostsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listLotCostsResponseSuccess = (listLotCostsResponse200) & {
+  headers: Headers;
+};
+export type listLotCostsResponseError = (listLotCostsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listLotCostsResponse = (listLotCostsResponseSuccess | listLotCostsResponseError)
+
+export const getListLotCostsUrl = (params: ListLotCostsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lot-costs?${stringifiedParams}` : `/api/lot-costs`
+}
+
+/**
+ * @summary What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it
+ */
+export const listLotCosts = async (params: ListLotCostsParams, options?: RequestInit): Promise<listLotCostsResponse> => {
+
+  const res = await fetch(getListLotCostsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listLotCostsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listLotCostsResponse
+}
+
+
+
+
+
+export const getListLotCostsQueryKey = (params?: ListLotCostsParams,) => {
+    const queryKey = [
+    `/api/lot-costs`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listLotCosts>>, ProblemResponse>;
+    }
+
+
+export const getListLotCostsQueryOptions = <TData = Awaited<ReturnType<typeof listLotCosts>>, TError = ProblemResponse>(params: ListLotCostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLotCostsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLotCosts>>> = ({ signal }) => listLotCosts(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> }
+}
+
+export type ListLotCostsQueryResult = NonNullable<Awaited<ReturnType<typeof listLotCosts>>>
+export type ListLotCostsQueryError = ProblemResponse
+
+
+/** @summary What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it */
+export function useListLotCosts<TData = Awaited<ReturnType<typeof listLotCosts>>, TError = ProblemResponse>(
+ params: ListLotCostsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLotCosts>>,
+          TError,
+          Awaited<ReturnType<typeof listLotCosts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> }
+/** @summary What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it */
+export function useListLotCosts<TData = Awaited<ReturnType<typeof listLotCosts>>, TError = ProblemResponse>(
+ params: ListLotCostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLotCosts>>,
+          TError,
+          Awaited<ReturnType<typeof listLotCosts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> }
+/** @summary What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it */
+export function useListLotCosts<TData = Awaited<ReturnType<typeof listLotCosts>>, TError = ProblemResponse>(
+ params: ListLotCostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> }
+/** @summary What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it */
+export function useListLotCosts<TData = Awaited<ReturnType<typeof listLotCosts>>, TError = ProblemResponse>(
+ params: ListLotCostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotCosts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> } {
+
+  const queryOptions = getListLotCostsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotCosts>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

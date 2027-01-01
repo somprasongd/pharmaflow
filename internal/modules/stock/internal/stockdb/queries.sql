@@ -275,6 +275,10 @@ from stock.lot l cross join lateral (
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
 order by l.exp_date nulls last, l.id;
 
+-- name: ListLotCosts :many
+-- What one of each of these lots of this shop cost, in satang. An empty text: not known.
+select l.id, coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) order by l.id;
+
 -- name: ListEmptyLots :many
 -- The lots of a product in this shop with nothing left in any part, the last to come in first, before that lot when there is one. An empty text: not known.
 select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at

@@ -62,6 +62,34 @@ func TestLotsThroughHTTP(t *testing.T) {
 	}
 }
 
+func TestLotCostsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots+"; update stock.lot set unit_cost = 7654321 where id in (2, 5)"); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/lot-costs?ids="
+	for _, one := range []struct {
+		scenario string
+		who      *client
+		ids      string
+		status   int
+		want     string
+	}{
+		// The whole answer. 5 is of the other shop, and 99 of none. Nothing is left of 4, which a bill may still have taken.
+		{"S181 S182 the owner", c.as(boss), "4,2,1,5,99", http.StatusOK, `{"lots":[{"cost":{"perUnit":null},"id":1},{"cost":{"perUnit":"7654321"},"id":2},{"cost":{"perUnit":"0"},"id":4}]}`},
+		{"S181 the other shop", in(2, 4), "2,4", http.StatusOK, `{"lots":[]}`},
+		{"S181 an assistant", c.as(helper), "1,2", http.StatusForbidden, `"forbidden"`},
+		{"S181 a locked device", c.as(0), "1,2", http.StatusUnauthorized, ""},
+		{"S181 more than a page", c.as(boss), "1" + strings.Repeat(",1", 50), http.StatusUnprocessableEntity, `"field":"ids"`},
+		{"S181 no id", c.as(boss), "x", http.StatusUnprocessableEntity, `"field":"ids"`},
+	} {
+		status, body := c.send(t, one.who, "GET", path+one.ids, "")
+		if body = strings.TrimSpace(body); status != one.status || status == http.StatusOK && body != one.want || !strings.Contains(body, one.want) || status != http.StatusOK && strings.Contains(body, "7654321") {
+			t.Errorf("POS-02/%s: %d\n%s, want\n%s", one.scenario, status, body, one.want)
+		}
+	}
+}
+
 func TestEmptyLotsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
 	if _, err := owner.Exec(t.Context(), madeUpLots+"; update stock.lot set unit_cost = 7654321 where id = 4"); err != nil {
