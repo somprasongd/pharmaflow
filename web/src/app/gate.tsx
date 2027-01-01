@@ -11,7 +11,7 @@ import type { Leaving } from '@/features/org/who'
 import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
-import { keepAskingForReturns, keepSendingEvents, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
+import { keepAskingForReturns, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { keepPictures } from '@/local/picture-pull'
 import { openStore } from '@/local/store'
@@ -321,6 +321,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   useEffect(() => (isDevice ? keepSendingEvents() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingShifts() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingReturns() : undefined), [isDevice])
+  useEffect(() => (isDevice ? keepSendingLabels() : undefined), [isDevice])
   // The server gives it to whoever unlocked there.
   const isOpen = state.at === 'open' && !isOwn
   useEffect(() => (isOpen ? keepUnlockData() : undefined), [isOpen])
