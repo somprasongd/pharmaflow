@@ -104,7 +104,7 @@ type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: 
 /** Of the sums. */
 const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
 /** Of what people did after the sale. */
-const ofDoers = (its: { count: number; latest: unknown[] } | undefined) => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${its && its.count > its.latest.length ? ` · แสดง ${count(its.latest.length)} ครั้งล่าสุดจาก ${count(its.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`
+const ofDoers = (its: { count: number; latest: unknown[] } | undefined, which = 'ล่าสุด') => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${its && its.count > its.latest.length ? ` · แสดง ${count(its.latest.length)} ครั้ง${which}จาก ${count(its.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`
 /** One bill can have several, and two people may have gone past what stopped it. */
 const keyOf = ({ billId, topic, line, staffId }: OwnerListItem) => `${billId} ${topic} ${line} ${staffId}`
 const whose = ({ staffId, isUnproven }: OwnerListPerson) => `${staffId} ${isUnproven}`
@@ -158,7 +158,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       <Sums title="เลิกค้างรับเข้า" columns={endings} rows={ends?.latest ?? []} rowKey={({ id }) => `${id}`}
         note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ${ofDoers(ends)}`} />
       <Sums title="เลือก Lot ให้ของค้างทั้งที่มีคำเตือน" columns={choices} rows={chosen?.latest ?? []} rowKey={({ id }) => `${id}`}
-        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่ามาจาก Lot ที่โปรแกรมไม่เลือกให้เอง โดยรับทราบคำเตือนแล้ว · นับวันที่เลือก ไม่ใช่วันที่ขาย · ${ofDoers(chosen)}`} />
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่ามาจาก Lot ที่โปรแกรมไม่เลือกให้เอง โดยรับทราบคำเตือนแล้ว · นับวันที่เลือก ไม่ใช่วันที่ขาย · เลข Lot เป็นเลขตอนนี้ · ครั้งที่เตือนเรื่องอื่นนอกจากรับเข้าหลังวันที่ขายขึ้นก่อน · ${ofDoers(chosen, '')}`} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {!rows && !error ? 'กำลังโหลด…' : last && rows && `${typed.from || typed.to ? '' : '7 วันล่าสุด · '}${formatDate(last.from)} ถึง ${formatDate(last.to)} · โหลดแล้ว ${count(rows.length)} ข้อ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>

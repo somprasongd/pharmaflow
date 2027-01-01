@@ -28,7 +28,7 @@ type Chosen struct {
 	Unfit               []string // as LotUnfit in openapi.yaml
 }
 
-// ChosenBetween gives the newest ones of these days and how many there are in all, or only those of one person. The days are of when they chose, not of the sale.
+// ChosenBetween gives the ones of these days, in the order of ListChosenLots, and how many there are in all, or only those of one person. The days are of when they chose, not of the sale.
 func ChosenBetween(ctx context.Context, r db.Reader, since, until time.Time, by *int64) (all []Chosen, total int64, err error) {
 	rows, err := stockdb.New(r).ListChosenLots(ctx, stockdb.ListChosenLotsParams{Shop: r.Actor().Shop, By: by, Since: pgtype.Timestamptz{Time: since, Valid: true}, Until: pgtype.Timestamptz{Time: until, Valid: true}, Most: chosenOnPage})
 	if err != nil || len(rows) == 0 {

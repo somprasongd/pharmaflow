@@ -488,10 +488,10 @@ select coalesce(o.qty, 0)::integer as waits from stock.backorder_drop u left joi
 where u.shop_id = sqlc.arg(shop)::bigint and u.undoes_id = sqlc.arg(id)::bigint and u.kind = 'waits_again';
 
 -- name: ListChosenLots :many
--- The lots that people chose for backorders although the program had something against them, the newest first. undone: how many went back to the lot since. total: of all that the filters let through. An empty text: not known.
+-- The lots that people chose for backorders although the program had something against them: first those with more against them than that the lot came in after the sale, as one press for a receipt can add 200 with only that (BUY-04/S127), and then the newest. undone: how many went back to the lot since. total: of all that the filters let through. An empty text: not known.
 select f.id, b.product_id, b.sold_at, coalesce(b.box_expires_on::text, '')::text as on_box, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.received_on::text, '')::text as received_on,
   ((l.created_at at time zone 'Asia/Bangkok')::date::text)::text as recorded_on, f.qty, f.unfit, f.created_at, f.created_by, count(*) over () as total,
   coalesce((select sum(v.qty_delta / v.backorder_factor) from stock.stock_movement v where v.shop_id = f.shop_id and v.filled_by = 'stock.backorder_fill:' || f.id and v.type = 'void'), 0)::integer as undone
 from stock.backorder_fill f join stock.backorder b on b.shop_id = f.shop_id and b.id = f.backorder_id join stock.lot l on l.shop_id = f.shop_id and l.id = f.lot_id
 where f.shop_id = sqlc.arg(shop)::bigint and cardinality(f.unfit) > 0 and (sqlc.narg(by)::bigint is null or f.created_by = sqlc.narg(by)::bigint) and f.created_at >= sqlc.arg(since) and f.created_at < sqlc.arg(until)
-order by f.created_at desc, f.id desc limit sqlc.arg(most)::integer;
+order by f.unfit <@ array['received_after_sale'], f.created_at desc, f.id desc limit sqlc.arg(most)::integer;
