@@ -17,6 +17,9 @@ import (
 type ComparedCustomer struct {
 	// Bills How many listCustomerBills gives this person. Null: they may see none
 	Bills *int64 `json:"bills"`
+
+	// Files How many files are merged into this one already. Say so
+	Files int    `json:"files"`
 	Name  string `json:"name"`
 
 	// Phone As in Customer
@@ -220,9 +223,12 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
-// MergedCustomer defines model for MergedCustomer.
+// MergedCustomer How it was changed before is only in its own file, once they are split
 type MergedCustomer struct {
 	Key openapi_types.UUID `json:"key"`
+
+	// MainBills How many bills with the key of the main file were sold since, of those that listCustomerBills gives this person. They stay there when they are split. Say so before. Null: they may see none
+	MainBills *int64 `json:"mainBills"`
 
 	// MainChanged true: the name or phone of the main file was changed since. That stays there when they are split. Say so before
 	MainChanged bool `json:"mainChanged"`

@@ -708,7 +708,8 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.id in (select c.sale_id from sale
 order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: CountCustomerBills :one
--- How many ListCustomerBills would give on all its pages.
+-- How many ListCustomerBills would give on all its pages, or only those from since on.
 select count(*) from sale.sale s
 where s.shop_id = sqlc.arg(shop)::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = sqlc.arg(shop)::bigint and c.customer_key = any (sqlc.arg(keys)::uuid[]))
-  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+  and (sqlc.narg(since)::timestamptz is null or s.listed_at >= sqlc.narg(since)::timestamptz);

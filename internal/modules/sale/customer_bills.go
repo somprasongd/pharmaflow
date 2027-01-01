@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -88,9 +89,12 @@ func (s *Service) inShops(ctx context.Context, who db.Actor, key pgtype.UUID, re
 }
 
 // CountCustomerBills is for the module of the customers (customer.Bills).
-func (s *Service) CountCustomerBills(ctx context.Context, who db.Actor, key pgtype.UUID) (*int64, error) {
+func (s *Service) CountCustomerBills(ctx context.Context, who db.Actor, key pgtype.UUID, since time.Time) (*int64, error) {
 	all := int64(0)
 	_, maySee, err := s.inShops(ctx, who, key, func(ctx context.Context, q *saledb.Queries, _ string, ask saledb.CountCustomerBillsParams) error {
+		if !since.IsZero() {
+			ask.Keys, ask.Since = []pgtype.UUID{key}, pgtype.Timestamptz{Time: since, Valid: true}
+		}
 		n, err := q.CountCustomerBills(ctx, ask)
 		all += n
 		return err
@@ -131,18 +135,22 @@ func (s *Service) customerBills(ctx context.Context, who db.Actor, key pgtype.UU
 		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
 			return err
 		}
-		about := audit.Row{}
-		if files.ID != 0 {
-			about = audit.Row{Table: "customer.customer", ID: files.ID}
+		if len(files.IDs) == 0 {
+			return audit.Event(ctx, tx, customerBillsSeen, "", audit.Row{})
 		}
-		return audit.Event(ctx, tx, customerBillsSeen, "", about)
+		for _, id := range files.IDs {
+			if err := audit.Event(ctx, tx, customerBillsSeen, "", audit.Row{Table: "customer.customer", ID: id}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return saleapi.CustomerBillPage{}, err
 	}
-	out.HasFile, out.Bills = files.ID != 0, all
-	if files.Main != key {
-		out.MainKey = new(uuid.UUID(files.Main.Bytes))
+	out.HasFile, out.Bills = len(files.IDs) > 0, all
+	if files.Keys[0] != key {
+		out.MainKey = new(uuid.UUID(files.Keys[0].Bytes))
 	}
 	return out, nil
 }

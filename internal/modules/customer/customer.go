@@ -243,27 +243,33 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 		} else if err != nil {
 			return err
 		}
-		if out, err = fileOf(ctx, tx, row); err != nil {
+		var merged []int64
+		if out, merged, err = fileOf(ctx, tx, row); err != nil {
 			return err
 		}
 		out.IsMerged = isMerged
-		return audit.Event(ctx, tx, customerOpened, "", audit.Row{Table: "customer.customer", ID: row.ID})
+		return filesInTrace(ctx, tx, customerOpened, append([]int64{row.ID}, merged...)...)
 	})
 	if err != nil {
 		return customerapi.Customer{}, err
 	}
+	for i, m := range out.Merged { // each shop is read on its own, so not in there
+		if out.Merged[i].MainBills, err = s.bills(ctx, who, pgtype.UUID{Bytes: out.Key, Valid: true}, m.MergedAt); err != nil {
+			return customerapi.Customer{}, err
+		}
+	}
 	return out, nil
 }
 
-// fileOf is the file with what was in it before, those that were merged into it, and the names of who did that.
-func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (out customerapi.Customer, err error) {
+// fileOf is the file with what was in it before, those that were merged into it, also their numbers, and the names of who did that.
+func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (out customerapi.Customer, ids []int64, err error) {
 	before, err := customerdb.New(r).ReadChanges(ctx, customerdb.ReadChangesParams{ID: row.ID, Most: onFile + 1})
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	merged, err := customerdb.New(r).ListMerged(ctx, row.ID)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	names := map[int64]*string{}
 	nameOf := func(staff int64) *string {
@@ -282,7 +288,8 @@ func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (o
 		out.Changes = append(out.Changes, was)
 	}
 	for _, m := range merged {
+		ids = append(ids, m.CustomerID)
 		out.Merged = append(out.Merged, customerapi.MergedCustomer{MergeId: m.ID, Key: m.Key.Bytes, Name: m.Name, Phone: m.Phone, MergedAt: m.CreatedAt.Time, MergedBy: nameOf(m.CreatedBy), MainChanged: m.MainChanged})
 	}
-	return out, err
+	return out, ids, err
 }

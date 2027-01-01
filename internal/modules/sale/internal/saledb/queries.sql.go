@@ -1350,17 +1350,24 @@ const countCustomerBills = `-- name: CountCustomerBills :one
 select count(*) from sale.sale s
 where s.shop_id = $1::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = $1::bigint and c.customer_key = any ($2::uuid[]))
   and ($3::bigint is null or s.seller_id = $3::bigint)
+  and ($4::timestamptz is null or s.listed_at >= $4::timestamptz)
 `
 
 type CountCustomerBillsParams struct {
 	Shop   int64
 	Keys   []pgtype.UUID
 	OnlyOf *int64
+	Since  pgtype.Timestamptz
 }
 
-// How many ListCustomerBills would give on all its pages.
+// How many ListCustomerBills would give on all its pages, or only those from since on.
 func (q *Queries) CountCustomerBills(ctx context.Context, arg CountCustomerBillsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countCustomerBills, arg.Shop, arg.Keys, arg.OnlyOf)
+	row := q.db.QueryRow(ctx, countCustomerBills,
+		arg.Shop,
+		arg.Keys,
+		arg.OnlyOf,
+		arg.Since,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

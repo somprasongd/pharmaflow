@@ -18,7 +18,7 @@ select from customer.customer c where c.key = any (sqlc.arg(keys)::uuid[]) order
 
 -- name: ListMerged :many
 -- The files that count as this one now, the first that was merged first. main_changed: somebody changed this one since.
-select m.id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
+select m.id, m.customer_id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
 from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id
 where m.into_id = sqlc.arg(id) and m.undone_at is null order by m.id;
 
