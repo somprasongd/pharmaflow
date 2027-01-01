@@ -1,14 +1,14 @@
 -- name: AddCustomer :one
--- With the row that lets the legal entity use the file. No row: it has one with this key already, also when another request adds it at the same moment.
+-- With the row that lets the legal entity use the file. by: null when only a till says who it was (said_by). No row: it has one with this key already, also when another request adds it at the same moment.
 with added as (
-  insert into customer.customer (key, name, phone, device_id, created_by, updated_by)
-  values (sqlc.arg(key), sqlc.arg(name), sqlc.narg(phone), nullif(sqlc.arg(device)::bigint, 0), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+  insert into customer.customer (key, name, phone, device_id, created_by, updated_by, said_by, said_at)
+  values (sqlc.arg(key), sqlc.arg(name), sqlc.narg(phone), nullif(sqlc.arg(device)::bigint, 0), sqlc.narg(by)::bigint, sqlc.narg(by)::bigint, sqlc.narg(said_by), sqlc.narg(said_at))
   on conflict (legal_entity_id, key) do nothing returning id)
 insert into customer.customer_access (customer_id) select id from added returning customer_id;
 
 -- name: ReadCustomer :one
 -- The file itself. into_key: it was merged, and counts as the file with that key.
-select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, main.key as into_key from customer.customer c
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, main.key as into_key from customer.customer c
   left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
 where c.key = sqlc.arg(key);
 
@@ -40,6 +40,10 @@ update customer.customer_merge m set undone_at = now(), undone_by = sqlc.arg(by)
 -- name: SaveCustomer :exec
 -- PostgreSQL keeps what was there, in customer.customer_change.
 update customer.customer c set name = sqlc.arg(name), phone = sqlc.narg(phone), version = c.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where c.id = sqlc.arg(id);
+
+-- name: ReadFirst :one
+-- What was in a file that somebody changed since, when it was added. No row: nobody changed it.
+select h.name, h.phone from customer.customer_change h where h.customer_id = sqlc.arg(id) order by h.id limit 1;
 
 -- name: ReadChanges :many
 -- What was there before each change, the last one first.

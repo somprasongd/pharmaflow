@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
-import type { CheckedCart } from '@/local/cart-check'
+import { useState } from 'react'
+import { costOfLots, marginOf, soldOf, type CheckedCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { ToldSince } from './price-dialog'
 import type { Sale } from './use-sale'
 
 // What the bill costs and what is left of it, for who may see that (test/scenarios/POS-02.md, from S181 on). The set to sell with has no cost, and
@@ -13,25 +14,16 @@ import type { Sale } from './use-sale'
 
 /** By the id of each lot that the server knows: satang as text with up to 6 decimals, or null when nobody knows it. */
 export type AskCosts = (lots: number[], signal: AbortSignal) => Promise<ReadonlyMap<number, string | null>>
-const small = 1_000_000n
 
-/** keys: of the lines of the bill. A part of a satang counts as a whole one, so no profit looks larger than it is. */
+/** keys: of the lines of the bill. */
 export function profitsOf({ lots, bill: { lines }, checked: { priced, taken: all } }: Pick<CheckedCart, 'lots' | 'bill' | 'checked'>, keys: readonly number[], costs: Awaited<ReturnType<AskCosts>>) {
   const short = all && !all.lines && all.why === 'short' ? all.short : []
+  const isUnread = !all || (!all.lines && all.why === 'wrong_input')
   return lines.map((_, i) => {
-    const [taken, its] = [lots.get(keys[i]!), priced?.totalSatang == null ? undefined : priced.lines[i]]
-    const soldSatang = its?.totalSatang == null ? null : its.totalSatang - (its.shareSatang ?? 0)
+    const [taken, soldSatang] = [lots.get(keys[i]!), soldOf(priced, i)]
     // Also of a lot that somebody chose: what is beyond it is of nobody knows which.
-    const why = short.some((s) => s.line === i) ? 'ของไม่พอ จึงยังไม่รู้ว่าตัดจาก Lot ใด' : taken ? null : 'วันบนกล่องไม่ตรงกับ Lot ในระบบ จึงยังไม่รู้ว่าเป็น Lot ใด'
-    if (!taken?.length || why) return { soldSatang, costSatang: null, profitSatang: null, why }
-    let sum = 0n
-    for (const { lotId, quantity } of taken) {
-      const [, whole, part = ''] = /^(\d+)(?:\.(\d{1,6}))?$/.exec(costs.get(lotId) ?? '') ?? []
-      if (whole === undefined) return { soldSatang, costSatang: null, profitSatang: null, why }
-      sum += BigInt(`${whole}${part.padEnd(6, '0')}`) * BigInt(quantity)
-    }
-    const costSatang = Number((sum + small - 1n) / small)
-    return { soldSatang, costSatang, profitSatang: soldSatang === null ? null : soldSatang - costSatang, why }
+    const why = short.some((s) => s.line === i) ? 'ของไม่พอ จึงยังไม่รู้ว่าตัดจาก Lot ใด' : taken ? null : isUnread ? 'เครื่องนี้เลือก Lot ให้บิลนี้ไม่ได้ จึงยังไม่รู้ว่าตัดจาก Lot ใด' : 'วันบนกล่องไม่ตรงกับ Lot ในระบบ จึงยังไม่รู้ว่าเป็น Lot ใด'
+    return { soldSatang, ...marginOf(taken?.length && !why ? costOfLots(taken, costs) : null, soldSatang), why }
   })
 }
 
@@ -40,15 +32,20 @@ const profitWords = (satang: number | null) => (satang === null ? `กำไร 
 /** Null as soon as one is: a part is not taken for the whole. */
 const sumOf = (all: readonly (number | null)[]) => all.reduce<number | null>((n, each) => (n === null || each === null ? null : n + each), 0)
 
-interface CostsProps { sale: Sale; ask: AskCosts; isPaying: boolean; focusAfter: () => HTMLElement | null; /** What the dialog says of a scan that came over it. */ children?: ReactNode }
+/** The button goes as soon as it is pressed, and the keyboard would be lost with it. */
+const stay = (button: HTMLElement) => button.closest<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true })
 
-/** It goes with the person and with the lock, and what it shows goes with it. */
+interface CostsProps { sale: Sale; ask: AskCosts; isPaying: boolean; focusAfter: () => HTMLElement | null }
+
+/** It goes with the person, with the lock and with a payment, and what it shows goes with it. */
 export function CartCosts({ isPaying, ...its }: CostsProps) {
   const [isOpen, setOpen] = useState(false)
-  return <><Button size="sm" variant="outline" className="self-start" data-does="costs" busy={isPaying} onClick={() => setOpen(true)}>ทุนและกำไร</Button>{isOpen && !isPaying && <CostsDialog {...its} onClose={() => setOpen(false)} />}</>
+  if (isOpen && isPaying) setOpen(false)
+  return <><Button size="sm" variant="outline" className="self-start" data-does="costs" busy={isPaying} onClick={() => setOpen(true)}>ทุนและกำไร</Button>{isOpen && <CostsDialog {...its} onClose={() => setOpen(false)} />}</>
 }
 
-function CostsDialog({ sale: { cart, result, nameOf }, ask, focusAfter, onClose, children }: Omit<CostsProps, 'isPaying'> & { onClose: () => void }) {
+function CostsDialog({ sale, ask, focusAfter, onClose }: Omit<CostsProps, 'isPaying'> & { onClose: () => void }) {
+  const { cart, result, nameOf } = sale
   const ids = [...new Set([...result.lots.values()].flat().map(({ lotId }) => lotId))].toSorted((a, b) => a - b)
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['cart-costs', ids], queryFn: ({ signal }) => ask(ids, signal),
@@ -59,8 +56,9 @@ function CostsDialog({ sale: { cart, result, nameOf }, ask, focusAfter, onClose,
   const unknown = all?.filter(({ costSatang }) => costSatang === null).length
   return (
     <ConfirmDialog title="ทุนและกำไรของบิลนี้" description="เห็นเฉพาะคนที่มีสิทธิ์ · ไม่เก็บในเครื่องนี้" cancel="กลับไปขายต่อ" startAtTop focusAfter={focusAfter} onConfirm={onClose} onCancel={onClose}>
-      {children}
-      {error && <Notice kind="unknown" title="ดูทุนไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message} · ทุนดูได้เฉพาะตอนต่อเซิร์ฟเวอร์ได้ ขายต่อได้ตามปกติ</Notice>}
+      {/* On top of the lines, wherever somebody is in a long bill. */}
+      <div className="sticky top-0 empty:hidden"><ToldSince sale={sale} /></div>
+      {error && <Notice kind="unknown" title="ดูทุนไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={(event) => { stay(event.currentTarget); void refetch() }}>ลองใหม่</Button>}>{error.message} · ทุนดูได้เฉพาะตอนต่อเซิร์ฟเวอร์ได้ ขายต่อได้ตามปกติ</Notice>}
       {!all && !error && <p role="status">กำลังโหลด…</p>}
       {all && <>
         <ul aria-label="ทุนและกำไรแต่ละรายการ" className="flex flex-col divide-y divide-border">
@@ -72,7 +70,7 @@ function CostsDialog({ sale: { cart, result, nameOf }, ask, focusAfter, onClose,
             </li>
           ))}
         </ul>
-        <p className="font-semibold tabular-nums">รวมทั้งบิล: ทุน {money(sumOf(all.map((l) => l.costSatang)))} · {profitWords(sumOf(all.map((l) => l.profitSatang)))}{!!unknown && ` · ไม่ทราบทุน ${unknown} รายการ`}</p>
+        <p className="font-semibold tabular-nums">รวมทั้งบิล: ขาย {money(sumOf(all.map((l) => l.soldSatang)))} · ทุน {money(sumOf(all.map((l) => l.costSatang)))} · {profitWords(sumOf(all.map((l) => l.profitSatang)))}{!!unknown && ` · ไม่ทราบทุน ${unknown} รายการ`}</p>
         <p className="text-sm text-muted-foreground">คิดจากทุนของ Lot ที่จะตัด และยอดหลังส่วนลดทุกอย่าง · ยังไม่หัก VAT ที่ขาย</p>
       </>}
     </ConfirmDialog>

@@ -13,8 +13,8 @@ import (
 
 const addCustomer = `-- name: AddCustomer :one
 with added as (
-  insert into customer.customer (key, name, phone, device_id, created_by, updated_by)
-  values ($1, $2, $3, nullif($4::bigint, 0), $5::bigint, $5::bigint)
+  insert into customer.customer (key, name, phone, device_id, created_by, updated_by, said_by, said_at)
+  values ($1, $2, $3, nullif($4::bigint, 0), $5::bigint, $5::bigint, $6, $7)
   on conflict (legal_entity_id, key) do nothing returning id)
 insert into customer.customer_access (customer_id) select id from added returning customer_id
 `
@@ -24,10 +24,12 @@ type AddCustomerParams struct {
 	Name   string
 	Phone  *string
 	Device int64
-	By     int64
+	By     *int64
+	SaidBy *int64
+	SaidAt pgtype.Timestamptz
 }
 
-// With the row that lets the legal entity use the file. No row: it has one with this key already, also when another request adds it at the same moment.
+// With the row that lets the legal entity use the file. by: null when only a till says who it was (said_by). No row: it has one with this key already, also when another request adds it at the same moment.
 func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addCustomer,
 		arg.Key,
@@ -35,6 +37,8 @@ func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) (int64
 		arg.Phone,
 		arg.Device,
 		arg.By,
+		arg.SaidBy,
+		arg.SaidAt,
 	)
 	var customer_id int64
 	err := row.Scan(&customer_id)
@@ -283,7 +287,7 @@ func (q *Queries) ReadChanges(ctx context.Context, arg ReadChangesParams) ([]Rea
 }
 
 const readCustomer = `-- name: ReadCustomer :one
-select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, main.key as into_key from customer.customer c
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, main.key as into_key from customer.customer c
   left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
 where c.key = $1
 `
@@ -295,7 +299,8 @@ type ReadCustomerRow struct {
 	Phone     *string
 	Version   int32
 	CreatedAt pgtype.Timestamptz
-	CreatedBy int64
+	CreatedBy *int64
+	SaidBy    *int64
 	IntoKey   pgtype.UUID
 }
 
@@ -311,8 +316,26 @@ func (q *Queries) ReadCustomer(ctx context.Context, key pgtype.UUID) (ReadCustom
 		&i.Version,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.SaidBy,
 		&i.IntoKey,
 	)
+	return i, err
+}
+
+const readFirst = `-- name: ReadFirst :one
+select h.name, h.phone from customer.customer_change h where h.customer_id = $1 order by h.id limit 1
+`
+
+type ReadFirstRow struct {
+	Name  string
+	Phone *string
+}
+
+// What was in a file that somebody changed since, when it was added. No row: nobody changed it.
+func (q *Queries) ReadFirst(ctx context.Context, id int64) (ReadFirstRow, error) {
+	row := q.db.QueryRow(ctx, readFirst, id)
+	var i ReadFirstRow
+	err := row.Scan(&i.Name, &i.Phone)
 	return i, err
 }
 
