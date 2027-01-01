@@ -348,7 +348,7 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 	tells := func(what, got, want string) {
 		t.Helper()
 		if got != want {
-			t.Errorf("LBL-05/%s: %s, want %s", what, got, want)
+			t.Errorf("%s: %s, want %s", what, got, want)
 		}
 	}
 	holds := func(ml int) page {
@@ -357,25 +357,25 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		return look(1)
 	}
 	first, source := holds(60), look(2).ForVersion
-	tells("S39 as it was compared", drafts(true, first, first, "L5", 1, source, http.StatusNoContent), "60 false false")
+	tells("LBL-05/S39 as it was compared", drafts(true, first, first, "L5", 1, source, http.StatusNoContent), "60 false false")
 	next := holds(120)
-	tells("S39 the next one, after another size", drafts(false, next, next, "OWN", 1, 0, http.StatusNoContent), "60 120 false false")
+	tells("LBL-05/S39 the next one, after another size", drafts(false, next, next, "OWN", 1, 0, http.StatusNoContent), "60 120 false false")
 	last := holds(90)
 	if got := drafts(false, next, next, "OWN", 2, source, http.StatusConflict); !strings.Contains(got, `"drug_changed"`) {
 		t.Errorf("LBL-05/S40 the page did not know of that size: %s", got)
 	}
-	tells("S40 it was loaded again", drafts(false, next, last, "OWN", 2, source, http.StatusNoContent), "60 120 90 false true")
-	tells("S39 and once more", drafts(false, last, last, "OWN", 3, source, http.StatusNoContent), "60 120 90 false true")
+	tells("LBL-05/S40 it was loaded again", drafts(false, next, last, "OWN", 2, source, http.StatusNoContent), "60 120 90 false true")
+	tells("LBL-05/S39 and once more", drafts(false, last, last, "OWN", 3, source, http.StatusNoContent), "60 120 90 false true")
 
 	saves(1, "Demo 5 mg", unknown...)
 	first = look(1)
 	saves(1, "Demo 5 mg")
 	next = look(1)
-	tells("S41 somebody put in the strength meanwhile", drafts(true, first, next, "L5", 1, 0, http.StatusNoContent), "unsure true false")
-	tells("S41 it was there", drafts(true, next, next, "L5", 1, 0, http.StatusNoContent), "false false")
+	tells("LBL-05/S41 somebody put in the strength meanwhile", drafts(true, first, next, "L5", 1, 0, http.StatusNoContent), "unsure true false")
+	tells("LBL-05/S41 it was there", drafts(true, next, next, "L5", 1, 0, http.StatusNoContent), "false false")
 	saves(2, "Demo 5 mg", unknown...)
 	source = look(2).ForVersion
-	tells("S41 that of the other one is not known", drafts(true, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
+	tells("LBL-05/S41 that of the other one is not known", drafts(true, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
 	saves(2, "Demo 5 mg")
-	tells("S41 and was put in before it was sent again", drafts(false, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
+	tells("LBL-05/S41 and was put in before it was sent again", drafts(false, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
 }
