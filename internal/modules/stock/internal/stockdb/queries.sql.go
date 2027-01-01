@@ -1385,6 +1385,41 @@ func (q *Queries) ListLotChanges(ctx context.Context, arg ListLotChangesParams) 
 	return items, nil
 }
 
+const listLotCosts = `-- name: ListLotCosts :many
+select l.id, coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) order by l.id
+`
+
+type ListLotCostsParams struct {
+	Shop int64
+	Lots []int64
+}
+
+type ListLotCostsRow struct {
+	ID       int64
+	UnitCost string
+}
+
+// What one of each of these lots of this shop cost, in satang. An empty text: not known.
+func (q *Queries) ListLotCosts(ctx context.Context, arg ListLotCostsParams) ([]ListLotCostsRow, error) {
+	rows, err := q.db.Query(ctx, listLotCosts, arg.Shop, arg.Lots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLotCostsRow
+	for rows.Next() {
+		var i ListLotCostsRow
+		if err := rows.Scan(&i.ID, &i.UnitCost); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLots = `-- name: ListLots :many
 select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,
   coalesce(trim_scale(l.unit_cost)::text, '')::text as unit_cost, b.sellable, b.quarantined, b.to_destroy

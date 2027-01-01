@@ -12,7 +12,7 @@ import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { navigate } from './location'
 import { Program } from './program'
-import { hasPost, sellerOf } from './selling'
+import { askCosts, hasPost, sellerOf } from './selling'
 
 /** isLost: the store keeps the next bill, and the page never hears of it. until: or not before this. */
 const answer = vi.hoisted((): { isLost: boolean; until?: Promise<void> | undefined } => ({ isLost: false }))
@@ -152,6 +152,40 @@ test.each([
   expect(staff).toEqual([{ id: 7, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: rights.length > 0 }])
 })
 
+test('POS-02/S181 POS-02/S183 POS-02/S184 only who may see costs asks the server, as they look, and this device keeps nothing of it', async () => {
+  const secret = '7654321'
+  const real = fetch
+  const paths: string[] = []
+  vi.stubGlobal('fetch', (path: string) => { paths.push(path); return real(path) })
+  const asked = () => paths.filter((path) => path.includes('lot-costs'))
+  replies['/api/lot-costs?ids=1'] = { status: 200, body: { lots: [{ id: 1, cost: { perUnit: secret } }] } }
+  await selling()
+  await scan(code)
+  expect(button('ทุนและกำไร')).toBeUndefined()
+  await says(is(me({ rights: ['sell', 'view-cost'] })))
+  await shows(() => expect(button('ทุนและกำไร')).toBeDefined())
+  expect(asked()).toEqual([])
+  await click(button('ทุนและกำไร'))
+  await shows(() => expect(dialog()).toContain('ทุน 76,543.21'))
+  const db = opened()
+  await db.open()
+  expect(JSON.stringify([await Promise.all(db.tables.map((t) => t.toArray())), { ...localStorage }, { ...sessionStorage }])).not.toContain(secret)
+  const before = asked().length
+  await says(is(me()))
+  await shows(() => expect([dialog(), button('ทุนและกำไร')]).toEqual(['', undefined]))
+  expect([new Set(asked()), asked().length]).toEqual([new Set(['/api/lot-costs?ids=1']), before]) // StrictMode asks twice
+  expect(text()).not.toContain('76,543')
+})
+test('POS-02/S181 POS-02/S183 more lots than one request takes are asked for in more, and one that is refused gives nothing of the others', async () => {
+  const ids = Array.from({ length: 51 }, (_, i) => i + 1)
+  const first = `/api/lot-costs?ids=${encodeURIComponent(ids.slice(0, 50).join(','))}`
+  replies[first] = { status: 200, body: { lots: [{ id: 2, cost: { perUnit: '12.5' } }, { id: 3, cost: { perUnit: null } }] } }
+  replies['/api/lot-costs?ids=51'] = { status: 200, body: { lots: [{ id: 51, cost: { perUnit: '0' } }] } }
+  const ask = () => askCosts(ids, new AbortController().signal)
+  expect([...await ask()]).toEqual([[2, '12.5'], [3, null], [51, '0']])
+  replies['/api/lot-costs?ids=51'] = { status: 403, body: { code: 'forbidden', message: 'สมมติ' } }
+  await expect(ask()).rejects.toThrow('สมมติ')
+})
 test('PAY-01/S16 the right to sell goes during a sale: the page says that a bill is left, and it is all there when the right is back', async () => {
   await selling()
   await scan(code)
