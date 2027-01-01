@@ -37,6 +37,12 @@ func (s shop) alone(t *testing.T, n int, its ...saleapi.BillReturnLine) string {
 	return first
 }
 
+// empties takes the only piece out of a lot, as a sale of another device.
+func (s shop) empties(t *testing.T, lot int) {
+	t.Helper()
+	s.run(t, fmt.Sprintf("select set_config('pf.staff_id', '1', true); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, %d, 'sellable', -1, 'adjust', 'stock.made_up:1', 'x')", lot))
+}
+
 func TestTheNamedLotHadTooFew(t *testing.T) {
 	for name, all := range map[string][]int32{"at once": {5}, "the lot first": {3, 2}, "over the lot": {4, 1}, "in three": {1, 3, 1}} {
 		s := tooFew(t, 1)
@@ -131,7 +137,7 @@ func TestAReceiptAroundTheReturn(t *testing.T) {
 }
 
 func TestALineThatLacksTwoLots(t *testing.T) {
-	const byBackorder = "select concat_ws(' ', b.claimed_lot, d.qty, d.apart) from stock.backorder_drop d join stock.backorder b on b.id = d.backorder_id order by d.id"
+	const byBackorder = "select concat_ws(' ', b.claimed_lot, d.qty, d.apart) from stock.backorder_drop d join stock.backorder b on b.id = d.backorder_id order by b.claimed_lot"
 	const byLot = "select concat(b.claimed_lot, ':', l.qty) from stock.backorder_left l join stock.backorder b on b.id = l.backorder_id order by b.claimed_lot"
 	for name, its := range map[string]Line{"the held one first": pieces(1, 4, 1, 2, 2, 2), "the held one last": pieces(1, 4, 2, 2, 1, 2)} {
 		s := setup(t)
@@ -149,6 +155,37 @@ func TestALineThatLacksTwoLots(t *testing.T) {
 	s.gives(t, till, 1, 1, asks(1000, back(1, 2, 1, unchecked)))
 	equal(t, "BIL-03/S135 one piece twice, while another lot waits", s.alone(t, 1, back(1, 2, 5, unchecked))+" "+s.rows(t, byLot)+"|"+s.rows(t, whyLook), "ok 1:2|return_too_many 1, return_amount_other")
 
+	// Another device had sold all of one of the lots. All of the bill comes back, whichever lot is named first.
+	for _, c := range []struct {
+		had, sold [2]int32
+		want      string
+	}{
+		{[2]int32{0, 3}, [2]int32{2, 3}, "1:0|1 2 2|2 quarantined 3|return_no_lot 2"},
+		{[2]int32{0, 2}, [2]int32{2, 3}, "1:0, 2:0|1 2 2, 2 1 1|2 quarantined 2|return_no_lot 2"},
+		{[2]int32{3, 0}, [2]int32{5, 4}, "1:0, 2:0|1 2 2, 2 4 4|1 quarantined 3|return_no_lot 4"},
+	} {
+		first, second := back(1, 1, c.sold[0], unsellable), back(1, 2, c.sold[1], unsellable)
+		for order, all := range [][][]saleapi.BillReturnLine{{{first, second}}, {{second, first}}, {{first}, {second}}, {{second}, {first}}} {
+			s = setup(t)
+			for i, qty := range c.had {
+				if s.receive(t, i+1, 1, max(1, qty), nil, nil); qty == 0 {
+					s.empties(t, i+1)
+				}
+			}
+			s.record(t, till, 1, bill(1, pieces(1, c.sold[0]+c.sold[1], 1, c.sold[0], 2, c.sold[1])))
+			for i, its := range all {
+				s.alone(t, i+1, its...)
+			}
+			equal(t, fmt.Sprint("BIL-03/S135 BIL-03/S136 had ", c.had, ", sold ", c.sold, ", order ", order), s.rows(t, byLot)+"|"+s.rows(t, byBackorder)+"|"+s.rows(t, balances)+"|"+s.rows(t, whyLook), c.want)
+		}
+	}
+	s = setup(t)
+	s.receive(t, 1, 1, 1, nil, nil)
+	s.empties(t, 1)
+	s.receive(t, 2, 1, 2, nil, nil)
+	s.record(t, till, 1, bill(1, pieces(1, 5, 1, 2, 2, 3)))
+	equal(t, "BIL-03/S135 only what waits for the lot that it names", s.alone(t, 1, back(1, 1, 2, unsellable))+" "+s.rows(t, byLot)+"|"+s.rows(t, whyLook), "ok 1:0, 2:1|return_no_lot 2")
+
 	s = setup(t)
 	s.receive(t, 1, 1, 3, nil, nil)
 	s.record(t, till, 1, bill(1, pieces(1, 5)))
@@ -157,7 +194,7 @@ func TestALineThatLacksTwoLots(t *testing.T) {
 
 // What was cut from the lots, what waits and what came back have to add up, in whatever order all of it arrives.
 func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
-	dice, n, lot, overTheLot := int32(630), 0, 0, 0
+	dice, n, lot, overTheLot, ofNone := int32(630), 0, int32(0), 0, 0
 	throw := func(sides int) int { dice = (dice*1103 + 12347) % 65536; return int(dice) / 7 % sides }
 	s := setup(t)
 	number := func(sql string, args ...any) (is int) {
@@ -169,18 +206,24 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 	}
 	receive := func(qty int32) {
 		lot++
-		s.receive(t, lot, 1, qty, nil, nil)
+		s.receive(t, int(lot), 1, qty, nil, nil)
 	}
 	for key := range byte(8) {
 		b := int(key) + 1
 		receive(3)
 		first, came, asked, last := lot, 3, 0, ""
-		its, sold := pieces(1, 5, int32(lot), 5), 5
+		its, sold := pieces(1, 5, lot, 5), 5
 		if b%2 == 0 { // of two lots, and each has too few
 			receive(1)
-			its, sold, came = pieces(1, 7, int32(first), 5, int32(lot), 2), 7, 4
+			its, sold, came = pieces(1, 7, first, 5, lot, 2), 7, 4
 		}
-		own, in := lot, map[int]int{} // in: what each later lot came in with
+		if b%3 == 0 { // of two lots, and another device had sold all of the first one
+			receive(1)
+			s.empties(t, int(lot))
+			first, its, sold, came = lot, pieces(1, 5, lot, 2, lot+1, 3), 5, 3
+			receive(3)
+		}
+		own, in := lot, map[int32]int{} // in: what each later lot came in with
 		s.record(t, till, key+1, bill(b, its))
 		const ofBill = "from stock.backorder_left l join stock.backorder b on b.id = l.backorder_id where b.ref = (select 'sale.sale_line:' || id from sale.sale_line where sale_id = %d)"
 		waitsFor := func(lot int) int {
@@ -198,7 +241,7 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 			what := "again"
 			switch kind := throw(6); {
 			case kind < 3:
-				named, qty := first+throw(lot-first+2), 1+throw(5) // the one after the last one is of no bill
+				named, qty := int(first)+throw(int(lot-first)+2), 1+throw(5) // the one after the last one is of no bill
 				some := []int32{1, 2, 3, 4, 5}[qty-1]
 				conditions := []saleapi.BillReturnedLineCondition{sellable, unchecked, unsellable}
 				n++
@@ -214,15 +257,18 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 					}
 					equal(t, fmt.Sprintf("BIL-03/S140 bill %d step %d, %s, from %v: the lot, what waits, and too many", b, step, what, was),
 						fmt.Sprint(is[named], waitsFor(named), is[0], number(tooMany)-before), fmt.Sprint(max(0, ofLot-qty), max(0, waited-over), was[0]-min(waited, over), max(0, over-waited)))
+				} else if waited > 0 {
+					ofNone++
+					equal(t, fmt.Sprintf("BIL-03/S140 bill %d step %d, %s: what waits for a lot of which none was left", b, step, what), fmt.Sprint(waitsFor(named)), fmt.Sprint(max(0, waited-qty)))
 				}
 			case kind == 3 && was[0] > 0:
 				receive(9)
 				backorder := number("select min(b.id) "+ofBill+" and l.qty > 0", b)
 				qty := []int32{1, 2, 3, 4, 5}[throw(number("select qty from stock.backorder_left where backorder_id = %d", backorder))]
 				in[lot], came = 9, came+9
-				what = fmt.Sprintf("%d filled from lot %d: %s", qty, lot, s.fills(t, int64(backorder), lot, int64(lot), qty))
+				what = fmt.Sprintf("%d filled from lot %d: %s", qty, lot, s.fills(t, int64(backorder), int(lot), int64(lot), qty))
 			case kind == 4 && lot > own && in[lot] > 0:
-				what = fmt.Sprintf("lot %d voided: %s", lot, s.voided(t, lot))
+				what = fmt.Sprintf("lot %d voided: %s", lot, s.voided(t, int(lot)))
 				came, in[lot] = came-in[lot], 0
 			case last != "":
 				s.brings(t, 1, "", last)
@@ -240,7 +286,7 @@ func TestReturnsAndReceiptsInAnyOrder(t *testing.T) {
 				fmt.Sprint(rest+returned+without, returned+without+tooMany, left()[0], there), fmt.Sprint(sold, asked, waits, came-(sold-waits-without)+returned))
 		}
 	}
-	if overTheLot < 3 {
-		t.Errorf("BIL-03/S140 only %d returns were of more than the lot while some waited", overTheLot)
+	if overTheLot < 3 || ofNone < 1 {
+		t.Errorf("BIL-03/S140 only %d returns were of more than the lot while some waited, and %d of a lot of which none was left", overTheLot, ofNone)
 	}
 }

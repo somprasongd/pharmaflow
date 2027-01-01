@@ -127,6 +127,16 @@ func StillWaits(ctx context.Context, r db.Reader, refs []string) (map[string]Wai
 	return all, err
 }
 
+// For is how many of it the seller named this lot for.
+func (w Waiting) For(lot int64) (qty int32) {
+	for _, one := range w {
+		if one.Claimed == lot {
+			qty += one.Qty
+		}
+	}
+	return qty
+}
+
 // Drop takes up to qty from it, as UnfilledOf says of a lot. Lot 0: of any. It gives how many that were.
 func (w Waiting) Drop(lot int64, qty int32) int32 {
 	return w.drop(lot, qty, func(int64, int32) {})

@@ -360,6 +360,16 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		lot := slices.IndexFunc(lots, func(lot returnableLot) bool {
 			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(lots) == 1 && l.lacks == 0
 		})
+		if lot < 0 && a.LotId != nil && l.lacks > 0 { // nothing was left of it when the bill came, so what waits for it is what came back
+			its, of := &l.lots[len(lots)], *a.LotId
+			if some := min(rest, its.Qty-its.back, waits[refOf(l.id)].For(of)); some > 0 {
+				look(true, l.id, ReturnNoLot, some)
+				look(its.IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
+				named = append(named, stock.UnfilledOf{Unfilled: stock.Unfilled{Ref: refOf(l.id), Qty: some, Apart: some}, Lot: of})
+				without = append(without, part{line: at, qty: waits[refOf(l.id)].Drop(of, some)})
+				its.back, rest, room[at] = its.back+some, rest-some, room[at]-some
+			}
+		}
 		from := []*returnableLot{}
 		for i := range lots {
 			if lot < 0 || i == lot {
