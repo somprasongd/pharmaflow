@@ -44,6 +44,9 @@ export function differences(here: ProductDetails | undefined, there: ProductDeta
   ].filter((each) => each !== false)
 }
 
+/** The same for what this one was when somebody wrote them. */
+export const differencesThen = (then: readonly ProductDetails[] = [], there: ProductDetails) => [...new Set(then.flatMap((each) => differences(each, there)))]
+
 /** That words are of another product, and how that is not this one. */
 export const FromOther = ({ here, there, title = `คัดลอกจากฉลากของ ${drugWords(there)}`, more = [] }: { here: ProductDetails | undefined; there: ProductDetails; title?: string | undefined; more?: string[] }) => (
   <Notice quiet kind="warn" title={title}>{[...differences(here, there), ...more].map((line) => <p key={line}>{line}</p>)}</Notice>

@@ -119,6 +119,11 @@ func ownFor(ctx context.Context, r db.Reader, isEnded bool, products ...int64) (
 				return nil, err
 			}
 		}
+		if v.Warned != nil {
+			if err := json.Unmarshal(v.Warned, &last.Warned); err != nil {
+				return nil, err
+			}
+		}
 		of[v.ProductID] = all
 	}
 	return of, nil
@@ -299,7 +304,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err := org.LockRights(ctx, tx, rights[isPharmacist]...); err != nil {
 			return err
 		}
-		_, drugKey, all, err := s.toChange(ctx, tx, id)
+		its, drugKey, all, err := s.toChange(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -307,7 +312,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err != nil {
 			return err
 		}
-		if typed.DrugKey != drugKey {
+		if typed.DrugKey != drugKey || typed.Began != nil && typed.Began.SeenVersion != its.Version {
 			return errDrugChanged
 		}
 		same := func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) }
@@ -340,6 +345,10 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if of == 0 && (typed.Id != nil || isOld) {
 			return errChanged
 		}
+		warned, err := s.warned(ctx, tx, its, drugKey, all, &typed)
+		if err != nil {
+			return err
+		}
 		source, sourceVersion, details, err := s.copiedFrom(ctx, tx, typed.Copied, before)
 		if err != nil {
 			return err
@@ -356,7 +365,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 			return err
 		}
 		revision, err := q.AddOwnRevision(ctx, labeldb.AddOwnRevisionParams{Label: of, Number: number, DrugKey: typed.DrugKey, Name: text.Name, Audience: string(text.Audience), MinAge: text.MinAgeMonths, MaxAge: text.MaxAgeMonths, By: who.Staff, IsAccepted: isPharmacist,
-			CopiedFrom: source, CopiedVersion: sourceVersion, CopiedDetails: details})
+			CopiedFrom: source, CopiedVersion: sourceVersion, CopiedDetails: details, Warned: warned})
 		for _, n := range lines {
 			if n.Revision = revision; err == nil {
 				err = q.AddOwnLine(ctx, n)

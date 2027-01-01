@@ -36,7 +36,7 @@ select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product):
 
 -- name: ListOwn :many
 -- Every revision of what the shop wrote for each of these products, the last one first. Of those in use, or only of those that nobody wants any more.
-select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details
+select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details, r.warned
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
 
 -- name: ListOwnPeople :many
@@ -68,8 +68,8 @@ where w.id = sqlc.arg(id) and w.version = sqlc.arg(version) and w.ended_at is nu
 
 -- name: AddOwnRevision :one
 -- is_accepted: true, or null for a draft.
-insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, is_accepted, decided_at, decided_by)
-values (sqlc.arg(label), sqlc.arg(number), sqlc.arg(drug_key), sqlc.arg(name), sqlc.arg(audience), sqlc.narg(min_age), sqlc.narg(max_age), sqlc.arg(by)::bigint, sqlc.narg(copied_from), sqlc.narg(copied_version), sqlc.narg(copied_details), case when sqlc.arg(is_accepted)::boolean then true end,
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, warned, is_accepted, decided_at, decided_by)
+values (sqlc.arg(label), sqlc.arg(number), sqlc.arg(drug_key), sqlc.arg(name), sqlc.arg(audience), sqlc.narg(min_age), sqlc.narg(max_age), sqlc.arg(by)::bigint, sqlc.narg(copied_from), sqlc.narg(copied_version), sqlc.narg(copied_details), sqlc.narg(warned), case when sqlc.arg(is_accepted)::boolean then true end,
   case when sqlc.arg(is_accepted)::boolean then now() end, case when sqlc.arg(is_accepted)::boolean then sqlc.arg(by)::bigint end) returning id;
 
 -- name: AddOwnLine :exec

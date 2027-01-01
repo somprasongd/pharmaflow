@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -287,4 +288,94 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		saves(product, "Demo 5 mg")
 		writes(product)
 	}
+
+	// What who writes a draft for the product 1 was warned of stays with it, also when somebody changes a product meanwhile.
+	type written struct {
+		ID, Version int
+		Revisions   []struct {
+			Warned *struct {
+				Here                   []struct{ BottleMl int }
+				Label                  *struct{ IsStrengthUnsure bool }
+				IsOfOldDrug, IsUnknown bool
+			}
+		}
+	}
+	type page struct {
+		ForVersion int
+		DrugKey    string
+		Own        []written
+	}
+	look := func(product int) (its page) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(does(1, "GET", fmt.Sprintf("/api/products/%d/labels", product), "", http.StatusOK)), &its); err != nil {
+			t.Fatal(err)
+		}
+		return its
+	}
+	newest := func() written {
+		t.Helper()
+		return slices.MaxFunc(look(1).Own, func(a, b written) int { return a.ID - b.ID })
+	}
+	words := 0
+	// drafts saves other words: another revision of the last label, or a new label. began and seen: the product as the page had it first, and has it now. source: the version of the product 2 that they are a copy of, or 0.
+	drafts := func(isNew bool, began, seen page, code string, release, source, status int) string {
+		t.Helper()
+		atTheScreens()
+		words++
+		id, version, copied := "null", 0, ""
+		if !isNew {
+			its := newest()
+			id, version = fmt.Sprint(its.ID), its.Version
+			code = strings.Replace(code, "OWN", "OWN-"+id, 1)
+		}
+		if source != 0 {
+			copied = fmt.Sprintf(`"copied": {"productId": 2, "version": %d}, `, source)
+		}
+		answer := does(3, "PUT", "/api/products/1/own-label", fmt.Sprintf(`{"id": %s, "version": %d, "drugKey": %q, %s"began": {"drugKey": %q, "version": %d, "seenVersion": %d, "code": %q, "release": %d}, "text": {"name": "ร่าง %d", "audience": "any", "minAgeMonths": null, "maxAgeMonths": null, "lines": [{"field": "dose", "text": "ร่างสมมติ", "phrase": null, "numbers": []}]}}`,
+			id, version, look(1).DrugKey, copied, began.DrugKey, began.ForVersion, seen.ForVersion, code, release, words), status)
+		if status != http.StatusNoContent {
+			return answer
+		}
+		said, its := "", newest().Revisions[0].Warned
+		for _, h := range its.Here {
+			said += fmt.Sprint(h.BottleMl, " ")
+		}
+		if its.Label != nil && its.Label.IsStrengthUnsure {
+			said += "unsure "
+		}
+		return said + fmt.Sprint(its.IsOfOldDrug, its.IsUnknown)
+	}
+	tells := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	holds := func(ml int) page {
+		t.Helper()
+		saves(1, "Demo 5 mg", `"bottleMl": null`, fmt.Sprintf(`"bottleMl": %d`, ml))
+		return look(1)
+	}
+	first, source := holds(60), look(2).ForVersion
+	tells("LBL-05/S39 as it was compared", drafts(true, first, first, "L5", 1, source, http.StatusNoContent), "60 false false")
+	next := holds(120)
+	tells("LBL-05/S39 the next one, after another size", drafts(false, next, next, "OWN", 1, 0, http.StatusNoContent), "60 120 false false")
+	last := holds(90)
+	if got := drafts(false, next, next, "OWN", 2, source, http.StatusConflict); !strings.Contains(got, `"drug_changed"`) {
+		t.Errorf("LBL-05/S40 the page did not know of that size: %s", got)
+	}
+	tells("LBL-05/S40 it was loaded again", drafts(false, next, last, "OWN", 2, source, http.StatusNoContent), "60 120 90 false true")
+	tells("LBL-05/S39 and once more", drafts(false, last, last, "OWN", 3, source, http.StatusNoContent), "60 120 90 false true")
+
+	saves(1, "Demo 5 mg", unknown...)
+	first = look(1)
+	saves(1, "Demo 5 mg")
+	next = look(1)
+	tells("LBL-05/S41 somebody put in the strength meanwhile", drafts(true, first, next, "L5", 1, 0, http.StatusNoContent), "unsure true false")
+	tells("LBL-05/S41 it was there", drafts(true, next, next, "L5", 1, 0, http.StatusNoContent), "false false")
+	saves(2, "Demo 5 mg", unknown...)
+	source = look(2).ForVersion
+	tells("LBL-05/S41 that of the other one is not known", drafts(true, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
+	saves(2, "Demo 5 mg")
+	tells("LBL-05/S41 and was put in before it was sent again", drafts(false, next, next, "L5", 1, source, http.StatusNoContent), "0 unsure false false")
 }

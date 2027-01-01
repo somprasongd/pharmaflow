@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelDecision, OwnLine, OwnRevision, OwnText, ProductDetails, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelDecision, OwnLine, OwnRevision, OwnText, OwnWarned, ProductDetails, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, mount, settled, until } from '@/ui/testing'
 import { App } from './app'
@@ -10,7 +10,7 @@ import type { Right } from './menu'
 // A pharmacist decides on what the shop wrote (test/scenarios/LBL-03.md, from S64 on). Every name and text here is made up, and none is about a real drug.
 const line = (field: OwnLine['field'], text: string): OwnLine => ({ field, text, phrase: null, numbers: [] })
 const text = (rest: Partial<OwnText> = {}): OwnText => ({ name: 'ฉลากร้านสมมติ', audience: 'any', minAgeMonths: null, maxAgeMonths: null, lines: [line('dose', 'ขนาดสมมติเก่า'), line('warning', 'เตือนสมมติ')], ...rest })
-const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k12', text: text(), isAccepted: true, isWithdrawn: false, copied: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: 'สมมติ คนเขียน', decidedAt: '2026-12-28T03:00:00Z', decidedBy: 'สมมติ เภสัช', ...rest })
+const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k12', text: text(), isAccepted: true, isWithdrawn: false, copied: null, warned: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: 'สมมติ คนเขียน', decidedAt: '2026-12-28T03:00:00Z', decidedBy: 'สมมติ เภสัช', ...rest })
 const draft = (number: number, rest: Partial<OwnRevision> = {}) => revision(number, { isAccepted: null, decidedAt: null, decidedBy: null, ...rest })
 const own = (id: number, version: number, revisions: OwnRevision[], rest: Partial<OwnLabel> = {}): OwnLabel => ({ id, version, endedAt: null, endedBy: null, revisions, ...rest })
 const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
@@ -279,4 +279,56 @@ test.each<[string, OwnRevision[], number | undefined]>([
   await push(accept)
   await until(() => expect(box()?.textContent).toContain('รับให้ทุกสาขา'))
   expect(box()!.textContent.includes(`ฉบับที่ ${number} ${words}`)).toBe(!!number)
+})
+test('LBL-03/S119 one that says so itself is told with the number too, and once', async () => {
+  pages[12] = page(12, [own(5, 7, [draft(3, { warned: warned({ isOfOldDrug: true }) }), draft(2, { drugKey: 'old' }), revision(1)])])
+  await open()
+  await says('ฉบับที่ 2 เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน')
+  await push(accept)
+  await until(() => expect(box()?.textContent).toContain('ฉบับที่ 2 เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน'))
+  for (const where of [part(), box()!]) expect(where.textContent.split('เขียนไว้ก่อนข้อมูลยา')).toHaveLength(2)
+})
+
+const warned = (rest: Partial<OwnWarned> = {}): OwnWarned => ({ isOfOldDrug: false, refused: null, label: null, here: [], isUnknown: false, ...rest })
+const begun = { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }
+const unknown = 'ไม่ทราบว่าตอนเขียนมีคำเตือนอะไรตรวจความแรงก่อนรับ'
+const [oldWords, refusedWords, centralWords] = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยนตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมดก่อนรับ', 'เริ่มจากฉบับที่ 3 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนรับมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนรับหมายเหตุของผู้ร่าง: หมายเหตุสมมติ']
+const warnedIn = (where: Element | undefined) => [unknown, oldWords, refusedWords, centralWords].filter((words) => where?.textContent.includes(words))
+test.each<[string, OwnWarned | null, string[]]>([
+  ['LBL-05/S37 nobody knows', null, [unknown]],
+  ['LBL-05/S37 there may be more', warned({ isOfOldDrug: true, isUnknown: true }), [unknown, oldWords]],
+  ['LBL-05/S30 nothing', warned(), []],
+  ['LBL-05/S31 from a label of the central data', warned({ label: begun }), [centralWords]],
+  ['LBL-05/S32 LBL-05/S33 from words of the drug as it was', warned({ isOfOldDrug: true }), [oldWords]],
+  ['LBL-05/S34 from what was refused', warned({ refused: { number: 3, reason: 'เหตุสมมติ' } }), [refusedWords]],
+])('%s: the card and both dialogs say it', async (_, its, want) => {
+  pages[12] = page(12, [own(5, 7, [draft(5, { warned: its }), revision(1)])])
+  await open()
+  await says('ร่างฉบับที่ 5')
+  expect(warnedIn(part())).toEqual(want)
+  for (const [which, yes] of [[accept, 'รับให้ทุกสาขา'], [refuse, 'ไม่รับร่างนี้']] as const) {
+    await push(which)
+    await until(() => expect(box()?.textContent).toContain(yes))
+    expect(warnedIn(box())).toEqual(want)
+    await push('ไม่ทำ')
+  }
+})
+
+test('LBL-05/S36 how the two drugs differed when it was written stays, and what differs now is said as well', async () => {
+  const bottle = { dosageForm: 'oral_liquid', route: 'oral', baseUnit: 'ขวด', ingredientsKnown: 'complete', ingredients: [{ code: 'ING-X', name: 'ตัวยาสมมติ', strength: '7', strengthUnit: 'mg', perAmount: null, perUnit: null }] }
+  const then = { ...details, ...bottle, tradeName: 'Made-up 12', bottleMl: 60, route: null } as ProductDetails
+  pages[12] = page(12, [own(5, 7, [draft(2, { ...from({ ...bottle, bottleMl: 120 }), warned: warned({ here: [then, { ...then, bottleMl: 90 }] }) }), revision(1)])])
+  await open()
+  await says('ตอนเขียน: ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนเขียน: ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 90 มล.', 'ตอนนี้: เทียบตัวยาและความแรงไม่ได้', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน')
+  await push(accept)
+  await until(() => { for (const one of ['มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน']) expect(box()?.textContent).toContain(one) })
+  expect(box()!.textContent.split('เทียบทางที่ใช้ยาไม่ได้')).toHaveLength(2) // as then, so once
+})
+
+test('LBL-05/S36 the drug changed after it was saved: who refuses it reads that too', async () => {
+  pages[12] = page(12, [own(5, 7, [draft(2, { drugKey: 'old', warned: warned({ label: begun }) }), revision(1)])])
+  await open()
+  await push(refuse)
+  await until(() => { for (const one of [centralWords, 'ร่างนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน จึงรับไม่ได้']) expect(box()?.textContent).toContain(one) })
+  expect([part().textContent.split('จึงรับไม่ได้').length, deciding()]).toEqual([2, [refuse, end]])
 })

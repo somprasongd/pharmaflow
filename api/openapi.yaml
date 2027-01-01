@@ -6221,7 +6221,7 @@ components:
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy, copied]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy, copied, warned]
       properties:
         writtenBy: { type: [string, "null"], description: "Null: nobody knows here, such as for somebody of another shop" }
         decidedBy: { type: [string, "null"], description: "Null: no pharmacist decided, or nobody knows here who did" }
@@ -6234,6 +6234,41 @@ components:
         writtenAt: { type: string, format: date-time }
         decidedAt: { type: [string, "null"], format: date-time }
         copied: { oneOf: [{ $ref: "#/components/schemas/OwnCopied" }, { type: "null" }], description: "Null: nobody said that it is of another product" }
+        warned: { oneOf: [{ $ref: "#/components/schemas/OwnWarned" }, { type: "null" }], description: "What the person who wrote it was warned of. Null: nobody knows, which is not the same as nothing" }
+    OwnWarned:
+      type: object
+      required: [isOfOldDrug, refused, label, here, isUnknown]
+      description: "From where the words of a revision began, and from every one before that no pharmacist accepted"
+      properties:
+        isOfOldDrug: { type: boolean, description: "The words are of before another change of what is in the product" }
+        refused: { oneOf: [{ $ref: "#/components/schemas/OwnRefused" }, { type: "null" }], description: "The revision that the words began with, if a pharmacist had refused it" }
+        label: { oneOf: [{ $ref: "#/components/schemas/BegunLabel" }, { type: "null" }], description: "The label of the central data that the words began with. Null: none, or there is nothing to say of it" }
+        here: { type: array, items: { $ref: "#/components/schemas/ProductDetails" }, description: "Only with copied: what this product was each time that the words were saved before a pharmacist accepted them, the first one first, so how the two differed then" }
+        isUnknown: { type: boolean, description: "true: there may be more, such as of a revision of which nobody knows" }
+    OwnRefused:
+      type: object
+      required: [number, reason]
+      properties:
+        number: { type: integer, format: int32 }
+        reason: { type: [string, "null"] }
+    BegunLabel:
+      type: object
+      required: [code, name, isStrengthUnsure, hasUnsourced, note]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        isStrengthUnsure: { type: boolean, description: "It was not for just the strength of the product that it was taken from" }
+        hasUnsourced: { type: boolean }
+        note: { type: [string, "null"] }
+    LabelBegan:
+      type: object
+      required: [drugKey, version, seenVersion, code, release]
+      properties:
+        drugKey: { type: string, description: As it was in ProductLabels when the person began }
+        version: { type: integer, format: int32, description: Of the product when the person began }
+        seenVersion: { type: integer, format: int32, description: "Of the product that the page shows as the words are saved. Another one than the product has: drug_changed" }
+        code: { type: [string, "null"], description: "Of the label that the words began with, as in DrugLabel. OWN- and the id also for a draft or a refused revision. Null: none" }
+        release: { type: [integer, "null"], format: int32, description: "Of that label, or the number of the revision" }
     OwnCopied:
       type: object
       required: [productId, version, details]
@@ -6311,6 +6346,7 @@ components:
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         text: { $ref: "#/components/schemas/OwnText" }
         copied: { $ref: "#/components/schemas/CopiedFrom", description: "The other product that the words were copied from. Missing: none" }
+        began: { $ref: "#/components/schemas/LabelBegan", description: "Where the words began. The server itself says what there is to warn of. Missing: nobody knows" }
     OwnLabelDecision:
       type: object
       required: [id, version, decision, reason]

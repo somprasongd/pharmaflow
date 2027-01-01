@@ -268,6 +268,7 @@ var (
 			insert into sale.sale_return_line (shop_id, return_id, line_id, qty_base, condition, amount) select 1, r.id, l.id, 1, 'unsellable', 1 from (select max(id) as id from sale.sale_return where shop_id = 1) r, (select min(id) as id from sale.sale_line where shop_id = 1) l;`,
 		117: `update catalog.till_product set made_for = 'sale.sale_line:1', barcode_drug = product_id`,
 		118: `insert into stock.lot (shop_id, product_id, received_on) select 1, min(id), '2026-01-31' from catalog.product; update stock.backorder_drop set apart = 1;`,
+		122: `insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by, warned) values (1, 1, 3, 'made up', 'x', 'any', 1, '{}');`,
 	}
 )
 
