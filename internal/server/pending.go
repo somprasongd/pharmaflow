@@ -46,7 +46,7 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLicenseExpired},
 	{Kind: "receipt.lot_incomplete", Title: "ใบรับที่ยังขาดเลข Lot หรือวันหมดอายุ", OpenAt: "/stock/receipts?lotIncomplete=true",
 		Needs: []org.Right{org.ReceiveGoods}, Count: purchase.CountLotIncomplete},
-	{Kind: "stock.backorder_open", Title: "ของที่ขายไปแล้วยังไม่รู้ว่ามาจาก Lot ใด", OpenAt: "/stock/receipts?view=backorders", // the page comes with the other part of #610
+	{Kind: "stock.backorder_open", Title: "ของที่ขายไปแล้วยังไม่รู้ว่ามาจาก Lot ใด", OpenAt: "/stock/receipts?view=backorders",
 		Needs: []org.Right{org.ReceiveGoods}, Count: stock.CountBackorders},
 	{Kind: "receipt.price_proposed", Title: "ราคาขายใหม่จากใบรับที่รอรับหรือไม่รับ", OpenAt: "/stock/price-proposals", // the page comes with #274
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
