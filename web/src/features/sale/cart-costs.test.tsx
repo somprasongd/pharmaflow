@@ -170,10 +170,10 @@ test('POS-02/S184 POS-02/S189 a payment closes it, and it does not come back or 
   await scan(codeOf(1))
   await open()
   expect([dialog().includes('76,543.21'), asked.mock.calls.length]).toEqual([true, 1])
-  let end: (how: Paid) => void = () => {}
+  let end: ((how: Paid) => void) | undefined
   await act(async () => { void bills.pay(sale.cart.id, () => new Promise((done) => { end = done })) })
   expect([sale.payment, dialog()]).toEqual(['paying', ''])
-  await act(async () => end('back'))
+  await act(async () => end!('back'))
   await settled()
   expect([sale.payment, dialog(), asked.mock.calls.length]).toEqual([null, '', 1])
 })
