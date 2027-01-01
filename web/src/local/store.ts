@@ -35,6 +35,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { bills: 'id, state, epoch, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]' },
   // Who was in this shop lately (customer-store.ts).
   { customers: 'key' },
+  // Those that somebody added on this device (new-customer.ts).
+  { newCustomers: 'key, state' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

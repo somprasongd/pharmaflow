@@ -12,7 +12,7 @@ import type { Leaving } from '@/features/org/who'
 import { LeavingBills, UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
-import { keepAskingForReturns, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
+import { keepAskingForReturns, keepSendingCustomers, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { keepPictures } from '@/local/picture-pull'
 import { openStore } from '@/local/store'
@@ -318,6 +318,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
 
   // Also while it is locked: the server takes bills then too. Without an answer it is tried, as nobody may press anything when the net is back.
   const isDevice = state.at !== 'sign-in' && state.at !== 'asking'
+  useEffect(() => (isDevice ? keepSendingCustomers() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingEvents() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingShifts() : undefined), [isDevice])

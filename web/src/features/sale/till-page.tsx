@@ -35,7 +35,7 @@ import { SalePage, type SalePageProps } from './sale-page'
 import { ShiftDialog, type ShiftDialogProps } from './shift-dialog'
 import { TillStatus, useServer } from './till-status'
 import { broughtBack, cartNote, cutoffWords, labelNotes, leftOutWords, lostNote, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
-import { useLostLabels } from './unsent-bills'
+import { LostCustomers, useLostLabels } from './unsent-bills'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
 
@@ -273,6 +273,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} returns={areReturnsWaiting ? returns : 0} shift={ofShift} cutoff={cutoff} at={set.serverTime} onShift={canSeeShift ? seeShift : undefined} />}
       {set && seenDuty && <DutyBar {...seenDuty} onOpen={openDuty} />}
       {noDuty && <Closable title={noDuty.title} onClose={() => setNoDuty(null)}>{noDuty.text}</Closable>}
+      <LostCustomers quiet />
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} onLost={seeLost} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>

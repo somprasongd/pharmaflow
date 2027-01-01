@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sendBillsOnce, watchQueue } from '@/local/bill-send'
+import { lostCustomers } from '@/local/new-customer'
 import { lostLabels } from '@/local/sale-store'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
@@ -13,19 +14,26 @@ function seeLeft() {
   void shiftStore(opened).seeLeft().finally(() => opened.db.close())
 }
 
-const readLost = () => { try { return Number(localStorage.getItem(lostLabels)) || 0 } catch { return 0 } }
-const seeLost = () => { try { localStorage.removeItem(lostLabels) } catch { /* It was never kept then. */ } }
+const readLost = (what: string) => { try { return Number(localStorage.getItem(what)) || 0 } catch { return 0 } }
+const seeLost = (what: string) => { try { localStorage.removeItem(what) } catch { /* It was never kept then. */ } }
 /** Of how many bills labels went before the server had them, and what says that somebody knows. */
-export function useLostLabels(): [number, () => void] {
-  const [lost, setLost] = useState(readLost)
+export const useLostLabels = () => useLost(lostLabels)
+function useLost(what: string): [number, () => void] {
+  const [lost, setLost] = useState(() => readLost(what))
   useEffect(() => {
     const opened = openStore()
-    const look = () => setLost(readLost())
-    const stop = opened.watch(['printed'], look)
-    for (const its of ['storage', lostLabels]) addEventListener(its, look)
-    return () => { stop(); for (const its of ['storage', lostLabels]) removeEventListener(its, look); opened.db.close() }
-  }, [])
-  return [lost, () => { seeLost(); setLost(0) }]
+    const look = () => setLost(readLost(what))
+    const stop = opened.watch(['printed', 'newCustomers'], look)
+    for (const its of ['storage', what]) addEventListener(its, look)
+    return () => { stop(); for (const its of ['storage', what]) removeEventListener(its, look); opened.db.close() }
+  }, [what])
+  return [lost, () => { seeLost(what); setLost(0) }]
+}
+
+/** How many customers that were added here went before the server had them. Never who. */
+export function LostCustomers({ quiet = false }: { quiet?: boolean }) {
+  const [lost, see] = useLost(lostCustomers)
+  return lost > 0 && <Notice kind="warn" quiet={quiet} title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${lost.toLocaleString('en-US')} รายหายไปก่อนถึงเซิร์ฟเวอร์`} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>เบราว์เซอร์นี้ลบข้อมูลของร้านแล้ว ชื่อที่ยังไม่ได้ส่งจึงถูกลบด้วย บิลไม่ถูกลบ ถ้าลูกค้ามาอีกให้เพิ่มใหม่</Notice>
 }
 
 /** For the sign-in screen, which is also what a device shows once it was revoked. */
@@ -44,6 +52,7 @@ export function UnsentBills() {
   }, [])
   return <>{count > 0 && <Notice kind="warn" title={`มีบิล ${count.toLocaleString('en-US')} ใบที่ยังไม่ถึงเซิร์ฟเวอร์`}>บิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{left > 0 && ` · ${left.toLocaleString('en-US')} ใบเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับบิลเหล่านี้`}{count > left && ` · ${ifSame}`}</Notice>}
     {lost > 0 && <Notice kind="warn" title={title} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>{text}</Notice>}
+    <LostCustomers />
     {events.all > 0 && <Notice kind="warn" actions={events.left > 0 && <Button variant="outline" onClick={seeLeft}>รับทราบ</Button>} title={`มีรายการของรอบขาย ${events.all.toLocaleString('en-US')} รายการที่ยังไม่ถึงเซิร์ฟเวอร์`}>{!!events.returns && <p className="font-semibold">ในนี้เป็นใบคืนสินค้า {events.returns.toLocaleString('en-US')} ใบที่ยังไม่รู้ผล ห้ามจ่ายเงินคืนจนกว่าจะรู้ผล</p>}เช่น เปิดรอบ นับเงิน หรือเงินเข้า–ออก ยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{events.left > 0 && ` · ${events.left.toLocaleString('en-US')} รายการเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับ กดรับทราบแล้วไม่เตือนอีก และยังเก็บไว้`}</Notice>}</>
 }
 

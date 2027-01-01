@@ -1,6 +1,7 @@
 import { getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { first, longest, rest } from './bill-send'
 import { ofLabels } from './label-print'
+import { ofCustomers } from './new-customer'
 import { give, screenUrl, type Events, type One } from './event-give'
 import { shiftStore } from './shift-store'
 import { returnHereStore } from './return-here'
@@ -31,6 +32,8 @@ export const keepSendingShifts = (how?: How) => keepGiving(ofShifts, how)
 export const keepSendingReturns = (how?: How) => keepGiving(ofReturnsHere, how)
 /** Each after its bill. */
 export const keepSendingLabels = (how?: How) => keepGiving(ofLabels, how)
+/** They begin before the bills that name them, and no bill waits for them. */
+export const keepSendingCustomers = (how?: How) => keepGiving(ofCustomers, how)
 /** Only while somebody is here whom the server knows, as each return is of a person. */
 export const keepAskingForReturns = (how?: How) => keepGiving(ofReturns, how)
 function keepGiving<Its extends One>({ url, lock, of, isInOrder, atMost = most }: Kind<Its>, { opened = openStore(), within = patience }: How = {}) {
@@ -109,7 +112,7 @@ export async function sendLast(within = 5_000, opened = openStore()) {
     if ('is' in its) return
     for (let i = 0; i < its.length && !signal.aborted; i += atMost) if (typeof (await give(url, store, its.slice(i, i + atMost), signal)) === 'string') return
   }
-  await Promise.race([Promise.all([all(ofScreen), all(ofShifts), all(ofReturnsHere), all(ofLabels)]), new Promise((done) => signal.addEventListener('abort', done))])
+  await Promise.race([Promise.all([all(ofScreen), all(ofShifts), all(ofReturnsHere), all(ofLabels), all(ofCustomers)]), new Promise((done) => signal.addEventListener('abort', done))])
   opened.db.close()
 }
 
