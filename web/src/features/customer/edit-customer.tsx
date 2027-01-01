@@ -1,22 +1,20 @@
 import type { Customer } from '@/api/api.gen.schemas'
 import { changeCustomer, findCustomers } from '@/api/customer'
-import { inTime, plainText, resultOf, withDigits } from '@/ui/answers'
+import { inTime, plainText, resultOf } from '@/ui/answers'
 import { EditForm, type Doubt } from '@/ui/edit-form'
 import { TextField } from '@/ui/form-fields'
+import { phoneOf } from './phone'
 
 const names = { name: 'ชื่อ', phone: 'เบอร์' }
 type Typed = Record<keyof typeof names, string>
 
 /** What was typed, as the server keeps it (clean in internal/modules/customer/customer.go). Only to compare: the server decides. */
-function asKept(field: keyof Typed, typed: string) {
-  const text = plainText(typed)
-  return field === 'name' ? text : withDigits(text).replace(/[\s\-–().]/g, '').replace(/^\+660*/, '0').replace(/^\+/, '')
-}
+const asKept = (field: keyof Typed, typed: string) => (field === 'name' ? plainText(typed) : phoneOf(typed))
 
 /** Whether another file has this phone. That is no error: a family shares one. */
 async function doubt({ phone }: Typed, seen: Customer): Promise<Doubt | undefined> {
-  const digits = asKept('phone', phone)
-  if (digits === (seen.phone ?? '') || digits.length < 9) return undefined // what is no whole phone the server refuses by itself
+  const digits = phoneOf(phone)
+  if (phone === seen.phone || digits === seen.phone || digits.length < 9) return undefined // what is no whole phone the server refuses by itself
   const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
   if (answer?.status !== 200) return { kind: 'block', title: 'ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้', lines: [resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การแก้แฟ้มต้องต่อกับเซิร์ฟเวอร์'] }
   const { customers, isMore } = answer.data

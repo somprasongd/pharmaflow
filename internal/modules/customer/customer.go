@@ -8,6 +8,7 @@ package customer
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -38,9 +39,8 @@ const (
 	longestName  = 200 // letters. The database has the same limits
 	onList       = 20
 	onFile       = 50 // changes
-	leastLetters = 2
-	leastDigits  = 4
-	endOfPhone   = 4 // digits on a list. The whole phone is in the file
+	leastLetters = 2  // of one word
+	endOfPhone   = 4  // digits on a list, and enough to search for. The whole phone is in the file
 )
 
 var (
@@ -51,10 +51,14 @@ var (
 
 	onlyDigits = regexp.MustCompile(`^[0-9]+$`)
 	wholePhone = regexp.MustCompile(`^[0-9]{9,15}$`)
+	// 66 without a plus, or 0066, before all digits of a phone at a place or of a mobile one. And a mobile one that lacks its 0.
+	withCountry = regexp.MustCompile(`^(?:00)?660?([2-57][0-9]{7}|[689][0-9]{8})$`)
+	withoutZero = regexp.MustCompile(`^[689][0-9]{8}$`)
 )
 
-// digitsOf is a phone, or a part of one, without what people write between the digits. Not ok: there is something else in it.
-func digitsOf(typed string) (digits string, ok bool) {
+// digitsOf is a phone, or a part of one, without what people write between the digits. isAbroad: a plus and the number of a country before it that
+// is not Thailand. Not ok: there is something else in it.
+func digitsOf(typed string) (digits string, isAbroad, ok bool) {
 	digits = strings.Map(func(r rune) rune {
 		switch {
 		case r >= '๐' && r <= '๙':
@@ -65,10 +69,26 @@ func digitsOf(typed string) (digits string, ok bool) {
 		return r
 	}, typed)
 	if home, isThai := strings.CutPrefix(digits, "+66"); isThai {
-		digits = "0" + strings.TrimLeft(home, "0") // one phone is always the same digits
+		digits = "0" + strings.TrimLeft(home, "0")
+	} else {
+		digits, isAbroad = strings.CutPrefix(digits, "+")
 	}
-	digits = strings.TrimPrefix(digits, "+")
-	return digits, onlyDigits.MatchString(digits)
+	return digits, isAbroad, onlyDigits.MatchString(digits)
+}
+
+// phoneOf is how a phone is kept, so that one phone of Thailand is always the same digits. What it cannot tell stays as it was typed.
+// phoneOf in web/src/features/customer/phone.ts is the same.
+func phoneOf(digits string, isAbroad bool) string {
+	if isAbroad {
+		return digits
+	}
+	if thai := withCountry.FindStringSubmatch(digits); thai != nil {
+		return "0" + thai[1]
+	}
+	if withoutZero.MatchString(digits) {
+		return "0" + digits
+	}
+	return digits
 }
 
 // clean makes what was typed what is saved, and says everything that is wrong at once.
@@ -77,13 +97,14 @@ func clean(typedName string, typedPhone *string) (name string, phone *string, er
 	kept, ok := org.Detail(&typedName, longestName)
 	if !ok || kept == nil {
 		wrong = append(wrong, problem.Field{Name: "name", Message: "ใส่ชื่อลูกค้า ไม่เกิน 200 ตัวอักษร"})
-	} else if _, isPhone := digitsOf(*kept); isPhone {
+	} else if _, _, isPhone := digitsOf(*kept); isPhone {
 		wrong = append(wrong, problem.Field{Name: "name", Message: "ใส่ชื่อ ไม่ใช่เบอร์ เบอร์อยู่อีกช่อง"})
 	}
 	phone, ok = org.Detail(typedPhone, 100)
 	if phone != nil {
-		*phone, ok = digitsOf(*phone)
-		ok = ok && wholePhone.MatchString(*phone)
+		digits, isAbroad, isPhone := digitsOf(*phone)
+		*phone = phoneOf(digits, isAbroad)
+		ok = isPhone && wholePhone.MatchString(*phone)
 	}
 	if !ok {
 		wrong = append(wrong, problem.Field{Name: "phone", Message: "ใส่เบอร์เป็นตัวเลข 9 ถึง 15 หลัก หรือเว้นว่างถ้าไม่ทราบ"})
@@ -139,6 +160,11 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 			return err
 		}
 		now, err := q.ReadCustomer(ctx, key)
+		if err == nil && phone != nil && now.Phone != nil {
+			if digits, _, _ := digitsOf(*in.Phone); digits == *now.Phone {
+				phone = now.Phone // as the file shows it: one of another country has no plus there
+			}
+		}
 		switch {
 		case db.NoRow(err):
 			return errNoCustomer
@@ -157,22 +183,29 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 }
 
 func (s *Service) find(ctx context.Context, who db.Actor, typed string) (out customerapi.CustomersFound, err error) {
-	ask := customerdb.FindCustomersParams{Words: []string{}, Most: onList + 1}
+	ask := customerdb.FindCustomersParams{Phones: []string{}, Words: []string{}, Most: onList + 1}
 	q, ok := org.Detail(&typed, 100)
 	if !ok || q == nil {
 		q = new("")
 	}
-	digits, isPhone := digitsOf(*q)
-	if isPhone {
-		ask.Digits = digits
-	} else {
+	switch digits, isAbroad, isPhone := digitsOf(*q); {
+	case !isPhone:
 		ask.Words = strings.Fields(*q)
+		ok = slices.ContainsFunc(ask.Words, func(word string) bool { return utf8.RuneCountInString(word) >= leastLetters })
+	case len(digits) == endOfPhone:
+		ask.Ending = digits
+	default: // also as it was typed: a phone of another country may be kept like that
+		ask.Phones = []string{digits, phoneOf(digits, isAbroad)}
+		ok = wholePhone.MatchString(digits)
 	}
-	if isPhone && len(digits) < leastDigits || !isPhone && utf8.RuneCountInString(strings.Join(ask.Words, "")) < leastLetters {
-		return out, problem.Wrong(problem.Field{Name: "q", Message: "พิมพ์ชื่ออย่างน้อย 2 ตัวอักษร หรือเบอร์อย่างน้อย 4 หลัก ไม่เกิน 100 ตัวอักษร"})
+	if !ok {
+		return out, problem.Wrong(problem.Field{Name: "q", Message: "พิมพ์ชื่อที่มีคำยาวอย่างน้อย 2 ตัวอักษร เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์ ไม่เกิน 100 ตัวอักษร"})
 	}
 	var rows []customerdb.FindCustomersRow
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) (err error) {
+		if err := org.StillMay(ctx, r, org.ViewCustomers); err != nil {
+			return err
+		}
 		rows, err = customerdb.New(r).FindCustomers(ctx, ask)
 		return err
 	}); err != nil {
@@ -191,6 +224,9 @@ func (s *Service) find(ctx context.Context, who db.Actor, typed string) (out cus
 // open is a command: who looked at which file is saved first, or nobody sees it.
 func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out customerapi.Customer, err error) {
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
+			return err
+		}
 		row, err := customerdb.New(tx).ReadCustomer(ctx, key)
 		if db.NoRow(err) {
 			return errNoCustomer

@@ -43,13 +43,15 @@ func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) (int64
 
 const findCustomers = `-- name: FindCustomers :many
 select c.key, c.name, c.phone from customer.customer c
-where case when $1::text <> '' then strpos(c.phone, $1::text) > 0
-  else not exists (select from unnest($2::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
-order by lower(c.name), c.id limit $3::integer
+where case when cardinality($1::text[]) > 0 then c.phone = any ($1::text[])
+  when $2::text <> '' then right(c.phone, 4) = $2::text
+  else not exists (select from unnest($3::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
+order by lower(c.name), c.id limit $4::integer
 `
 
 type FindCustomersParams struct {
-	Digits string
+	Phones []string
+	Ending string
 	Words  []string
 	Most   int32
 }
@@ -60,9 +62,14 @@ type FindCustomersRow struct {
 	Phone *string
 }
 
-// By name. words: each is in the name, whatever its spaces. digits: a part of the phone instead of those.
+// By name. words: each is in the name, whatever its spaces. Instead of those, phones: one of these is the whole phone, or ending: its last 4 digits.
 func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([]FindCustomersRow, error) {
-	rows, err := q.db.Query(ctx, findCustomers, arg.Digits, arg.Words, arg.Most)
+	rows, err := q.db.Query(ctx, findCustomers,
+		arg.Phones,
+		arg.Ending,
+		arg.Words,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
