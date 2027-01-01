@@ -143,6 +143,14 @@ test('CUS-01/S11 a file says what it does not know', async () => {
   expect(facts()).toMatchObject({ เบอร์: 'ไม่ทราบ' })
 })
 
+test('CUS-02/S43 a file says that only the till told who added it', async () => {
+  replies[`/api/customers/${files[0]!.key}`] = [{ status: 200, body: { ...files[0], hasOlderChanges: false, addedAt: '2027-01-01T03:00:00Z', addedBy: null, addedBySaid: 'สมมติ สอง' } }]
+  await open()
+  await search('สมมติ')
+  await push('ลูกค้าสมมติ ก')
+  expect(facts()).toMatchObject({ เพิ่มโดย: 'สมมติ สอง ตามที่เครื่องขายบอก' })
+})
+
 test('CUS-01/S12 a customer without a phone is added with the keyboard, and the file opens', async () => {
   await open()
   await push('เพิ่มลูกค้า')
