@@ -68,31 +68,41 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 	return out, err
 }
 
+// sameHeld is stock.same_held of each of these lots, without those that were held and of which somebody has released what came in their place. Everybody asks here.
+func (s *Service) sameHeld(ctx context.Context, r db.Reader, lots []int64) ([]stockdb.SameHeldRow, error) {
+	pairs, err := stockdb.New(r).SameHeld(ctx, stockdb.SameHeldParams{Shop: r.Actor().Shop, Lots: lots})
+	if err != nil {
+		return nil, err
+	}
+	were := []int64{}
+	for _, p := range pairs {
+		if !p.IsNow {
+			were = append(were, p.Lot)
+		}
+	}
+	released, err := s.releasedLater(ctx, r, were)
+	return slices.DeleteFunc(pairs, func(p stockdb.SameHeldRow) bool { return !p.IsNow && released[p.Lot] }), err
+}
+
 // movesOfSame gives why the other lots that say the same are kept apart, or were when their receipt was voided: up to movesOfHeld of each, and whether there are more. What customers brought back comes last, as it never stops after a recall. Without any such lot there is nothing.
 func (s *Service) movesOfSame(ctx context.Context, r db.Reader, lots []int64) (all map[int64][]stockapi.LotMove, hasMore map[int64]bool, err error) {
-	pairs, err := stockdb.New(r).SameHeld(ctx, stockdb.SameHeldParams{Shop: r.Actor().Shop, Lots: lots})
+	pairs, err := s.sameHeld(ctx, r, lots)
 	if err != nil || len(pairs) == 0 {
 		return nil, nil, err
 	}
 	others := []int64{}
 	for _, p := range pairs {
-		if !slices.Contains(others, p.Lot) {
-			others = append(others, p.Lot)
-		}
+		others = append(others, p.Lot)
 	}
-	released, err := s.releasedLater(ctx, r, others)
-	if err != nil {
-		return nil, nil, err
-	}
-	moves, err := s.movesOf(ctx, r, others, nil, movesOfHeld+1, true)
+	slices.Sort(others)
+	moves, err := s.movesOf(ctx, r, slices.Compact(others), nil, movesOfHeld+1, true)
 	if err != nil {
 		return nil, nil, err
 	}
 	all, hasMore = map[int64][]stockapi.LotMove{}, map[int64]bool{}
 	for _, p := range pairs {
-		if its := moves[p.Lot]; p.IsNow || !released[p.Lot] {
-			all[p.Of], hasMore[p.Of] = append(all[p.Of], its[:min(len(its), movesOfHeld)]...), hasMore[p.Of] || len(its) > movesOfHeld
-		}
+		its := moves[p.Lot]
+		all[p.Of], hasMore[p.Of] = append(all[p.Of], its[:min(len(its), movesOfHeld)]...), hasMore[p.Of] || len(its) > movesOfHeld
 	}
 	if err := s.explain(ctx, r, all); err != nil {
 		return nil, nil, err

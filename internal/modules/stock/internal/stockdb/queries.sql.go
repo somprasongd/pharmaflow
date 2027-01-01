@@ -2334,11 +2334,10 @@ func (q *Queries) ReadBackorder(ctx context.Context, arg ReadBackorderParams) ([
 
 const readFills = `-- name: ReadFills :many
 select m.id, b.id as backorder_id, coalesce(m.filled_by, '')::text as filled_by, m.lot_id, (-m.qty_delta)::integer as qty, m.created_at, m.created_by, b.ref, b.product_id, b.sold_at,
-  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held, o.is_held::boolean as is_same_held, o.were_held::bigint[] as were_held,
+  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held,
   coalesce(v.qty_delta, 0)::integer as undone, v.created_at as undone_at, v.created_by as undone_by, (u.fill_id is not null)::boolean as is_by_hand, coalesce(u.reason, '')::text as reason
 from stock.stock_movement m join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   cross join lateral (select coalesce(bool_and(s.status <> 'sellable'), false) as is_held from stock.stock_balance s where s.shop_id = m.shop_id and s.lot_id = m.lot_id and s.qty > 0) h
-  cross join lateral (select coalesce(bool_or(e.is_now), false) as is_held, coalesce(array_agg(e.lot_id) filter (where not e.is_now), '{}') as were_held from stock.same_held(m.shop_id, m.lot_id) e) o
   left join stock.stock_movement v on v.shop_id = m.shop_id and v.backorder_id = m.backorder_id and v.filled_by = m.filled_by and v.type = 'void'
   left join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id
 where m.shop_id = $1::bigint and m.backorder_id is not null and m.type = 'sale' and ($2::bigint is null or m.id = $2::bigint) and ($3::bigint is null or m.id < $3::bigint)
@@ -2368,8 +2367,6 @@ type ReadFillsRow struct {
 	Expires     string
 	IsExpired   bool
 	IsHeld      bool
-	IsSameHeld  bool
-	WereHeld    []int64
 	Undone      int32
 	UndoneAt    pgtype.Timestamptz
 	UndoneBy    *int64
@@ -2378,7 +2375,7 @@ type ReadFillsRow struct {
 }
 
 // What filled backorders, the newest first, and what was undone of it since: by_hand with one of stock.backorder_undo, and otherwise because the receipt of the lot was voided. is_held: all that is left of the lot is kept apart or waits
-// to be destroyed. is_same_held, were_held: the other lots of stock.same_held, of which that is so now, or was. An empty text: not known. All products when none are named.
+// to be destroyed. An empty text: not known. All products when none are named.
 func (q *Queries) ReadFills(ctx context.Context, arg ReadFillsParams) ([]ReadFillsRow, error) {
 	rows, err := q.db.Query(ctx, readFills,
 		arg.Shop,
@@ -2409,8 +2406,6 @@ func (q *Queries) ReadFills(ctx context.Context, arg ReadFillsParams) ([]ReadFil
 			&i.Expires,
 			&i.IsExpired,
 			&i.IsHeld,
-			&i.IsSameHeld,
-			&i.WereHeld,
 			&i.Undone,
 			&i.UndoneAt,
 			&i.UndoneBy,
@@ -2481,6 +2476,7 @@ type SameHeldRow struct {
 	IsNow bool
 }
 
+// Only for Service.sameHeld, which leaves out what somebody has released since.
 func (q *Queries) SameHeld(ctx context.Context, arg SameHeldParams) ([]SameHeldRow, error) {
 	rows, err := q.db.Query(ctx, sameHeld, arg.Lots, arg.Shop)
 	if err != nil {
