@@ -2014,30 +2014,47 @@ func (q *Queries) LastSeries(ctx context.Context, arg LastSeriesParams) (LastSer
 }
 
 const lineCosts = `-- name: LineCosts :many
-select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
+select l.sale_id, l.id, l.qty_base, coalesce(sum(t.qty_base), 0)::integer as taken, coalesce(sum(t.qty_base) filter (where t.unit_cost is not null), 0)::integer as known,
+  coalesce(trim_scale(sum(t.qty_base * t.unit_cost))::text, '0')::text as cost
 from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
-where l.shop_id = $1::bigint and l.sale_id = $2 group by l.shop_id, l.id order by l.position
+where l.shop_id = $1::bigint and l.sale_id = any ($2::bigint[]) group by l.shop_id, l.id order by l.sale_id, l.position
 `
 
 type LineCostsParams struct {
-	Shop int64
-	Sale int64
+	Shop  int64
+	Sales []int64
 }
 
-// What all of each line cost, in satang. An empty text: the cost of a part of it is not known, such as of what the lots lacked.
-func (q *Queries) LineCosts(ctx context.Context, arg LineCostsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, lineCosts, arg.Shop, arg.Sale)
+type LineCostsRow struct {
+	SaleID  int64
+	ID      int64
+	QtyBase *int32
+	Taken   int32
+	Known   int32
+	Cost    string
+}
+
+// What the lots of each line of these bills cost when it was sold, in satang. taken: how many came from lots, and known: from those with a cost. Only for CostsNow.
+func (q *Queries) LineCosts(ctx context.Context, arg LineCostsParams) ([]LineCostsRow, error) {
+	rows, err := q.db.Query(ctx, lineCosts, arg.Shop, arg.Sales)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []LineCostsRow
 	for rows.Next() {
-		var cost string
-		if err := rows.Scan(&cost); err != nil {
+		var i LineCostsRow
+		if err := rows.Scan(
+			&i.SaleID,
+			&i.ID,
+			&i.QtyBase,
+			&i.Taken,
+			&i.Known,
+			&i.Cost,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, cost)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

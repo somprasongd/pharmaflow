@@ -481,6 +481,15 @@ type BillCheck struct {
 	ServerTotalSatang *int64 `json:"serverTotalSatang"`
 }
 
+// BillCostPart In the base unit. Both are 0 when the cost is not known
+type BillCostPart struct {
+	// LaterQty How many got their lot, and with it their cost, from a receipt after the sale
+	LaterQty int32 `json:"laterQty"`
+
+	// ReturnedQty How many came back before they had a lot. They are not in the cost
+	ReturnedQty int32 `json:"returnedQty"`
+}
+
 // BillDetails defines model for BillDetails.
 type BillDetails struct {
 	// Asked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for
@@ -489,7 +498,10 @@ type BillDetails struct {
 	// Bill Null is not known. The names are as in BillQueueEntry
 	Bill BillInList `json:"bill"`
 
-	// Costs Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs
+	// CostParts What to say about each of costs. There when costs is
+	CostParts *[]BillCostPart `json:"costParts,omitempty"`
+
+	// Costs Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs
 	Costs    *[]*string    `json:"costs,omitempty"`
 	Lines    []BillLine    `json:"lines"`
 	Payments []BillPayment `json:"payments"`
