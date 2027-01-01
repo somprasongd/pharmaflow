@@ -427,6 +427,7 @@ test('POS-02/S185 whoever sells on, and another day, has no day on a box that so
   for (const [cart, at] of [[gone, its], [sellAs(gone, other), other], [gone, looks(tomorrow)], [{ ...gone, changedAt: null }, its]] as const) expect(boxOf(cart, at)).toEqual(['2026-01-31', true, false])
   const last = ok(setBoxDay(cartOf([[1, 1]], its), its, 1, its.today)) // may be sold until the end of today
   expect([boxOf(last, its), boxOf(last, looks(tomorrow))]).toEqual([[its.today, false, true], [its.today, true, false]])
+  expect(boxOf(sellAs(last, other), other), 'it still allows the box today, so whoever sells on looks at it again').toEqual([null, false, true])
   // Who sells on reads the box again, and types what it says.
   expect(boxOf(ok(setBoxDay(sellAs(gone, other), other, 1, '2027-05-31')), other)).toEqual(['2027-05-31', false, true])
 })

@@ -483,6 +483,13 @@ type BackorderUndoRequest struct {
 // BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
 type BackorderWhy string
 
+// CostOfLot defines model for CostOfLot.
+type CostOfLot struct {
+	// Cost Only there for who may see costs (view-cost)
+	Cost LotCost `json:"cost"`
+	Id   int64   `json:"id"`
+}
+
 // EmptyLotPage defines model for EmptyLotPage.
 type EmptyLotPage struct {
 	// Lots Each with nothing in any part, and without cost
@@ -685,6 +692,11 @@ type LotCorrection struct {
 type LotCost struct {
 	// PerUnit Satang for one of the base unit as text, up to 6 decimals, such as 33.333333. Null: not known, which is not 0
 	PerUnit *string `json:"perUnit"`
+}
+
+// LotCosts defines model for LotCosts.
+type LotCosts struct {
+	Lots []CostOfLot `json:"lots"`
 }
 
 // LotField defines model for LotField.
@@ -966,6 +978,12 @@ type ListHeldLotsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListLotCostsParams defines parameters for ListLotCosts.
+type ListLotCostsParams struct {
+	// Ids The ids of the lots with a comma between them, such as 1,2. Up to 50
+	Ids string `form:"ids" json:"ids"`
+}
+
 // GetLotParams defines parameters for GetLot.
 type GetLotParams struct {
 	// Before next of the answer before
@@ -1046,6 +1064,9 @@ type ServerInterface interface {
 	// ListHeldLots The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
 	// (GET /api/held-lots)
 	ListHeldLots(c fiber.Ctx, params ListHeldLotsParams) error
+	// ListLotCosts What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it
+	// (GET /api/lot-costs)
+	ListLotCosts(c fiber.Ctx, params ListLotCostsParams) error
 	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
 	GetLot(c fiber.Ctx, id Id, params GetLotParams) error
@@ -1532,6 +1553,43 @@ func (siw *ServerInterfaceWrapper) ListHeldLots(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListLotCosts operation middleware
+func (siw *ServerInterfaceWrapper) ListLotCosts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLotCostsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ids", query, &params.Ids, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ids: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListLotCosts(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetLot operation middleware
 func (siw *ServerInterfaceWrapper) GetLot(c fiber.Ctx) error {
 
@@ -1843,6 +1901,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/products/:id/empty-lots", wrapper.ListEmptyLots)
 
 	router.Get(options.BaseURL+"/api/product-balances", wrapper.ListProductBalances)
+
+	router.Get(options.BaseURL+"/api/lot-costs", wrapper.ListLotCosts)
 
 	router.Get(options.BaseURL+"/api/expiring-lots", wrapper.ListExpiringLots)
 
@@ -2201,6 +2261,35 @@ func (response ListHeldLotsdefaultJSONResponse) VisitListHeldLotsResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ListLotCostsRequestObject struct {
+	Params ListLotCostsParams
+}
+
+type ListLotCostsResponseObject interface {
+	VisitListLotCostsResponse(ctx fiber.Ctx) error
+}
+
+type ListLotCosts200JSONResponse LotCosts
+
+func (response ListLotCosts200JSONResponse) VisitListLotCostsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListLotCostsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListLotCostsdefaultJSONResponse) VisitListLotCostsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetLotRequestObject struct {
 	Id     Id `json:"id"`
 	Params GetLotParams
@@ -2460,6 +2549,9 @@ type StrictServerInterface interface {
 	// ListHeldLots The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
 	// (GET /api/held-lots)
 	ListHeldLots(ctx context.Context, request ListHeldLotsRequestObject) (ListHeldLotsResponseObject, error)
+	// ListLotCosts What one of some lots cost, such as those that a bill is about to take. A device asks as somebody looks and keeps none of it
+	// (GET /api/lot-costs)
+	ListLotCosts(ctx context.Context, request ListLotCostsRequestObject) (ListLotCostsResponseObject, error)
 	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
 	GetLot(ctx context.Context, request GetLotRequestObject) (GetLotResponseObject, error)
@@ -2826,6 +2918,33 @@ func (sh *strictHandler) ListHeldLots(ctx fiber.Ctx, params ListHeldLotsParams) 
 		return err
 	} else if validResponse, ok := response.(ListHeldLotsResponseObject); ok {
 		if err := validResponse.VisitListHeldLotsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListLotCosts operation middleware
+func (sh *strictHandler) ListLotCosts(ctx fiber.Ctx, params ListLotCostsParams) error {
+	var request ListLotCostsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListLotCosts(ctx.Context(), request.(ListLotCostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLotCosts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListLotCostsResponseObject); ok {
+		if err := validResponse.VisitListLotCostsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
