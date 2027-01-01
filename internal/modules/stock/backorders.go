@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -22,7 +21,7 @@ const backordersOnPage = 50
 var errBackorderPage = problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 
 // whys are in the order in which the first one that is true is told, as BackorderWhy in openapi.yaml.
-var whys = []stockapi.BackorderWhy{stockapi.BackorderWhyMerged, stockapi.BackorderWhyNotReceived, stockapi.BackorderWhyOnlyHeld, stockapi.BackorderWhyNamedOtherLot, stockapi.BackorderWhyNamedLotWasHeld, stockapi.BackorderWhyBoxDayDiffers, stockapi.BackorderWhyLotDayUnknown,
+var whys = []stockapi.BackorderWhy{stockapi.BackorderWhyMerged, stockapi.BackorderWhyNotReceived, stockapi.BackorderWhyOnlyHeld, stockapi.BackorderWhyUndoneByHand, stockapi.BackorderWhyNamedOtherLot, stockapi.BackorderWhyNamedLotWasHeld, stockapi.BackorderWhyBoxDayDiffers, stockapi.BackorderWhyLotDayUnknown,
 	stockapi.BackorderWhyExpiredBeforeSale, stockapi.BackorderWhyReceivedAfterSale, stockapi.BackorderWhyNotEnough, stockapi.BackorderWhyFitsNow}
 
 // Bills gives the bill of each of these lines of bills, by Sale.Ref: nothing of one that the caller of the request may not open.
@@ -35,7 +34,7 @@ type Bill struct {
 
 // Naming is the service that also tells which bill a backorder is of. Bills belong to a module that this one does not know.
 func (s *Service) Naming(bills Bills) *Service {
-	return &Service{s.db, s.returns, s.sources, bills, s.back}
+	return &Service{s.db, s.returns, s.sources, bills, s.back, s.receipts}
 }
 
 // waitingOne is a backorder, and why it still is one.
@@ -154,13 +153,9 @@ func (s *Service) backorders(ctx context.Context, who db.Actor, p stockapi.ListB
 			return err
 		}
 		if p.Q != nil {
-			shelf, err := catalog.OnShelf(ctx, r, products)
-			if err != nil {
+			if products, err = called(ctx, r, products, *p.Q); err != nil {
 				return err
 			}
-			products = slices.DeleteFunc(products, func(id int64) bool {
-				return slices.ContainsFunc(strings.Fields(*p.Q), func(word string) bool { return !strings.Contains(plain(shelf[id].TradeName), plain(word)) })
-			})
 		}
 		all, err := waitingNow(ctx, r, products)
 		if err != nil {
