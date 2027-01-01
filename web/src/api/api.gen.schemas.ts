@@ -821,6 +821,8 @@ export interface BillAddedProduct {
   productId?: number;
   /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
   nextWhys: string[];
+  /** true: canMerge, and the barcode that the device sent is now that of a drug or of what may be one. So once it is split again it waits for a pharmacist */
+  isBarcodeOfDrug?: boolean;
   makesOther?: BillMadeProduct;
   mergedInto?: BillMainProduct;
 }
@@ -835,6 +837,8 @@ export interface BillLineCheck {
   serverDiscountSatang: number | null;
   /** The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode */
   hasBarcode?: string;
+  /** Of a line whose product somebody made from a bill: the name of the drug, or of what may be one, that had the barcode then. It may have it no more */
+  barcodeOfDrug?: string;
   /** What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known */
   kindNow?: string;
   /** The same of its legal class. Not there also when it is no drug */
@@ -1723,7 +1727,7 @@ export const LabelLineField = {
 
 export interface PrintedLabel {
   /**
-     * That of BillLine. Null: it was taken out of the cart after it was printed
+     * That of BillLine. Null: it was taken out of the cart after it was printed, or nobody can tell which line it became
      * @nullable
      */
   line: number | null;
@@ -3258,6 +3262,8 @@ export interface MergedProduct {
   mergedBy: string | null;
   /** true: only who may classify drugs can split them */
   needsClassifier: boolean;
+  /** true: by itself it cannot be sold until a pharmacist confirms it */
+  needsPharmacist: boolean;
   /** true: by itself it is sold as something that is no drug, also when the main product is one */
   isNoDrug: boolean;
   /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */

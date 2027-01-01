@@ -14,7 +14,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { CloseEntry, type Came } from './close-entry'
 import { entryName, factsOf, hasRecorded, isOnlyReturns, isOnlyUnchecked, whysOf, wordsIn } from './queue-entry'
 
-type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean }
+type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean; /** Not there for who may not open the page of bills. */ onBill?: ((id: number) => void) | undefined }
 
 /** What people have to look at about the bills of this shop (docs/design/06-offline-printing.md section 2). */
 export function BillQueue(props: Props) {
@@ -30,7 +30,7 @@ export function BillQueue(props: Props) {
   return <Page title={props.title}><Empty icon={Lock}><p className="font-semibold">คุณไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว จึงดูคิวตรวจบิลไม่ได้</p><p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p></Empty></Page>
 }
 
-function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void }) {
+function Queue({ title, seesCosts, onBill, onNoRight }: Props & { onNoRight: () => void }) {
   const client = useQueryClient()
   const said = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(said)
@@ -89,7 +89,7 @@ function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void 
       {error && <Notice kind={entries ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>ลองใหม่</Button>}>{entries ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดคิวตรวจบิลไม่ได้ จึงไม่ทราบว่ามีรายการหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void fetchNextPage()}>ดูเพิ่ม</Button></div>}
       {open && (
-        <CloseEntry entry={open} seesCosts={seesCosts} mayClose={!seesOnlyOwn} onFind={find} onOnlyOwn={() => setSeesOnlyOwn(true)} onNoRight={onNoRight} onClose={close}
+        <CloseEntry entry={open} seesCosts={seesCosts} onBill={onBill} mayClose={!seesOnlyOwn} onFind={find} onOnlyOwn={() => setSeesOnlyOwn(true)} onNoRight={onNoRight} onClose={close}
           focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} />
       )}
     </Page>

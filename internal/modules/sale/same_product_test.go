@@ -167,6 +167,11 @@ func TestTheBarcodeOfAnotherDrug(t *testing.T) {
 	a, b := fresh(1, "2000000000046"), fresh(2, "2000000000046")
 	s.next(t, 1, 1, a)
 	s.next(t, 1, 2, b)
+	ofDrug := func(bill int64) string {
+		its := s.details(t, manager, bill).Lines[0].Check
+		return fmt.Sprint(its.AddedProduct != nil && its.AddedProduct.IsBarcodeOfDrug, " ", body(its.BarcodeOfDrug))
+	}
+	equal(t, "POS-03/S236 before it is merged", ofDrug(1), "true null")
 	equal(t, "POS-03/S230 who may not give a class", s.sameAs(t, by(15), 1, 1, isOf(2, 3)), "pharmacist_only")
 	if got := s.next(t, 1, 3, a); !strings.Contains(got, NewBarcodeOfDrug) {
 		t.Errorf("POS-03/S230 the next bill: %s", got)
@@ -182,6 +187,7 @@ func TestTheBarcodeOfAnotherDrug(t *testing.T) {
 		if got := s.next(t, 1, i+5, p); !strings.HasPrefix(got, "1 ") || !strings.Contains(got, NewBarcodeOfDrug) || fmt.Sprint(said) != "["+NewBarcodeOfDrug+"]" {
 			t.Errorf("POS-03/S235 split again: %s, and the page says %v", got, said)
 		}
+		equal(t, "POS-03/S236 the bill names the drug", ofDrug(int64(i+5)), `false "Made-up A"`)
 	}
 	var own, unit int64
 	if _, err := fmt.Sscan(s.rows(t, "select product_id || ' ' || u.id from catalog.till_product t join catalog.product_unit u using (product_id) where t.name = '"+b.Name+"'"), &own, &unit); err != nil {
