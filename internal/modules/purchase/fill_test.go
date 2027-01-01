@@ -207,6 +207,7 @@ const undoFills = "insert into stock.stock_movement (shop_id, lot_id, status, ty
 
 func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	hold := "update stock.backorder set box_expires_on = '2099-01-31'" // so no receipt fills it, and each can be cancelled
+	twoDays := hold + "; update stock.backorder set product_id = 1, sold_at = sold_at + interval '9 days' where product_id = 2"
 	late := billOf(tablets(5, 500))
 	late.ReceivedOn = new("2026-02-02")
 	lateTwo := billOf(tablets(2, 200))
@@ -226,7 +227,10 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 		{"only what it filled was undone", "", []any{[3]int32{1, 4, 4}, billOf(tablets(8, 800)), undoFills, billOf(tablets(9, 900))}, "[{1 2}] [{1 2}]"},
 		{"from a lot that is kept apart", hold + ", why = 'lot_held', claimed_lot = 99", []any{[3]int32{1, 4, 4}, billOf(tablets(5, 500))}, "[]"},
 		{"the goods came after the sale", hold, []any{[3]int32{1, 4, 4}, late, billOf(tablets(5, 500))}, "[] [{1 4}]"},
-		{"what was sold last came back first", hold + "; update stock.backorder set product_id = 1, sold_at = sold_at + interval '9 days' where product_id = 2", []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), lateTwo, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] []"},
+		{"what was sold last came back first", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), lateTwo, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] []"},
+		{"one is cancelled, and a later one fits only what was sold last", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), billOf(tablets(2, 200)), 1, lateTwo, 2, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] [{1 2}] [{1 2}]"},
+		{"one that said a part of it is cancelled", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(1, 100)), billOf(tablets(3, 300)), 1, lateTwo, billOf(tablets(5, 500))}, "[{1 1}] [{1 3}] [{1 1}] []"},
+		{"one is cancelled, and the others came after what it was for", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), lateTwo, 1, lateTwo, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] [] [{1 2}]"},
 		{"all of it may be sold", hold, []any{[3]int32{1, 4, 0}, billOf(tablets(5, 500))}, "[]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
