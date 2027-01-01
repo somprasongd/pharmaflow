@@ -163,13 +163,14 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 }
 
 const listMerged = `-- name: ListMerged :many
-select m.id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
+select m.id, m.customer_id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
 from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id
 where m.into_id = $1 and m.undone_at is null order by m.id
 `
 
 type ListMergedRow struct {
 	ID          int64
+	CustomerID  int64
 	Key         pgtype.UUID
 	Name        string
 	Phone       *string
@@ -190,6 +191,7 @@ func (q *Queries) ListMerged(ctx context.Context, id int64) ([]ListMergedRow, er
 		var i ListMergedRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.CustomerID,
 			&i.Key,
 			&i.Name,
 			&i.Phone,
