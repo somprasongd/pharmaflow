@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelWritten, OwnLine, OwnRevision, OwnText, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelWritten, OwnLine, OwnRevision, OwnText, OwnWarned, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { LabelPreview } from '@/features/sale/label-paper'
 import { Round } from '@/ui/round'
 import { choose, click, described, mount, press, scan, settled, until } from '@/ui/testing'
@@ -13,7 +13,7 @@ import type { Right } from './menu'
 const line = (field: OwnLine['field'], text: string, rest: Partial<OwnLine> = {}): OwnLine => ({ field, text, phrase: null, numbers: [], ...rest })
 const phrase = { phrase: 'PHR-1', numbers: [{ mark: 'n', value: '½' }] }
 const text = (rest: Partial<OwnText> = {}): OwnText => ({ name: 'ฉลากร้านสมมติ', audience: 'adult', minAgeMonths: 144, maxAgeMonths: null, lines: [line('dose', 'ขนาดสมมติ ½', phrase), line('warning', 'เตือนสมมติ')], ...rest })
-const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k1', text: text(), isAccepted: true, isWithdrawn: false, copied: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: '2026-12-28T03:00:00Z', decidedBy: null, ...rest })
+const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k1', text: text(), isAccepted: true, isWithdrawn: false, copied: null, warned: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: '2026-12-28T03:00:00Z', decidedBy: null, ...rest })
 const draft = (number: number, rest: Partial<OwnText> = {}) => revision(number, { isAccepted: null, decidedAt: null, text: text(rest) })
 const own = (id: number, version: number, ...revisions: OwnRevision[]): OwnLabel => ({ id, version, endedAt: null, endedBy: null, revisions })
 const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
@@ -117,7 +117,7 @@ test('LBL-03/S77 it begins empty, makes up nothing, and works for a product with
   await fill()
   await push(save)
   await told('บันทึกฉลาก ใบใหม่สมมติ แล้ว')
-  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: fresh }])
+  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: fresh, began: { drugKey: 'k1', code: null, release: null } }])
 })
 
 test('LBL-03/S78 ages are typed in years or months, and are kept in months', async () => {
@@ -198,7 +198,7 @@ test('LBL-03/S82 a copy says what was not sure of what it came from, and one of 
   await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), 'ใบที่สองสมมติ')
   await push(save)
   await told('รับแล้ว')
-  expect([sent[0], has.own.map(({ revisions }) => revisions.length)]).toEqual([{ id: null, version: 0, drugKey: 'k1', text: text({ name: 'ใบที่สองสมมติ' }) }, [1, 1]])
+  expect([sent[0], has.own.map(({ revisions }) => revisions.length)]).toEqual([{ id: null, version: 0, drugKey: 'k1', text: text({ name: 'ใบที่สองสมมติ' }), began: { drugKey: 'k1', code: 'OWN-5', release: 4 } }, [1, 1]])
 })
 
 test('LBL-03/S85 a change is another revision of the same label, from what is used, from a draft and from what stopped', async () => {
@@ -486,4 +486,37 @@ test.each(['2000000000022', '/จจจจจจจจจจ//'])('LBL-03/S92 a 
   await push(save)
   await until(() => expect(described(field('ขนาด'))[0]).toContain('เลขเหมือน Barcode'))
   expect([sent[0]!.text.lines[0], field('ขนาด').value]).toEqual([line('dose', code), `${code} `])
+})
+
+const unsure = 'แก้ต่อจากฉบับที่ 2 ฉลากร้านสมมติ'
+test.each<[string, string, object, (() => void)?]>([
+  ['S30 nothing', write, { code: null, release: null }],
+  ['S31 a label of the central data', 'คัดลอก ฉลากสมมติ LBL-B แล้วแก้', { code: 'LBL-B', release: 4 }],
+  ['S30 a copy of one of the shop', 'คัดลอก ฉลากร้านสมมติ แล้วแก้', { code: 'OWN-5', release: 4 }],
+  ['S30 what is used', edit, { code: 'OWN-5', release: 1 }],
+  ['S35 a draft', unsure, { code: 'OWN-5', release: 2 }, () => { has.own = [own(5, 8, draft(2), revision(1))] }],
+])('LBL-05/%s: it sends where the words began, and of which drug, also when that changed while somebody typed', async (_, by, want, first) => {
+  first?.()
+  await open(by)
+  await fill()
+  reply = () => { [has.drugKey, version] = ['k2', 2]; has.own = []; reply = undefined; return { status: 409, code: 'drug_changed', message: 'เปลี่ยนสมมติ' } }
+  await push(save)
+  await says('ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน')
+  await push(save)
+  await until(() => expect(sent).toHaveLength(2))
+  expect(sent.map(({ drugKey, began }) => [drugKey, began])).toEqual(['k1', 'k2'].map((key) => [key, { drugKey: 'k1', ...want }]))
+})
+
+const all: OwnWarned = { isOfOldDrug: true, refused: { number: 1, reason: 'เหตุก่อนสมมติ' }, label: { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }, here: null, isUnknown: false }
+const toRead = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยา', 'เริ่มจากฉบับที่ 1 ที่เภสัชกรไม่รับเหตุผล: เหตุก่อนสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนบันทึกมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนบันทึกหมายเหตุของผู้ร่าง: หมายเหตุสมมติ', 'เริ่มจากฉบับที่ 2 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'ไม่ทราบว่าตอนเขียนมีคำเตือนอะไรตรวจความแรงก่อนบันทึก']
+test.each<[string, Partial<OwnRevision>, number[]]>([
+  ['S35 a draft with all of them', { warned: all }, [0, 1, 2]],
+  ['S34 one that was refused, with others of before', { isAccepted: false, reason: 'เหตุสมมติ', warned: all }, [0, 2, 3]],
+  ['S35 one that is accepted', { isAccepted: true, warned: all }, []],
+  ['S37 a draft of which nobody knows', { warned: null }, [4]],
+  ['S37 a draft of one of which nobody knew', { warned: { ...all, isOfOldDrug: false, refused: null, label: null, isUnknown: true } }, [4]],
+])('LBL-05/%s: who goes on from it reads what its writer did', async (_, rest, want) => {
+  has.own = [own(5, 8, { ...draft(2), ...rest })]
+  await open(unsure)
+  expect(toRead.flatMap((one, at) => (form()!.textContent.includes(one) ? [at] : []))).toEqual(want)
 })

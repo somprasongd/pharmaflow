@@ -5279,6 +5279,38 @@ export interface OwnCopied {
   details: ProductDetails;
 }
 
+export interface OwnRefused {
+  number: number;
+  /** @nullable */
+  reason: string | null;
+}
+
+export interface BegunLabel {
+  code: string;
+  name: string;
+  /** It was not for just the strength of the product that it was taken from */
+  isStrengthUnsure: boolean;
+  hasUnsourced: boolean;
+  /** @nullable */
+  note: string | null;
+}
+
+/**
+ * From where the words of a revision began, and from every one before that no pharmacist accepted
+ */
+export interface OwnWarned {
+  /** The words are of before another change of what is in the product */
+  isOfOldDrug: boolean;
+  /** The revision that the words began with, if a pharmacist had refused it */
+  refused: OwnRefused | null;
+  /** The label of the central data that the words began with. Null: none, or there is nothing to say of it */
+  label: BegunLabel | null;
+  /** Only with copied: what this product was when the words were saved, so how the two differed then */
+  here: ProductDetails | null;
+  /** true: there may be more, such as of a revision of which nobody knows */
+  isUnknown: boolean;
+}
+
 export interface OwnRevision {
   /**
      * Null: nobody knows here, such as for somebody of another shop
@@ -5310,6 +5342,8 @@ export interface OwnRevision {
   decidedAt: string | null;
   /** Null: nobody said that it is of another product */
   copied: OwnCopied | null;
+  /** What the person who wrote it was warned of. Null: nobody knows, which is not the same as nothing */
+  warned: OwnWarned | null;
 }
 
 export interface OwnLabel {
@@ -5350,6 +5384,21 @@ export interface ProductLabels {
   own: OwnLabel[];
   /** What the shop wrote and somebody ended for good. Only to look at */
   ended: OwnLabel[];
+}
+
+export interface LabelBegan {
+  /** As it was in ProductLabels when the person began */
+  drugKey: string;
+  /**
+     * Of the label that the words began with, as in DrugLabel. OWN- and the id also for a draft or a refused revision. Null: none
+     * @nullable
+     */
+  code: string | null;
+  /**
+     * Of that label, or the number of the revision
+     * @nullable
+     */
+  release: number | null;
 }
 
 export interface CopiedFrom {
@@ -5421,6 +5470,8 @@ export interface OwnLabelWritten {
   text: OwnText;
   /** The other product that the words were copied from. Missing: none */
   copied?: CopiedFrom;
+  /** Where the words began. The server itself says what there is to warn of. Missing: nobody knows */
+  began?: LabelBegan;
 }
 
 export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];

@@ -447,6 +447,7 @@ var hidden = map[string]string{
 	"label.own_revision.copied_from":    "says where the words came from. The row keeps it, and the server may not change or delete it",
 	"label.own_revision.copied_version": "as copied_from",
 	"label.own_revision.copied_details": "as copied_from. It has what the product was then",
+	"label.own_revision.warned":         "what its writer was warned of, which may repeat a reason. The row keeps it, and the server may not change or delete it",
 	"label.own_warning.text_th":         "what somebody typed. The row keeps it, and the server may not change or delete it",
 	"catalog.sent_picture.event_id":     "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 

@@ -62,9 +62,9 @@ func (q *Queries) AddOwnLine(ctx context.Context, arg AddOwnLineParams) error {
 }
 
 const addOwnRevision = `-- name: AddOwnRevision :one
-insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, is_accepted, decided_at, decided_by)
-values ($1, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, case when $12::boolean then true end,
-  case when $12::boolean then now() end, case when $12::boolean then $8::bigint end) returning id
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, warned, is_accepted, decided_at, decided_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, $12, case when $13::boolean then true end,
+  case when $13::boolean then now() end, case when $13::boolean then $8::bigint end) returning id
 `
 
 type AddOwnRevisionParams struct {
@@ -79,6 +79,7 @@ type AddOwnRevisionParams struct {
 	CopiedFrom    *int64
 	CopiedVersion *int32
 	CopiedDetails []byte
+	Warned        []byte
 	IsAccepted    bool
 }
 
@@ -96,6 +97,7 @@ func (q *Queries) AddOwnRevision(ctx context.Context, arg AddOwnRevisionParams) 
 		arg.CopiedFrom,
 		arg.CopiedVersion,
 		arg.CopiedDetails,
+		arg.Warned,
 		arg.IsAccepted,
 	)
 	var id int64
@@ -357,7 +359,7 @@ func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
 }
 
 const listOwn = `-- name: ListOwn :many
-select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details
+select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details, r.warned
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = $1::boolean and w.product_id = any ($2::bigint[]) order by w.product_id, w.id, r.number desc
 `
 
@@ -384,6 +386,7 @@ type ListOwnRow struct {
 	CopiedFrom    *int64
 	CopiedVersion *int32
 	CopiedDetails []byte
+	Warned        []byte
 }
 
 // Every revision of what the shop wrote for each of these products, the last one first. Of those in use, or only of those that nobody wants any more.
@@ -414,6 +417,7 @@ func (q *Queries) ListOwn(ctx context.Context, arg ListOwnParams) ([]ListOwnRow,
 			&i.CopiedFrom,
 			&i.CopiedVersion,
 			&i.CopiedDetails,
+			&i.Warned,
 		); err != nil {
 			return nil, err
 		}
