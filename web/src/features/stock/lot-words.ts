@@ -42,7 +42,7 @@ const causeOf = (move: LotMove) => {
   return isOfReturn(move) ? `ใบคืน${back ? ` ${back.no}` : ''} สภาพที่ลงไว้: ${back ? conditionOf(back.condition) : UNKNOWN}` : `“${reason || UNKNOWN}”`
 }
 /** What is known of a lot that speaks against selling it again, and what is not known. moves: all that were loaded, hasMore: there are others. */
-export function toReadFirst({ baseUnit, expiresOn, isExpired }: HeldLot, moves: LotMove[], hasMore: boolean) {
+export function toReadFirst({ baseUnit, expiresOn, isExpired, sameLotMoves }: HeldLot, moves: LotMove[], hasMore: boolean) {
   // What is sure of goods from before a correction counts as if nobody had corrected the receipt.
   const seen = [...new Map(moves.flatMap((move) => (move.origin?.isSure ? move.origin.causes : [move])).map((move) => [move.id, move])).values()]
   const unsure = seen.flatMap(({ origin }) => (origin ? [`แยกไว้ตั้งแต่ก่อนแก้ใบรับ ไม่แน่ว่าด้วยเหตุใด ที่อาจใช่: ${[...new Set(origin.causes.map(causeOf)), ...(origin.hasMore ? ['เหตุอื่นที่ไม่ได้แสดง'] : [])].join(', ')} ให้ดูของก่อน`] : []))
@@ -50,11 +50,15 @@ export function toReadFirst({ baseUnit, expiresOn, isExpired }: HeldLot, moves: 
     const its = seen.flatMap(({ customerReturn: from, qty }) => (from && conditionOf(from.condition) === words ? [`${from.no} ${qty.toLocaleString('en-US')} ${baseUnit}`] : []))
     return its.length ? [`ใบคืนลงสภาพไว้ว่า${words}: ${its.join(', ')}`] : []
   })
+  // What another lot with the same number was kept apart for, which may be so of this one too. What this one has of it already is told above.
+  const told = new Set(seen.flatMap(({ id, origin }) => [id, ...(origin?.causes.map((cause) => cause.id) ?? [])]))
+  const same = sameLotMoves?.flatMap((move) => move.origin?.causes ?? [move]).filter(({ id, to }) => !told.has(id) && (to === 'quarantined' || to === 'to_destroy'))
   const recalled = seen.find(({ from, reason }) => from === 'sellable' && reason.includes('เรียกคืน'))
   return [
     ...(isExpired ? ['Lot นี้หมดอายุแล้ว ไม่มีใครปล่อยได้'] : []),
     ...back,
     ...(recalled ? [`เคยแยกไว้ด้วยเหตุ “${recalled.reason}”`] : []),
+    ...(same?.length ? [`อีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลาย หรือเคยถูกกักก่อนใบรับถูกยกเลิก ด้วยเหตุ: ${[...new Set(same.map(causeOf))].join(', ')} ของนี้อาจมีเหตุเดียวกัน ให้ดูของก่อน`] : []),
     ...new Set(unsure),
     ...(seen.some((move) => isOfCorrection(move) && !move.origin) ? [`แยกไว้ตั้งแต่ก่อนแก้ใบรับ ${UNKNOWN}เหตุเดิม อาจเป็นของที่ถูกเรียกคืนหรือใบคืนลงว่าขายต่อไม่ได้ ให้ดูของก่อน`] : []),
     ...(seen.some((move) => isOfReturn(move) && !move.customerReturn) ? [`มีของจากใบคืนที่${UNKNOWN}สภาพ เพราะคุณเปิดบิลนั้นไม่ได้`] : []),

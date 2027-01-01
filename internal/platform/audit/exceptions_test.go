@@ -456,6 +456,17 @@ var hidden = map[string]string{
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 
+	"customer.customer.key":                    "a number that the screen made up. The row keeps it, and the server may not change it",
+	"customer.customer.name":                   "the name of a customer, who may ask to be forgotten. The row keeps it, and the server may not change it yet",
+	"customer.customer.name_key":               "PostgreSQL makes it from the name",
+	"customer.customer.phone":                  "as the name",
+	"customer.customer.created_shop_id":        "a number. The row keeps it, and the server may not change it",
+	"customer.customer.device_id":              "the entry has the device",
+	"customer.customer_access.customer_id":     "a number. The row keeps it, and the server may not change it",
+	"customer.customer_access.owner_entity_id": "as customer_id",
+	"customer.customer_access.granted_at":      "when. The row keeps it, and the server may not change it",
+	"customer.customer_access.revoked_at":      "when. Nothing writes it before there is a consent to end",
+
 	"purchase.supplier.name":               "may be the name of a person, old value in purchase.supplier_change",
 	"purchase.supplier.name_key":           "PostgreSQL makes it from the name",
 	"purchase.supplier.tax_id":             "may be the number of an ID card, old value in purchase.supplier_change",

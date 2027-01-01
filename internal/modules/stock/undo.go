@@ -87,6 +87,14 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 		if err != nil {
 			return err
 		}
+		units, err := catalog.UnitsOf(ctx, r, products)
+		if err != nil {
+			return err
+		}
+		isMerged := map[int64]bool{}
+		for _, u := range units {
+			isMerged[u.Product] = u.Main != nil
+		}
 		name := func(id *int64) *string {
 			if id == nil {
 				return nil
@@ -98,8 +106,9 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 			if !ok { // one that is left out would look as if nothing had filled it
 				return fmt.Errorf("stock: nobody knows product %d of backorder %d", f.ProductID, f.BackorderID)
 			}
+			to, because := undoesTo(f)
 			one := stockapi.BackorderFill{Id: f.ID, ProductId: f.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, Qty: f.Qty, LotNo: known(f.LotNo), ExpiresOn: known(f.Expires), IsExpired: f.IsExpired,
-				SoldAt: f.SoldAt.Time, FilledAt: f.CreatedAt.Time, UndoesTo: stockapi.LotPart(undoesTo(f))}
+				SoldAt: f.SoldAt.Time, FilledAt: f.CreatedAt.Time, UndoesTo: to, HeldBecause: because, IsMerged: isMerged[f.ProductID]}
 			if u := undoable(can, f); len(u) > 0 {
 				one.CanUndo = u[0].qty
 			}
@@ -129,12 +138,19 @@ func undoable(can []unfill, f stockdb.ReadFillsRow) []unfill {
 	return slices.DeleteFunc(slices.Clone(can), func(u unfill) bool { return u.backorder != f.BackorderID || u.lot != f.LotID || u.by != f.FilledBy })
 }
 
-// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over or all that is left of the lot is kept apart. Nobody would look at them again.
-func undoesTo(f stockdb.ReadFillsRow) Status {
-	if f.IsExpired || f.IsHeld {
-		return Quarantined
+// undoesTo is where the goods go when somebody undoes it: to what can be sold, unless that is over, or all that is left of the lot or of one that says the same is kept apart, or was when its receipt was voided. Nobody would look at them again.
+func undoesTo(f stockdb.ReadFillsRow) (stockapi.LotPart, *stockapi.UndoHeldWhy) {
+	switch {
+	case f.IsExpired:
+		return stockapi.LotPart(Quarantined), new(stockapi.LotExpired)
+	case f.IsHeld:
+		return stockapi.LotPart(Quarantined), new(stockapi.LotHeld)
+	case f.IsSameHeld:
+		return stockapi.LotPart(Quarantined), new(stockapi.SameLotHeld)
+	case f.WasSameHeld:
+		return stockapi.LotPart(Quarantined), new(stockapi.SameLotWasHeld)
 	}
-	return Sellable
+	return stockapi.LotPart(Sellable), nil
 }
 
 // called are those of these products with each word of q in the name.
@@ -168,7 +184,7 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 		}
 		reused := refuses("request_reused", "คำขอนี้ซ้ำกับการถอนอื่น ยังไม่ได้บันทึก โหลดหน้าใหม่แล้วลองอีกครั้ง")
 		if was, err := q.FindBackorderUndo(ctx, stockdb.FindBackorderUndoParams{Shop: who.Shop, Event: key}); err == nil {
-			if was.FillID != id || was.Qty != in.Qty || was.Reason != *reason {
+			if was.FillID != id || was.Qty != in.Qty || was.ToStatus != string(in.To) || was.Reason != *reason {
 				return reused
 			}
 			out = stockapi.BackorderFillUndone{At: was.CreatedAt.Time, To: stockapi.LotPart(was.ToStatus)}
@@ -189,23 +205,28 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 			no := refuses("undo_other", "ไม่มีอะไรให้ถอนแล้ว อาจมีคนถอน ยกเลิกใบ หรือลูกค้าคืนครบไปก่อน ยังไม่ได้บันทึก")
 			no.Available = new(int32(0))
 			return no
-		} else if can[0].qty != in.Qty {
-			no := refuses("undo_other", fmt.Sprintf("ตอนนี้ถอนได้ %d ไม่ใช่ %d อาจมีลูกค้าคืนไปก่อน ยังไม่ได้บันทึก", can[0].qty, in.Qty))
-			no.Available = &can[0].qty
-			return no
 		}
 		if found, err = q.ReadFills(ctx, this); err != nil { // as the lot is now
 			return err
 		}
-		to := undoesTo(found[0])
+		to, because := undoesTo(found[0])
+		if can[0].qty != in.Qty || to != in.To { // not what they saw
+			where := "กลับไปขายได้"
+			if because != nil {
+				where = "เข้าที่กัก"
+			}
+			no := refuses("undo_other", fmt.Sprintf("ตอนนี้ถอนได้ %d และของจะ%s ไม่ตรงกับที่เห็น ยังไม่ได้บันทึก", can[0].qty, where))
+			no.Available, no.UndoesTo, no.HeldBecause = &can[0].qty, &to, because
+			return no
+		}
 		at, err := q.AddBackorderUndo(ctx, stockdb.AddBackorderUndoParams{Event: key, Fill: id, Qty: in.Qty, ToStatus: string(to), Reason: *reason})
 		if db.NoRow(err) { // of another product, at the same moment
 			return reused
 		} else if err != nil {
 			return err
 		}
-		out = stockapi.BackorderFillUndone{At: at.Time, To: stockapi.LotPart(to)}
-		if err := s.unfill(ctx, tx, can, "มีคนถอนการปิดค้าง"); err != nil || to == Sellable {
+		out = stockapi.BackorderFillUndone{At: at.Time, To: to}
+		if err := s.unfill(ctx, tx, can, "มีคนถอนการปิดค้าง"); err != nil || because == nil {
 			return err
 		}
 		_, err = s.keepMove(ctx, tx, stockdb.AddLotMoveParams{Lot: lots[0], Event: key, FromStatus: string(Sellable), ToStatus: string(to), Qty: in.Qty, Reason: *reason})

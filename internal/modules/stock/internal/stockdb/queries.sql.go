@@ -2118,10 +2118,11 @@ func (q *Queries) ReadBackorder(ctx context.Context, arg ReadBackorderParams) ([
 
 const readFills = `-- name: ReadFills :many
 select m.id, b.id as backorder_id, coalesce(m.filled_by, '')::text as filled_by, m.lot_id, (-m.qty_delta)::integer as qty, m.created_at, m.created_by, b.ref, b.product_id, b.sold_at,
-  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held,
+  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held, o.is_held::boolean as is_same_held, o.was_held::boolean as was_same_held,
   coalesce(v.qty_delta, 0)::integer as undone, v.created_at as undone_at, v.created_by as undone_by, (u.fill_id is not null)::boolean as is_by_hand, coalesce(u.reason, '')::text as reason
 from stock.stock_movement m join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   cross join lateral (select coalesce(bool_and(s.status <> 'sellable'), false) as is_held from stock.stock_balance s where s.shop_id = m.shop_id and s.lot_id = m.lot_id and s.qty > 0) h
+  cross join lateral (select coalesce(bool_or(e.is_now), false) as is_held, coalesce(bool_or(not e.is_now), false) as was_held from stock.same_held(m.shop_id, m.lot_id) e) o
   left join stock.stock_movement v on v.shop_id = m.shop_id and v.backorder_id = m.backorder_id and v.filled_by = m.filled_by and v.type = 'void'
   left join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id
 where m.shop_id = $1::bigint and m.backorder_id is not null and m.type = 'sale' and ($2::bigint is null or m.id = $2::bigint) and ($3::bigint is null or m.id < $3::bigint)
@@ -2151,6 +2152,8 @@ type ReadFillsRow struct {
 	Expires     string
 	IsExpired   bool
 	IsHeld      bool
+	IsSameHeld  bool
+	WasSameHeld bool
 	Undone      int32
 	UndoneAt    pgtype.Timestamptz
 	UndoneBy    *int64
@@ -2159,7 +2162,7 @@ type ReadFillsRow struct {
 }
 
 // What filled backorders, the newest first, and what was undone of it since: by_hand with one of stock.backorder_undo, and otherwise because the receipt of the lot was voided. is_held: all that is left of the lot is kept apart or waits
-// to be destroyed. An empty text: not known. All products when none are named.
+// to be destroyed. is_same_held, was_same_held: stock.same_held has another lot of which that is so now, or was. An empty text: not known. All products when none are named.
 func (q *Queries) ReadFills(ctx context.Context, arg ReadFillsParams) ([]ReadFillsRow, error) {
 	rows, err := q.db.Query(ctx, readFills,
 		arg.Shop,
@@ -2190,6 +2193,8 @@ func (q *Queries) ReadFills(ctx context.Context, arg ReadFillsParams) ([]ReadFil
 			&i.Expires,
 			&i.IsExpired,
 			&i.IsHeld,
+			&i.IsSameHeld,
+			&i.WasSameHeld,
 			&i.Undone,
 			&i.UndoneAt,
 			&i.UndoneBy,
@@ -2243,6 +2248,40 @@ func (q *Queries) ReadLot(ctx context.Context, arg ReadLotParams) (ReadLotRow, e
 		&i.Version,
 	)
 	return i, err
+}
+
+const sameHeld = `-- name: SameHeld :many
+select o.id::bigint as of, e.lot_id::bigint as lot from unnest($1::bigint[]) o (id) cross join lateral stock.same_held($2::bigint, o.id) e order by 1, 2 desc
+`
+
+type SameHeldParams struct {
+	Lots []int64
+	Shop int64
+}
+
+type SameHeldRow struct {
+	Of  int64
+	Lot int64
+}
+
+func (q *Queries) SameHeld(ctx context.Context, arg SameHeldParams) ([]SameHeldRow, error) {
+	rows, err := q.db.Query(ctx, sameHeld, arg.Lots, arg.Shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SameHeldRow
+	for rows.Next() {
+		var i SameHeldRow
+		if err := rows.Scan(&i.Of, &i.Lot); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sameLots = `-- name: SameLots :many
@@ -2479,7 +2518,8 @@ const waitingFor = `-- name: WaitingFor :many
 select b.id, b.ref, b.product_id, o.qty, b.why, b.sold_at, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
   coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires,
   array(select coalesce(l.lot_no, '') || chr(10) || coalesce(l.exp_date::text, '') from stock.stock_movement m join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
-    where m.shop_id = b.shop_id and m.backorder_id = b.id)::text[] as undone
+    where m.shop_id = b.shop_id and m.backorder_id = b.id)::text[] as undone,
+  array(select m.lot_id from stock.stock_movement m join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id where m.shop_id = b.shop_id and m.backorder_id = b.id)::bigint[] as undone_lots
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot c on c.shop_id = b.shop_id and c.id = b.claimed_lot and c.product_id = b.product_id
 where b.shop_id = $1::bigint and b.product_id = any ($2::bigint[]) and o.qty > 0 order by b.sold_at, b.id
 `
@@ -2502,9 +2542,10 @@ type WaitingForRow struct {
 	ClaimedNo      string
 	ClaimedExpires string
 	Undone         []string
+	UndoneLots     []int64
 }
 
-// What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not. An empty text: not known.
+// What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not, and undone_lots: those lots. An empty text: not known.
 func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]WaitingForRow, error) {
 	rows, err := q.db.Query(ctx, waitingFor, arg.Shop, arg.Products)
 	if err != nil {
@@ -2527,6 +2568,7 @@ func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]Waiti
 			&i.ClaimedNo,
 			&i.ClaimedExpires,
 			&i.Undone,
+			&i.UndoneLots,
 		); err != nil {
 			return nil, err
 		}

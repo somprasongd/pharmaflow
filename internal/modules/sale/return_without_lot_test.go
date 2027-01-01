@@ -2,12 +2,19 @@ package sale
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -279,6 +286,75 @@ func TestReturnAtOnceWithVoiding(t *testing.T) {
 				t.Errorf("BUY-04/S63 %s, voided first %v: %s", name, isVoidFirst, got)
 			}
 			equal(t, "BUY-04/S63 nothing is left in the lot: "+name, s.rows(t, "select concat_ws(' ', lot_id, qty) from stock.stock_balance where qty > 0"), "")
+		}
+	}
+}
+
+// undone is what the server answers to who undoes what filled a backorder, through the API of that module.
+func (s shop) undone(t *testing.T, fill string, qty int) string {
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.SetContext(org.WithCaller(c.Context(), org.Caller{Actor: till}))
+		return c.Next()
+	})
+	s.stock.Undoing(CameBack).Register(app)
+	r := httptest.NewRequest(http.MethodPost, "/api/backorder-fills/"+fill+"/undo", strings.NewReader(fmt.Sprintf(`{"staffId":%d,"qty":%d,"to":"sellable","reason":"x1"}`, till.Staff, qty)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "00000000-0000-4000-8000-000000000001")
+	answer, err := app.Test(r, fiber.TestConfig{Timeout: time.Minute})
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = answer.Body.Close() }()
+	var said struct {
+		To, Code  string
+		Available int
+	}
+	if err := json.NewDecoder(answer.Body).Decode(&said); err != nil {
+		return err.Error()
+	}
+	return strings.TrimSpace(fmt.Sprint(said.To, said.Code, " ", said.Available))
+}
+
+func TestReturnAtOnceWithUndoing(t *testing.T) {
+	for name, c := range map[string]struct {
+		back func(s shop) string
+		want [2]string // who undoes first, and who brings it back first: both answers, what waits and what the lot has
+	}{
+		"online": {func(s shop) string { return s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, sellable))) },
+			[2]string{"sellable 0|returned_too_many 1|1:3|1 9", "undo_other 2|RF-RX-2569-12-A-000001-1 1000|1:0|1 7"}},
+		"offline": {func(s shop) string {
+			return s.brings(t, 1, "", took(1, 1, fields{"lines": lines(back(1, 1, 1, sellable))}))
+		},
+			[2]string{"sellable 0|ok|1:2|1 9", "undo_other 2|ok|1:0|1 7"}},
+	} {
+		for i, want := range c.want {
+			s := setup(t)
+			s.record(t, till, 1, bill(1, pieces(1, 3)))
+			s.receive(t, 1, 1, 9, nil, nil)
+			equal(t, "filled", s.fills(t, 1, 1, 1, 3), "ok")
+			fill := s.rows(t, "select id::text from stock.stock_movement where backorder_id is not null")
+			answer, undone := make(chan string, 1), make(chan string, 1)
+			calls := []func(){func() { undone <- s.undone(t, fill, 3) }, func() { answer <- c.back(s) }}
+			if i == 1 {
+				slices.Reverse(calls)
+			}
+			if err := dbtest.Write(t, s.db, db.Actor{Shop: 1, Staff: 1, Device: 2}, func(ctx context.Context, tx *db.Tx) error {
+				if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
+					return err
+				}
+				for n, call := range calls {
+					go call()
+					if err := s.waits(t, n+1); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal("BUY-04/S69 ", name, err)
+			}
+			equal(t, fmt.Sprintf("BUY-04/S69 %s, %d", name, i), strings.Join([]string{soon.From(t, "the undoing", undone), soon.From(t, "the return", answer), s.rows(t, waiting),
+				s.rows(t, "select concat_ws(' ', lot_id, qty) from stock.stock_balance where qty > 0")}, "|"), want)
 		}
 	}
 }

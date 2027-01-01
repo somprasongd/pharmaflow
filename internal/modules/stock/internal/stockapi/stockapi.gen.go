@@ -165,6 +165,30 @@ func (e LotUnfit) Valid() bool {
 	}
 }
 
+// Defines values for UndoHeldWhy.
+const (
+	LotExpired     UndoHeldWhy = "lot_expired"
+	LotHeld        UndoHeldWhy = "lot_held"
+	SameLotHeld    UndoHeldWhy = "same_lot_held"
+	SameLotWasHeld UndoHeldWhy = "same_lot_was_held"
+)
+
+// Valid indicates whether the value is a known member of the UndoHeldWhy enum.
+func (e UndoHeldWhy) Valid() bool {
+	switch e {
+	case LotExpired:
+		return true
+	case LotHeld:
+		return true
+	case SameLotHeld:
+		return true
+	case SameLotWasHeld:
+		return true
+	default:
+		return false
+	}
+}
+
 // Backorder defines model for Backorder.
 type Backorder struct {
 	BaseUnit string `json:"baseUnit"`
@@ -203,8 +227,14 @@ type BackorderConflict struct {
 	// Code As in Problem
 	Code string `json:"code"`
 
+	// HeldBecause The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same
+	HeldBecause *UndoHeldWhy `json:"heldBecause,omitempty"`
+
 	// Message Thai text for the user
 	Message string `json:"message"`
+
+	// UndoesTo Of undo_other, when something can be undone: where it would go now
+	UndoesTo *LotPart `json:"undoesTo,omitempty"`
 
 	// Unfit Of unfit_other: what the lot has now
 	Unfit *[]LotUnfit `json:"unfit,omitempty"`
@@ -234,10 +264,16 @@ type BackorderFill struct {
 	// ExpiresOn Null: not known
 	ExpiresOn *string   `json:"expiresOn"`
 	FilledAt  time.Time `json:"filledAt"`
-	Id        int64     `json:"id"`
+
+	// HeldBecause The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same
+	HeldBecause *UndoHeldWhy `json:"heldBecause,omitempty"`
+	Id          int64        `json:"id"`
 
 	// IsExpired Now
 	IsExpired bool `json:"isExpired"`
+
+	// IsMerged The product counts as another one now: when this is undone, nobody can choose another lot for it
+	IsMerged bool `json:"isMerged"`
 
 	// LotNo Null: not known
 	LotNo     *string `json:"lotNo"`
@@ -252,7 +288,7 @@ type BackorderFill struct {
 	StrengthText *string               `json:"strengthText"`
 	TradeName    string                `json:"tradeName"`
 
-	// UndoesTo Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart
+	// UndoesTo Where they would go: sellable, or quarantined when there is a heldBecause
 	UndoesTo LotPart                 `json:"undoesTo"`
 	Undone   *BackorderFillWasUndone `json:"undone,omitempty"`
 }
@@ -371,6 +407,9 @@ type BackorderUndoRequest struct {
 
 	// StaffId Who asked for it, as in LotMoveRequest
 	StaffId int64 `json:"staffId"`
+
+	// To undoesTo as they saw it
+	To LotPart `json:"to"`
 }
 
 // BackorderWhy The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
@@ -462,6 +501,9 @@ type HeldLot struct {
 	Moves       []LotMove `json:"moves"`
 	ProductId   int64     `json:"productId"`
 	Quarantined int32     `json:"quarantined"`
+
+	// SameLotMoves Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released
+	SameLotMoves []LotMove `json:"sameLotMoves,omitempty"`
 
 	// StoragePlace As in ExpiringLot
 	StoragePlace *string `json:"storagePlace"`
@@ -783,6 +825,9 @@ type SameLot struct {
 	LotNo             string    `json:"lotNo"`
 	ReceivedAt        time.Time `json:"receivedAt"`
 }
+
+// UndoHeldWhy The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same
+type UndoHeldWhy string
 
 // Id defines model for Id.
 type Id = int64

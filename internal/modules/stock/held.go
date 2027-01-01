@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,10 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 		} else if err := s.explain(ctx, r, moves); err != nil {
 			return err
 		}
+		same, err := s.movesOfSame(ctx, r, lots)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			product, ok := shelf[row.ProductID]
 			if !ok { // a lot that is left out would look as if there were none
@@ -56,11 +61,36 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 			its := moves[row.ID]
 			out.Lots = append(out.Lots, stockapi.HeldLot{Id: row.ID, ProductId: row.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, StoragePlace: product.Place,
 				LotNo: row.LotNo, ExpiresOn: known(row.Expires), IsExpired: row.IsExpired, Quarantined: row.Quarantined, ToDestroy: row.ToDestroy,
-				Moves: its[:min(len(its), movesOfHeld)], HasMoreMoves: len(its) > movesOfHeld})
+				Moves: its[:min(len(its), movesOfHeld)], HasMoreMoves: len(its) > movesOfHeld, SameLotMoves: same[row.ID]})
 		}
 		return nil
 	})
 	return out, err
+}
+
+// movesOfSame gives what moved the other lots that say the same and are kept apart, or were when their receipt was voided: up to movesOfHeld of each, the newest first. Without any such lot there is nothing.
+func (s *Service) movesOfSame(ctx context.Context, r db.Reader, lots []int64) (map[int64][]stockapi.LotMove, error) {
+	pairs, err := stockdb.New(r).SameHeld(ctx, stockdb.SameHeldParams{Shop: r.Actor().Shop, Lots: lots})
+	if err != nil || len(pairs) == 0 {
+		return nil, err
+	}
+	others, all := []int64{}, map[int64][]stockapi.LotMove{}
+	for _, p := range pairs {
+		if !slices.Contains(others, p.Lot) {
+			others = append(others, p.Lot)
+		}
+	}
+	moves, err := s.movesOf(ctx, r, others, nil, movesOfHeld)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.explain(ctx, r, moves); err != nil {
+		return nil, err
+	}
+	for _, p := range pairs {
+		all[p.Of] = append(all[p.Of], moves[p.Lot]...)
+	}
+	return all, nil
 }
 
 // movesOf gives what moved these lots in or out of what is kept apart, by their numbers, the newest first.

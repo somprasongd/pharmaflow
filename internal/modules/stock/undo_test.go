@@ -38,10 +38,14 @@ func mistaken(t *testing.T) (s *Service, pool *pgxpool.Pool, back map[TookFrom]i
 	}), pool, back
 }
 
-// undoes is where it went, or the refusal with how it is now.
+// undoes is where it went, or the refusal with how it is now, for who saw where it would go.
 func (s *Service) undoes(t *testing.T, who db.Actor, key byte, fill int64, qty int32, reason string) string {
 	t.Helper()
-	return s.asksToUndo(t, who, key, fill, stockapi.BackorderUndoRequest{StaffId: who.Staff, Qty: qty, Reason: reason})
+	to := sell
+	if page, err := s.fills(t.Context(), who, stockapi.ListBackorderFillsParams{Before: new(fill + 1)}, false); err == nil && len(page.Fills) > 0 {
+		to = page.Fills[0].UndoesTo
+	}
+	return s.asksToUndo(t, who, key, fill, stockapi.BackorderUndoRequest{StaffId: who.Staff, Qty: qty, To: to, Reason: reason})
 }
 
 func (s *Service) asksToUndo(t *testing.T, who db.Actor, key byte, fill int64, in stockapi.BackorderUndoRequest) string {
@@ -176,7 +180,7 @@ func TestUndoRefuses(t *testing.T) {
 		"BUY-04/S82 may not":                      {s.undoes(t, helper, 1, id[0], 3, "x1"), "forbidden"},
 		"BUY-04/S82 of another shop":              {s.undoes(t, branch, 1, id[0], 3, "x1"), "backorder_fill_not_found"},
 		"BUY-04/S82 what filled nothing":          {s.undoes(t, owner, 1, received, 3, "x1"), "backorder_fill_not_found"},
-		"BUY-04/S69 of who worked here before":    {s.asksToUndo(t, owner, 1, id[0], stockapi.BackorderUndoRequest{StaffId: 3, Qty: 3, Reason: "x1"}), "asked_before"},
+		"BUY-04/S69 of who worked here before":    {s.asksToUndo(t, owner, 1, id[0], stockapi.BackorderUndoRequest{StaffId: 3, Qty: 3, To: sell, Reason: "x1"}), "asked_before"},
 		"BUY-04/S67 fewer than there are to undo": {s.undoes(t, owner, 1, id[0], 2, "x1"), "undo_other 3"},
 	} {
 		equal(t, what, got[0], got[1])
@@ -216,6 +220,188 @@ func TestNotFilledAgainByItself(t *testing.T) {
 	equal(t, "BUY-04/S69 that was undone too, and is sent again", s.chooses(t, owner, 4, 1, 1, 1, notThis)+"|"+s.undoes(t, owner, 5, first, 1, "x1")+"|"+s.chooses(t, owner, 4, 1, 1, 1, notThis)+"|"+rows(t, pool, waits), "1|sellable|fill_undone 3|1 3")
 	s.comes(t, lot(4, new("Made-up 1"), "2099-01-02", "2026-03-01"))
 	equal(t, "BUY-04/S80 another one fills the rest", rows(t, pool, waits)+"|"+rows(t, pool, "select concat_ws(' ', lot_id, qty_delta) from stock.stock_movement where type = 'sale' order by id offset 2"), "|4 -3")
+}
+
+// The same lot may have come with two receipts, and then it is another row of the same goods.
+func TestUndoWhenTheSameLotIsHeld(t *testing.T) {
+	const day = "2099-01-01"
+	lot := func(ref int, product int64, qty int32, no, expires string) Receipt {
+		r := on(in(ref, product, qty, known(expires)), "2026-03-01")
+		r.LotNo = known(no)
+		return r
+	}
+	seen := func(to *stockapi.LotPart, because *stockapi.UndoHeldWhy) string {
+		text := string(*to)
+		if because != nil {
+			text += " " + string(*because)
+		}
+		return text
+	}
+	for what, c := range map[string]struct {
+		one, two Receipt // what filled it, and one of which some is taken out
+		part     stockapi.LotPart
+		qty      int32
+		want     string
+	}{
+		"kept apart":                        {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "made-UP1", day), hold, 4, "quarantined same_lot_held"},
+		"waits to be destroyed":             {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "Made-up 1", day), waste, 4, "quarantined same_lot_held"},
+		"some of this one can be sold":      {lot(1, 1, 5, "Made-up 1", day), lot(2, 1, 4, "Made-up 1", day), hold, 4, "quarantined same_lot_held"},
+		"nobody knows the day of either":    {lot(1, 1, 3, "Made-up 1", ""), lot(2, 1, 4, "Made-up 1", ""), hold, 4, "quarantined same_lot_held"},
+		"this one is over":                  {lot(1, 1, 3, "Made-up 1", "2026-03-20"), lot(2, 1, 4, "Made-up 1", "2026-03-20"), hold, 4, "quarantined lot_expired"},
+		"some of that can be sold":          {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "Made-up 1", day), hold, 3, "sellable"},
+		"another day":                       {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "Made-up 1", "2099-01-02"), hold, 4, "sellable"},
+		"nobody knows the day of that":      {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "Made-up 1", ""), hold, 4, "sellable"},
+		"another number":                    {lot(1, 1, 3, "Made-up 1", day), lot(2, 1, 4, "Made-up 2", day), hold, 4, "sellable"},
+		"nobody knows the number of either": {lot(1, 1, 3, "", day), lot(2, 1, 4, "", day), hold, 4, "sellable"},
+		"of another product":                {lot(1, 1, 3, "Made-up 1", day), lot(2, 2, 4, "Made-up 1", day), hold, 4, "sellable"},
+	} {
+		s, pool, _ := mistaken(t)
+		s.soldOn(t, "2026-03-10", out(1, 1, 3))
+		s.comes(t, c.one)
+		s.stocked(t, c.two)
+		equal(t, what, s.moved(t, owner, 2, 1, sell, c.part, c.qty, "x1"), "1")
+		_, page := s.filledPage(t, owner, stockapi.ListBackorderFillsParams{}, false)
+		f := page.Fills[0]
+		equal(t, "BUY-04/S89 before the press: "+what, seen(&f.UndoesTo, f.HeldBecause), c.want)
+		to, was := f.UndoesTo, moves(t, pool)
+		ask := stockapi.BackorderUndoRequest{StaffId: owner.Staff, Qty: 3, To: hold, Reason: "x1"}
+		if to == hold {
+			ask.To = sell
+		}
+		_, err := s.undoFill(t.Context(), owner, f.Id, [16]byte{2}, ask)
+		if no, is := errors.AsType[*notFilled](err); !is || fmt.Sprint(no.Code, " ", *no.Available, " ", seen(no.UndoesTo, no.HeldBecause)) != "undo_other 3 "+c.want || moves(t, pool) != was {
+			t.Errorf("BUY-04/S90 somebody saw %s: %s: %v", ask.To, what, err)
+		}
+		ask.To = to
+		equal(t, "BUY-04/S89 BUY-04/S90 as it is: "+what, s.asksToUndo(t, owner, 2, f.Id, ask)+"|"+rows(t, pool, "select to_status from stock.backorder_undo")+"|"+rows(t, pool, "select status from stock.stock_movement where lot_id = 1 order by id desc limit 1"), string(to+"|"+to+"|"+to))
+		has(t, pool)
+		equal(t, "BUY-04/S90 the same key, as if it went elsewhere: "+what, s.asksToUndo(t, owner, 2, f.Id, stockapi.BackorderUndoRequest{StaffId: owner.Staff, Qty: 3, To: waste, Reason: "x1"}), "request_reused")
+	}
+}
+
+// The receipt of the other lot was voided, so nothing of it is here to tell.
+func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
+	lot := func(ref int, qty int32, no string) Receipt {
+		r := on(in(ref, 1, qty, new("2099-01-01")), "2026-03-01")
+		r.LotNo = &no
+		return r
+	}
+	const was = "quarantined same_lot_was_held"
+	for what, c := range map[string]struct {
+		no         string
+		held       int32
+		part       stockapi.LotPart
+		then, want string
+	}{
+		"kept apart":                            {"made-UP1", 4, hold, "void", was},
+		"waited to be destroyed":                {"Made-up 1", 4, waste, "void", was},
+		"some of it could be sold":              {"Made-up 1", 3, hold, "void", "sellable"},
+		"what was not kept apart had been sold": {"Made-up 1", 3, hold, "sell void", was},
+		"released before":                       {"Made-up 1", 4, hold, "release void", "sellable"},
+		"apart in the one in its place too":     {"Made-up 1", 4, hold, "void correct", "quarantined same_lot_held"},
+		"and released there":                    {"Made-up 1", 4, hold, "void correct release", "sellable"},
+		"another one was released":              {"Made-up 1", 4, hold, "void other", was},
+		"another number":                        {"Made-up 2", 4, hold, "void", "sellable"},
+		"and another is now":                    {"Made-up 1", 4, hold, "void again", "quarantined same_lot_held"},
+	} {
+		s, pool, _ := mistaken(t)
+		first, left := int64(0), int32(2)
+		s.soldOn(t, "2026-03-10", out(1, 1, 3))
+		if strings.HasPrefix(c.then, "sell") {
+			s.soldOn(t, "2026-03-10", out(2, 1, 1))
+			left = 0
+		}
+		s.comes(t, lot(1, 3+left, "Made-up 1"))
+		s.stocked(t, lot(2, 4, c.no))
+		moves := func(who db.Actor, lot int64, key byte, from, to stockapi.LotPart, qty int32, why string) {
+			if got := s.moved(t, who, lot, key, from, to, qty, why); strings.Trim(got, "0123456789") != "" {
+				t.Fatalf("%s: %s", what, got)
+			}
+		}
+		moves(owner, 2, 1, sell, c.part, c.held, "ถูกเรียกคืน สมมติ")
+		for key, step := range strings.Fields(c.then) {
+			key := byte(10 + key)
+			switch step {
+			case "void":
+				s.voids(t, 2)
+			case "sell":
+				equal(t, what, s.chooses(t, owner, key, 2, 2, 1), "1")
+			case "release":
+				of := int64(2)
+				if strings.HasPrefix(c.then, "void") {
+					of = 3
+				}
+				moves(druggist, of, key, hold, sell, 1, "ตรวจแล้ว สมมติ")
+			case "correct":
+				goods := []Receipt{lot(3, 4, c.no)}
+				if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+					lots, err := s.Receive(ctx, tx, goods)
+					if err != nil {
+						return err
+					}
+					return s.KeepApart(ctx, tx, goods, lots, []Apart{{0, Quarantined, 4}}, "แก้ใบรับ สมมติ")
+				}); err != nil {
+					t.Fatal(what, err)
+				}
+			case "other", "again":
+				s.stocked(t, lot(3, 4, c.no))
+				moves(owner, 3, key, sell, hold, 4, "กล่องบุบ สมมติ")
+				if step == "other" {
+					moves(druggist, 3, key+50, hold, sell, 4, "ตรวจแล้ว สมมติ")
+				}
+			}
+		}
+		_, _ = fmt.Sscan(rows(t, pool, fillIDs), &first)
+		page, err := s.fills(t.Context(), owner, stockapi.ListBackorderFillsParams{Before: new(first + 1)}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := page.Fills[0]
+		got := string(f.UndoesTo)
+		if f.HeldBecause != nil {
+			got += " " + string(*f.HeldBecause)
+		}
+		equal(t, "BUY-04/S114 before the press: "+what, got, c.want)
+		equal(t, "BUY-04/S114 "+what, s.asksToUndo(t, owner, 99, f.Id, stockapi.BackorderUndoRequest{StaffId: owner.Staff, Qty: 3, To: f.UndoesTo, Reason: "x1"}), string(f.UndoesTo))
+		has(t, pool)
+		said := ""
+		for _, l := range s.heldPage(t, owner, nil).Lots {
+			if l.Id == 1 {
+				said = told(l.SameLotMoves)
+			}
+		}
+		if isTold := strings.Contains(said, "ถูกเรียกคืน สมมติ") || strings.Contains(said, "กล่องบุบ สมมติ"); isTold != (f.UndoesTo == hold) {
+			t.Errorf("BUY-04/S115 why the other one was: %s: %q", what, said)
+		}
+	}
+}
+
+func TestUndoneLotsWithoutANumber(t *testing.T) {
+	for _, expires := range []*string{nil, new("2099-01-01")} {
+		s, pool, _ := mistaken(t)
+		s.soldOn(t, "2026-03-10", out(1, 1, 3))
+		s.comes(t, on(in(1, 1, 3, expires), "2026-03-01"))
+		id := int64(0)
+		_, _ = fmt.Sscan(rows(t, pool, fillIDs), &id)
+		equal(t, "undone", s.undoes(t, owner, 1, id, 3, "x1"), "sellable")
+		got, _ := s.listed(t, owner, stockapi.ListBackordersParams{})
+		equal(t, "BUY-04/S91 this very lot", got, "1 undone_by_hand 3")
+		s.comes(t, on(in(2, 1, 2, expires), "2026-03-01"))
+		equal(t, "BUY-04/S91 another one without a number", rows(t, pool, waits)+"|"+rows(t, pool, "select concat_ws(' ', lot_id, qty_delta) from stock.stock_movement where type = 'sale' order by id desc limit 1"), "1 1|2 -2")
+	}
+}
+
+func TestUndoOfWhatWasMerged(t *testing.T) {
+	s, pool, _ := mistaken(t)
+	s.soldOn(t, "2026-03-10", out(1, 1, 3))
+	s.comes(t, on(in(1, 1, 3, nil), "2026-03-01"))
+	_, page := s.filledPage(t, owner, stockapi.ListBackorderFillsParams{}, false)
+	run(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 1, 2, 2, 1, 1)")
+	_, now := s.filledPage(t, owner, stockapi.ListBackorderFillsParams{}, false)
+	equal(t, "BUY-04/S92 before the press", fmt.Sprint(page.Fills[0].IsMerged, now.Fills[0].IsMerged), "false true")
+	got := s.undoes(t, owner, 1, now.Fills[0].Id, 3, "x1")
+	list, _ := s.listed(t, owner, stockapi.ListBackordersParams{})
+	equal(t, "BUY-04/S92 it waits, and no lot can be chosen", got+"|"+list, "sellable|1 merged 3")
 }
 
 // What customers brought back stays with what was undone, whatever fills the line from the same lot later.
