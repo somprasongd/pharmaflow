@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import { Dexie } from 'dexie'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { settled, until } from '@/ui/testing'
@@ -636,6 +637,16 @@ test('CUS-02/S33 the customers here cannot be read: each round of prices is kept
   await nextRound(its, 9)
   await until(() => expect(its.told.at(-1)!.customerPull).toEqual(saved))
   expect([customers.mock.calls.at(-1)![0], await findHere(its)]).toMatchObject(['/api/sale-set/customers', { is: 'searched', customers: [{ key: 'k1' }] }])
+})
+test('CUS-02/S33 nothing comes of the customers here: each round of prices is kept and told all the same', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  customers.mockImplementation(async () => answer(customersHere()))
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  let free!: () => void
+  const isHeld = its.db.transaction('rw', 'customers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
+  try { for (const position of [6, 7, 8]) await nextRound(its, position) } finally { free(); await isHeld }
+  expect(await findHere(its)).toMatchObject({ is: 'searched' })
 })
 test('CUS-02/S25 the next round of prices does not wait for the customers', async () => {
   server.mockImplementation(async () => answer(sent(5)))

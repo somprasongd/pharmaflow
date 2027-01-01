@@ -208,21 +208,24 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
 
   /** When something last came of asking for the customers, whatever it was. */
   let customersAt = -Infinity
+  /** Prices wait for nothing of the customers: each round leaves what still runs of them, and no other begins until that is over. */
+  let [round, isAtCustomers] = [0, false]
   /** The customers, when they are due and the server gave the set to sell with just now. */
   async function pullCustomers(isAgain = false): Promise<void> {
     if (held.pull?.is !== 'saved' || held.drugPull?.is === 'signed_out') return
-    const asked = await store.customers.asking()
+    const [its, asked] = [round, await store.customers.asking()]
+    if (its !== round) return
     // Another tab may have got them since this one could not.
     if (!asked) return held.customerPull && held.customerPull.is !== 'saved' ? say({ customerPull: { is: 'saved' } }) : undefined
     if ('is' in asked) return say({ customerPull: asked })
     if (!isAgain && asked.version !== null && Math.abs(Date.now() - customersAt) < spacing) return
     const answer = await askAfter(getGetCustomerSetUrl(asked.version === null ? undefined : { have: asked.version }))
-    if (!answer) return
+    if (!answer || its !== round) return
     customersAt = Date.now()
     if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
     if (answer.status !== 200) return say({ customerPull: noData(answer.status) })
     const saved = await store.customers.take(answer.data, asked)
-    if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullCustomers(true)
+    if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain && its === round) return pullCustomers(true)
     say({ customerPull: saved })
   }
 
@@ -234,12 +237,16 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     isWanted = true
     // Prices come first.
     waiting?.abort()
+    round++
     // This does for the one that waits, too.
     clearTimeout(soon)
     soon = undefined
     if (isGoing) return
     isGoing = true
-    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs(); if (!isWanted) await pullLabels(); if (!isWanted) await pullCustomers() } } finally { isGoing = false }
+    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs(); if (!isWanted) await pullLabels() } } finally { isGoing = false }
+    if (signal.aborted || isAtCustomers) return
+    isAtCustomers = true
+    try { await pullCustomers() } finally { isAtCustomers = false }
   }
 
   function back() {

@@ -50,7 +50,7 @@ export function saleStore({ db, inOne, watch }: Store) {
   const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added, db.table('printed')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
   const clearOthers = async (set: SetInfo, noteLost: NoteLost) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), dropReasons(isOther(set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
-  /** Not in mine: whatever is wrong with these keeps no price and no bill from being kept. Each time after the rest was kept or cleared it takes them away when they are not of this device. */
+  /** Not in mine: whatever is wrong with these keeps no price and no bill from being kept. When this browser is of another device or server they are gone before it says so, and else nothing waits for them (forget.ts looks each minute). */
   const customers = customerStore({ db, inOne })
   const bills = db.table<KeptBill, string>('bills')
   /** Why somebody went past a gate, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
@@ -68,16 +68,22 @@ export function saleStore({ db, inOne, watch }: Store) {
     const sold = await bills.bulkGet(unsent.map(({ bill }) => bill))
     lost.n = new Set(unsent.flatMap((r, i) => (r.text || r.why || sold[i] ? [r.bill] : []))).size
   }
-  /** As inOne. Somebody is told only once they are gone. */
-  async function inOneTold(tables: Table[], act: (noteLost: NoteLost) => Promise<Saved>): Promise<Saved> {
-    const lost = { n: 0 }
-    const did = await inOne('rw', tables, () => act((goes) => countLost(goes, lost)))
+  /** As inOne. Somebody is told only once they are gone. noteMoved: this browser is of another device or server now. */
+  async function inOneTold(tables: Table[], act: (noteLost: NoteLost, noteMoved: () => void) => Promise<Saved>): Promise<Saved> {
+    const [lost, moved] = [{ n: 0 }, { is: false }]
+    const did = await inOne('rw', tables, () => act((goes) => countLost(goes, lost), () => { moved.is = true }))
     if (lost.n && did.is === 'saved') try { localStorage.setItem(lostLabels, `${lost.n + (Number(localStorage.getItem(lostLabels)) || 0)}`); dispatchEvent(new Event(lostLabels)) } catch { /* Then nobody is told. */ }
-    if (did.is === 'saved') await customers.tidy()
+    if (did.is === 'saved' && moved.is) await customers.tidy()
     return did
   }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
     rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt, hasKeys: 4 })
+  /** In the transaction of a set. The same numbers may be of another installation now, or of another device. */
+  const noteFrom = async (set: SetInfo, before: string | undefined, outs: number | undefined, noteMoved: () => void) => {
+    const from = await originOf(origin)
+    if (from && !isSameHere({ ...set, installation: from.installation, deviceAddedAt: from.deviceAddedAt }, set)) noteMoved()
+    await noteServer(origin, set, before, outs)
+  }
   /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
   const settle = ({ sent }: Asked, { shopId, epoch, serverTime }: SetInfo) => bills.where('id').anyOf(sent).filter((b) => b.state === 'sent' && b.shopId === shopId && isOf(b, epoch)).modify({ state: 'settled', sentAt: serverTime })
 
@@ -91,14 +97,14 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and the time with it, and what
    *  still comes for the one before is not kept. was: whose it was when the server was asked, and first is of then too (Asked). Nothing is done
    *  when that is not so any more. isOwed: whether it still has to be done, asked when it is its turn. */
-  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOneTold([...withEvents, bills], async (noteLost) => {
+  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOneTold([...withEvents, bills], async (noteLost, noteMoved) => {
     const now = await till()
     if ((now && isSame(now, who)) || isOwed?.() === false) return { is: 'saved' }
     if (was !== undefined && !isSame(now, was)) return refused('other_till')
     if (!now && before !== undefined && before !== (await first())) return refused('other_till')
     await noteLost(() => true)
     await clear()
-    if (now || !who) forgetTime()
+    if (now || !who) { forgetTime(); noteMoved() }
     if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })
     return { is: 'saved' }
   })
@@ -144,7 +150,7 @@ export function saleStore({ db, inOne, watch }: Store) {
       // By itself, so that what is there of another shop goes even when there is no room for this.
       const belongs = await belongTo(set, asked.till, { first: asked.first })
       if (belongs.is !== 'saved') return belongs
-      return inOneTold(withBills, async (noteLost) => {
+      return inOneTold(withBills, async (noteLost, noteMoved) => {
         if (!isSame(await till(), set)) return refused('other_till')
         const kept = await info()
         // When nothing was kept since the server was asked, this is the newer one, whatever the numbers say: the database or its
@@ -157,7 +163,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
-        await noteServer(origin, set, kept?.epoch, asked.outs)
+        await noteFrom(set, kept?.epoch, asked.outs, noteMoved)
         await settle(asked, set)
         await clearOthers(set, noteLost)
         return { is: 'saved' }
@@ -168,7 +174,7 @@ export function saleStore({ db, inOne, watch }: Store) {
     async change(sent: unknown, asked: Asked): Promise<Saved> {
       const { data: its, wrong } = readChange(sent)
       if (!its) return { is: 'refused', because: 'wrong', wrong }
-      return inOneTold(withBills, async (noteLost) => {
+      return inOneTold(withBills, async (noteLost, noteMoved) => {
         if (!isSame(await till(), its)) return refused('other_till')
         const [is, kept] = [await info(), await all()]
         if (!is || typeof kept === 'string' || kept.epoch !== its.epoch) return refused('needs_all')
@@ -181,7 +187,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkPut(its.products)
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
-        await noteServer(origin, its, kept.epoch, asked.outs)
+        await noteFrom(its, kept.epoch, asked.outs, noteMoved)
         await settle(asked, its)
         await clearOthers(its, noteLost)
         return { is: 'saved' }
