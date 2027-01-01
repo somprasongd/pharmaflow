@@ -67,6 +67,8 @@ type placing struct {
 	apart []Apart
 	from  map[piece]Source
 	rest  []Kept
+
+	renumbered map[int]int64 // as renumbered says: the lot, by the line
 }
 
 func placeAll(ctx context.Context, r db.Reader, corrections []Correction) ([]placing, error) {
@@ -142,7 +144,7 @@ type piece struct {
 
 // placeFrom is place, and says which lots each piece may be.
 func placeFrom(held, before []Kept, goods []Receipt) placing {
-	out := placing{from: map[piece]Source{}}
+	out := placing{from: map[piece]Source{}, renumbered: map[int]int64{}}
 	now, products := []Kept{}, []int64{}
 	for i, g := range goods {
 		now = append(now, Kept{Lot: int64(i), Qty: g.Qty, Product: g.Product, LotNo: g.LotNo, Made: g.Made, Expires: g.Expires, said: g.Said})
@@ -155,10 +157,29 @@ func placeFrom(held, before []Kept, goods []Receipt) placing {
 		of := func(all []Kept) []Kept {
 			return slices.DeleteFunc(slices.Clone(all), func(k Kept) bool { return k.Product != product })
 		}
+		if line, lot, is := renumbered(of(before), of(now)); is {
+			out.renumbered[int(line)] = lot
+		}
 		some, none := placeOne(of(held), of(before), of(now), out.from)
 		out.apart, out.rest = append(out.apart, some...), append(out.rest, none...)
 	}
 	return out
+}
+
+// renumbered is the line and the lot when all lines of a product stayed as they were but one, and somebody changed only the number or the days of that.
+func renumbered(before, now []Kept) (line, lot int64, is bool) {
+	was, left := slices.Clone(before), []Kept{}
+	for _, n := range now {
+		if at := slices.IndexFunc(was, n.isTwin); at >= 0 {
+			was = slices.Delete(was, at, at+1)
+		} else {
+			left = append(left, n)
+		}
+	}
+	if len(was) != 1 || len(left) != 1 || was[0].Qty != left[0].Qty || was[0].said != left[0].said {
+		return 0, 0, false
+	}
+	return left[0].Lot, was[0].Lot, true
 }
 
 // placeOne does it for one product. The Lot of now is the number of a line.

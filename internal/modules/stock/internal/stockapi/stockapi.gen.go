@@ -565,8 +565,11 @@ type HeldLot struct {
 	ExpiresOn *string `json:"expiresOn"`
 
 	// HasMoreMoves listLotMoves has the others
-	HasMoreMoves bool  `json:"hasMoreMoves"`
-	Id           int64 `json:"id"`
+	HasMoreMoves bool `json:"hasMoreMoves"`
+
+	// HasMoreSameLotMoves There are more of sameLotMoves, which nothing lists
+	HasMoreSameLotMoves bool  `json:"hasMoreSameLotMoves,omitempty"`
+	Id                  int64 `json:"id"`
 
 	// IsExpired As in ProductLot
 	IsExpired bool    `json:"isExpired"`
@@ -577,7 +580,7 @@ type HeldLot struct {
 	ProductId   int64     `json:"productId"`
 	Quarantined int32     `json:"quarantined"`
 
-	// SameLotMoves Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released
+	// SameLotMoves Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released
 	SameLotMoves []LotMove `json:"sameLotMoves,omitempty"`
 
 	// StoragePlace As in ExpiringLot
