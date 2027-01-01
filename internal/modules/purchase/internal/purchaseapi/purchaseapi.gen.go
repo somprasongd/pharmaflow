@@ -234,6 +234,9 @@ type GoodsReceipt struct {
 	// Status voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 	Status GoodsReceiptStatus `json:"status"`
 
+	// ToFill Not there: it is not confirmed, or voided, or there is nothing that fillSoldFromGoodsReceipt can fill now
+	ToFill *GoodsReceiptToFill `json:"toFill,omitempty"`
+
 	// UnitChanges Never of one that is confirmed
 	UnitChanges []GoodsReceiptUnitChange `json:"unitChanges"`
 
@@ -390,6 +393,12 @@ type GoodsReceiptDetails struct {
 	VatRate *int32 `json:"vatRate"`
 }
 
+// GoodsReceiptFillSold defines model for GoodsReceiptFillSold.
+type GoodsReceiptFillSold struct {
+	// StaffId Who asked for it, as in LotMoveRequest
+	StaffId int64 `json:"staffId"`
+}
+
 // GoodsReceiptInList defines model for GoodsReceiptInList.
 type GoodsReceiptInList struct {
 	BillNo     *string `json:"billNo"`
@@ -538,6 +547,18 @@ type GoodsReceiptSoldBefore struct {
 	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 
+// GoodsReceiptSoldFilled In lines of bills, as it was right after the request
+type GoodsReceiptSoldFilled struct {
+	// Closed Filled by the request, and nothing of them waits any more
+	Closed int64 `json:"closed"`
+
+	// Partly The request filled some of them
+	Partly int64 `json:"partly"`
+
+	// StillOpen All that still waited of the products of the receipt, whatever the reason, with partly
+	StillOpen int64 `json:"stillOpen"`
+}
+
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
 type GoodsReceiptStalePrice struct {
 	// UnitId As in newPrices
@@ -588,6 +609,18 @@ type GoodsReceiptState struct {
 
 // GoodsReceiptStatus voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 type GoodsReceiptStatus string
+
+// GoodsReceiptToFill What was sold and still waits for a lot, and nothing but the day of this receipt speaks against its lots. In lines of bills, as it is now. What something else speaks against is not counted: see listBackorders
+type GoodsReceiptToFill struct {
+	// Later So many more are left for the next request
+	Later int32 `json:"later"`
+
+	// Lines So many one request fills, never more than 200
+	Lines int32 `json:"lines"`
+
+	// Partly Of lines: too little is left for all of it
+	Partly int32 `json:"partly"`
+}
 
 // GoodsReceiptToKeepApart defines model for GoodsReceiptToKeepApart.
 type GoodsReceiptToKeepApart struct {
@@ -1039,6 +1072,12 @@ type CorrectGoodsReceiptParams struct {
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
 }
 
+// FillSoldFromGoodsReceiptParams defines parameters for FillSoldFromGoodsReceipt.
+type FillSoldFromGoodsReceiptParams struct {
+	// IdempotencyKey A new one for each time that somebody says so
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
 // ListPriceProposalsParams defines parameters for ListPriceProposals.
 type ListPriceProposalsParams struct {
 	// Before next of the answer before
@@ -1077,6 +1116,9 @@ type CorrectGoodsReceiptJSONRequestBody = GoodsReceiptCorrect
 
 // DiscardGoodsReceiptJSONRequestBody defines body for DiscardGoodsReceipt for application/json ContentType.
 type DiscardGoodsReceiptJSONRequestBody = GoodsReceiptVersion
+
+// FillSoldFromGoodsReceiptJSONRequestBody defines body for FillSoldFromGoodsReceipt for application/json ContentType.
+type FillSoldFromGoodsReceiptJSONRequestBody = GoodsReceiptFillSold
 
 // VoidGoodsReceiptJSONRequestBody defines body for VoidGoodsReceipt for application/json ContentType.
 type VoidGoodsReceiptJSONRequestBody = GoodsReceiptVoid
@@ -1131,6 +1173,9 @@ type ServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(c fiber.Ctx, id Id) error
+	// FillSoldFromGoodsReceipt Say that what was sold before the day of a confirmed receipt came from it
+	// (POST /api/goods-receipts/{id}/fill-sold)
+	FillSoldFromGoodsReceipt(c fiber.Ctx, id Id, params FillSoldFromGoodsReceiptParams) error
 	// PreviewGoodsReceiptVoid What voiding a confirmed receipt would do now. Nothing is saved
 	// (GET /api/goods-receipts/{id}/void)
 	PreviewGoodsReceiptVoid(c fiber.Ctx, id Id) error
@@ -1462,6 +1507,59 @@ func (siw *ServerInterfaceWrapper) DiscardGoodsReceipt(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.DiscardGoodsReceipt(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// FillSoldFromGoodsReceipt operation middleware
+func (siw *ServerInterfaceWrapper) FillSoldFromGoodsReceipt(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FillSoldFromGoodsReceiptParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.FillSoldFromGoodsReceipt(c, id, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1945,6 +2043,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/goods-receipts/:id/void", wrapper.VoidGoodsReceipt)
 
+	router.Post(options.BaseURL+"/api/goods-receipts/:id/fill-sold", wrapper.FillSoldFromGoodsReceipt)
+
 	router.Post(options.BaseURL+"/api/goods-receipts/:id/correct", wrapper.CorrectGoodsReceipt)
 
 	router.Get(options.BaseURL+"/api/price-proposals", wrapper.ListPriceProposals)
@@ -2196,6 +2296,37 @@ type DiscardGoodsReceiptdefaultJSONResponse struct {
 }
 
 func (response DiscardGoodsReceiptdefaultJSONResponse) VisitDiscardGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type FillSoldFromGoodsReceiptRequestObject struct {
+	Id     Id `json:"id"`
+	Params FillSoldFromGoodsReceiptParams
+	Body   *FillSoldFromGoodsReceiptJSONRequestBody
+}
+
+type FillSoldFromGoodsReceiptResponseObject interface {
+	VisitFillSoldFromGoodsReceiptResponse(ctx fiber.Ctx) error
+}
+
+type FillSoldFromGoodsReceipt200JSONResponse GoodsReceiptSoldFilled
+
+func (response FillSoldFromGoodsReceipt200JSONResponse) VisitFillSoldFromGoodsReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type FillSoldFromGoodsReceiptdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FillSoldFromGoodsReceiptdefaultJSONResponse) VisitFillSoldFromGoodsReceiptResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2617,6 +2748,9 @@ type StrictServerInterface interface {
 	// DiscardGoodsReceipt Throw a draft away
 	// (POST /api/goods-receipts/{id}/discard)
 	DiscardGoodsReceipt(ctx context.Context, request DiscardGoodsReceiptRequestObject) (DiscardGoodsReceiptResponseObject, error)
+	// FillSoldFromGoodsReceipt Say that what was sold before the day of a confirmed receipt came from it
+	// (POST /api/goods-receipts/{id}/fill-sold)
+	FillSoldFromGoodsReceipt(ctx context.Context, request FillSoldFromGoodsReceiptRequestObject) (FillSoldFromGoodsReceiptResponseObject, error)
 	// PreviewGoodsReceiptVoid What voiding a confirmed receipt would do now. Nothing is saved
 	// (GET /api/goods-receipts/{id}/void)
 	PreviewGoodsReceiptVoid(ctx context.Context, request PreviewGoodsReceiptVoidRequestObject) (PreviewGoodsReceiptVoidResponseObject, error)
@@ -2972,6 +3106,48 @@ func (sh *strictHandler) DiscardGoodsReceipt(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(DiscardGoodsReceiptResponseObject); ok {
 		if err := validResponse.VisitDiscardGoodsReceiptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// FillSoldFromGoodsReceipt operation middleware
+func (sh *strictHandler) FillSoldFromGoodsReceipt(ctx fiber.Ctx, id Id, params FillSoldFromGoodsReceiptParams) error {
+	var request FillSoldFromGoodsReceiptRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body FillSoldFromGoodsReceiptJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.FillSoldFromGoodsReceipt(ctx.Context(), request.(FillSoldFromGoodsReceiptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FillSoldFromGoodsReceipt")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FillSoldFromGoodsReceiptResponseObject); ok {
+		if err := validResponse.VisitFillSoldFromGoodsReceiptResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

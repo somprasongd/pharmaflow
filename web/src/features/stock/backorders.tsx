@@ -31,6 +31,7 @@ const all = 'all'
 export function Backorders({ why: typed, onWhy, staffId, onGo, mayHold, onBill }: BackordersProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
+  const opener = useRef<Element>(null)
   const [open, setOpen] = useState<Backorder>()
   const [saved, setSaved] = useState<string>()
   const [search, setSearch] = useState('')
@@ -69,12 +70,12 @@ export function Backorders({ why: typed, onWhy, staffId, onGo, mayHold, onBill }
       {rows?.length === 0 && !error && !isOld && <Empty>{q ? `ไม่พบ “${q}” ในรายการที่ค้าง${why ? 'ด้วยเหตุนี้' : ''}` : why ? 'ไม่มีรายการที่ค้างด้วยเหตุนี้' : 'ไม่มีของที่ขายไปแล้วและยังไม่รู้ Lot'}</Empty>}
       {!!rows?.length && (
         <ul aria-busy={isOld} className="flex flex-col gap-3">
-          {rows.map((one) => <Row key={one.id} one={one} mayHold={mayHold} onGo={onGo} onBill={onBill} onChoose={() => { keepFocus(); setSaved(undefined); setOpen(one) }} />)}
+          {rows.map((one) => <Row key={one.id} one={one} mayHold={mayHold} onGo={onGo} onBill={onBill} onChoose={() => { keepFocus(); opener.current = document.activeElement; setSaved(undefined); setOpen(one) }} />)}
         </ul>
       )}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามีของที่ค้างหรือไม่'}</Notice>}
       {hasNextPage && !error && !isOld && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
-      {open && <ChooseLot backorder={open} staffId={staffId} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && <ChooseLot backorder={open} staffId={staffId} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
     </>
   )
 }
