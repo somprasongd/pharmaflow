@@ -1900,7 +1900,7 @@ paths:
         - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         "200":
-          description: "The file. 404 customer_not_found also for one of another legal entity"
+          description: "The file, or the main file when it was merged into one, with isMerged. 404 customer_not_found also for one of another legal entity"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Customer" }
@@ -1942,7 +1942,59 @@ paths:
             schema: { $ref: "#/components/schemas/CustomerChange" }
       responses:
         "204":
-          description: "Saved, or the file is like this already. 409 changed when somebody saved after the form was read. 404 customer_not_found as with openCustomer"
+          description: "Saved, or the file is like this already. 404 customer_not_found as with openCustomer"
+        "409":
+          description: "Nothing was saved. changed: somebody saved after the form was read. merged: it counts as the file with mainKey now. Open that one and change it"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerNotChanged" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/{key}/merge:
+    post:
+      tags: [customer]
+      operationId: mergeCustomer
+      x-permission: view-customers
+      summary: Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
+      description: >-
+        Only for a pharmacist with a licence number, 403 pharmacist_only for others. Send it without seen first: nothing is merged, and 409 confirm_required has both files to compare. Send it again with the seen of that answer.
+        No row of a file or a bill changes, and a till may go on to use the key of this file. 404 customer_not_found when one of the two is not there, as with openCustomer
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerMerge" }
+      responses:
+        "204":
+          description: Merged, also when it was already into the same file
+        "409":
+          description: >-
+            confirm_required: compare the two, also when something of them changed since seen. The others have only code and message. same_customer, merged (this one counts as another file already),
+            main_merged (the main one does) and is_main (split what is merged into this one first)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerMergeRefused" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/{key}/split:
+    post:
+      tags: [customer]
+      operationId: splitCustomer
+      x-permission: view-customers
+      summary: Say that a file is not of the same customer as the one that it was merged into
+      description: "For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found"
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid }, description: Of the file that was merged }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerSplit" }
+      responses:
+        "204":
+          description: It is itself again, also when somebody split them before
         default:
           $ref: "#/components/responses/Problem"
   /api/backorders/{id}/end:
@@ -6838,6 +6890,7 @@ components:
         key: { type: string, format: uuid }
         name: { type: string }
         phoneEnd: { type: [string, "null"], description: "The last 4 digits. Null: not known" }
+        foundAs: { type: string, description: "The name of a file that was merged into this one and is like what was asked, when this one is not. Say so" }
     Customer:
       type: object
       required: [key, version, name, phone, addedAt, addedBy, changes, hasOlderChanges]
@@ -6850,6 +6903,52 @@ components:
         version: { type: integer, format: int32, description: For CustomerChange }
         changes: { type: array, items: { $ref: "#/components/schemas/CustomerBefore" }, description: "The last 50, the newest first" }
         hasOlderChanges: { type: boolean, description: "true: there are more than these" }
+        isMerged: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the file that was asked for was merged into this one. Say so, and change this one by its own key" }
+        merged: { type: array, items: { $ref: "#/components/schemas/MergedCustomer" }, x-go-type-skip-optional-pointer: true, description: "The files that count as this one now" }
+    MergedCustomer:
+      type: object
+      required: [mergeId, key, name, phone, mergedAt, mergedBy, mainChanged]
+      properties:
+        mergeId: { type: integer, format: int64, description: For CustomerSplit }
+        key: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: [string, "null"], description: As in Customer }
+        mergedAt: { type: string, format: date-time }
+        mergedBy: { type: [string, "null"], description: "The name of who merged it. Null: not known" }
+        mainChanged: { type: boolean, description: "true: the name or phone of the main file was changed since. That stays there when they are split. Say so before" }
+    CustomerNotChanged:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        mainKey: { type: string, format: uuid, description: Only with merged }
+    CustomerMerge:
+      type: object
+      required: [intoKey]
+      properties:
+        intoKey: { type: string, format: uuid, description: Of the main file }
+        seen: { type: string, maxLength: 64, description: "Of CustomerMergeRefused, when somebody compared the two and confirms" }
+    CustomerMergeRefused:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        seen: { type: string, x-go-type-skip-optional-pointer: true, description: "For CustomerMerge. It is another one once something of the two has changed" }
+        file: { $ref: "#/components/schemas/ComparedCustomer" }
+        into: { $ref: "#/components/schemas/ComparedCustomer" }
+    ComparedCustomer:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string }
+        phone: { type: [string, "null"], description: As in Customer }
+    CustomerSplit:
+      type: object
+      required: [mergeId]
+      properties:
+        mergeId: { type: integer, format: int64, description: Of MergedCustomer }
     CustomerBefore:
       type: object
       description: What was in the file until somebody changed it

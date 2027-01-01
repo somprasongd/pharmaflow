@@ -5570,6 +5570,8 @@ export interface CustomerInList {
      * @nullable
      */
   phoneEnd: string | null;
+  /** The name of a file that was merged into this one and is like what was asked, when this one is not. Say so */
+  foundAs?: string;
 }
 
 export interface CustomersFound {
@@ -5596,6 +5598,26 @@ export interface CustomerBefore {
   changedBy: string | null;
 }
 
+export interface MergedCustomer {
+  /** For CustomerSplit */
+  mergeId: number;
+  key: string;
+  name: string;
+  /**
+     * As in Customer
+     * @nullable
+     */
+  phone: string | null;
+  mergedAt: string;
+  /**
+     * The name of who merged it. Null: not known
+     * @nullable
+     */
+  mergedBy: string | null;
+  /** true: the name or phone of the main file was changed since. That stays there when they are split. Say so before */
+  mainChanged: boolean;
+}
+
 export interface Customer {
   key: string;
   name: string;
@@ -5616,6 +5638,54 @@ export interface Customer {
   changes: CustomerBefore[];
   /** true: there are more than these */
   hasOlderChanges: boolean;
+  /** true: the file that was asked for was merged into this one. Say so, and change this one by its own key */
+  isMerged?: boolean;
+  /** The files that count as this one now */
+  merged?: MergedCustomer[];
+}
+
+export interface CustomerNotChanged {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** Only with merged */
+  mainKey?: string;
+}
+
+export interface CustomerMerge {
+  /** Of the main file */
+  intoKey: string;
+  /**
+     * Of CustomerMergeRefused, when somebody compared the two and confirms
+     * @maxLength 64
+     */
+  seen?: string;
+}
+
+export interface ComparedCustomer {
+  name: string;
+  /**
+     * As in Customer
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface CustomerMergeRefused {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** For CustomerMerge. It is another one once something of the two has changed */
+  seen?: string;
+  file?: ComparedCustomer;
+  into?: ComparedCustomer;
+}
+
+export interface CustomerSplit {
+  /** Of MergedCustomer */
+  mergeId: number;
 }
 
 export interface CustomerChange {

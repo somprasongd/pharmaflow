@@ -41,11 +41,27 @@ func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) (int64
 	return customer_id, err
 }
 
+const countMergeSteps = `-- name: CountMergeSteps :one
+select (count(*) + count(m.undone_at))::bigint from customer.customer_merge m where m.customer_id = any ($1::bigint[]) or m.into_id = any ($1::bigint[])
+`
+
+// How often one of these was merged or split, or something merged into it or split from it. It only grows.
+func (q *Queries) CountMergeSteps(ctx context.Context, ids []int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countMergeSteps, ids)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const findCustomers = `-- name: FindCustomers :many
-select c.key, c.name, c.phone from customer.customer c
-where case when cardinality($1::text[]) > 0 then c.phone = any ($1::text[])
-  when $2::text <> '' then right(c.phone, 4) = $2::text
-  else not exists (select from unnest($3::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
+with found as (
+  select distinct on (case when m.id is null then c.id else m.into_id end) case when m.id is null then c.id else m.into_id end as main_id, m.id is not null as is_merged, c.name
+  from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null
+  where case when cardinality($1::text[]) > 0 then c.phone = any ($1::text[])
+    when $2::text <> '' then right(c.phone, 4) = $2::text
+    else not exists (select from unnest($3::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
+  order by 1, m.id nulls first)
+select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name from found f join customer.customer c on c.id = f.main_id
 order by lower(c.name), c.id limit $4::integer
 `
 
@@ -57,12 +73,15 @@ type FindCustomersParams struct {
 }
 
 type FindCustomersRow struct {
-	Key   pgtype.UUID
-	Name  string
-	Phone *string
+	Key         pgtype.UUID
+	Name        string
+	Phone       *string
+	FoundMerged bool
+	FoundName   string
 }
 
 // By name. words: each is in the name, whatever its spaces. Instead of those, phones: one of these is the whole phone, or ending: its last 4 digits.
+// A file that was merged gives its main one, once. found_merged: only a merged one is like that, and found_name is of the first such.
 func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([]FindCustomersRow, error) {
 	rows, err := q.db.Query(ctx, findCustomers,
 		arg.Phones,
@@ -77,7 +96,13 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 	var items []FindCustomersRow
 	for rows.Next() {
 		var i FindCustomersRow
-		if err := rows.Scan(&i.Key, &i.Name, &i.Phone); err != nil {
+		if err := rows.Scan(
+			&i.Key,
+			&i.Name,
+			&i.Phone,
+			&i.FoundMerged,
+			&i.FoundName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -88,13 +113,79 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 	return items, nil
 }
 
-const lockCustomer = `-- name: LockCustomer :exec
-select from customer.customer c where c.key = $1 for no key update
+const listMerged = `-- name: ListMerged :many
+select m.id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
+from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id
+where m.into_id = $1 and m.undone_at is null order by m.id
 `
 
-// Before it is read to be changed.
-func (q *Queries) LockCustomer(ctx context.Context, key pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, lockCustomer, key)
+type ListMergedRow struct {
+	ID          int64
+	Key         pgtype.UUID
+	Name        string
+	Phone       *string
+	CreatedAt   pgtype.Timestamptz
+	CreatedBy   int64
+	MainChanged bool
+}
+
+// The files that count as this one now, the first that was merged first. main_changed: somebody changed this one since.
+func (q *Queries) ListMerged(ctx context.Context, id int64) ([]ListMergedRow, error) {
+	rows, err := q.db.Query(ctx, listMerged, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMergedRow
+	for rows.Next() {
+		var i ListMergedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Name,
+			&i.Phone,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.MainChanged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockCustomers = `-- name: LockCustomers :exec
+select from customer.customer c where c.key = any ($1::uuid[]) order by c.id for no key update
+`
+
+// Before they are read to be changed or merged. The lower number first, as customer.merge_is_right does.
+func (q *Queries) LockCustomers(ctx context.Context, keys []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockCustomers, keys)
+	return err
+}
+
+const mergeCustomer = `-- name: MergeCustomer :exec
+insert into customer.customer_merge (customer_id, into_id, into_version, created_by) values ($1, $2, $3, $4)
+`
+
+type MergeCustomerParams struct {
+	ID          int64
+	IntoID      int64
+	IntoVersion int32
+	By          int64
+}
+
+func (q *Queries) MergeCustomer(ctx context.Context, arg MergeCustomerParams) error {
+	_, err := q.db.Exec(ctx, mergeCustomer,
+		arg.ID,
+		arg.IntoID,
+		arg.IntoVersion,
+		arg.By,
+	)
 	return err
 }
 
@@ -141,28 +232,65 @@ func (q *Queries) ReadChanges(ctx context.Context, arg ReadChangesParams) ([]Rea
 }
 
 const readCustomer = `-- name: ReadCustomer :one
-select c.id, c.name, c.phone, c.version, c.created_at, c.created_by from customer.customer c where c.key = $1
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, main.key as into_key from customer.customer c
+  left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
+where c.key = $1
 `
 
 type ReadCustomerRow struct {
 	ID        int64
+	Key       pgtype.UUID
 	Name      string
 	Phone     *string
 	Version   int32
 	CreatedAt pgtype.Timestamptz
 	CreatedBy int64
+	IntoKey   pgtype.UUID
 }
 
+// The file itself. into_key: it was merged, and counts as the file with that key.
 func (q *Queries) ReadCustomer(ctx context.Context, key pgtype.UUID) (ReadCustomerRow, error) {
 	row := q.db.QueryRow(ctx, readCustomer, key)
 	var i ReadCustomerRow
 	err := row.Scan(
 		&i.ID,
+		&i.Key,
 		&i.Name,
 		&i.Phone,
 		&i.Version,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.IntoKey,
+	)
+	return i, err
+}
+
+const readMerge = `-- name: ReadMerge :one
+select c.id, main.id as into_id, main.key as into_key, (m.undone_at is not null)::boolean as is_undone
+from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id where m.id = $1 and c.key = $2
+`
+
+type ReadMergeParams struct {
+	Merge int64
+	Key   pgtype.UUID
+}
+
+type ReadMergeRow struct {
+	ID       int64
+	IntoID   int64
+	IntoKey  pgtype.UUID
+	IsUndone bool
+}
+
+// Lock both files and read it again before it is undone.
+func (q *Queries) ReadMerge(ctx context.Context, arg ReadMergeParams) (ReadMergeRow, error) {
+	row := q.db.QueryRow(ctx, readMerge, arg.Merge, arg.Key)
+	var i ReadMergeRow
+	err := row.Scan(
+		&i.ID,
+		&i.IntoID,
+		&i.IntoKey,
+		&i.IsUndone,
 	)
 	return i, err
 }
@@ -186,5 +314,19 @@ func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) erro
 		arg.By,
 		arg.ID,
 	)
+	return err
+}
+
+const splitCustomer = `-- name: SplitCustomer :exec
+update customer.customer_merge m set undone_at = now(), undone_by = $1::bigint where m.id = $2
+`
+
+type SplitCustomerParams struct {
+	By    int64
+	Merge int64
+}
+
+func (q *Queries) SplitCustomer(ctx context.Context, arg SplitCustomerParams) error {
+	_, err := q.db.Exec(ctx, splitCustomer, arg.By, arg.Merge)
 	return err
 }
