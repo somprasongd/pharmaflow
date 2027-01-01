@@ -52,7 +52,7 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
           {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า' : 'เปิดแฟ้มนี้ไม่ได้'}</Notice>}
           {data && (
             <>
-              <List rows={[['เบอร์', data.phone ?? UNKNOWN], ['เพิ่มเมื่อ', formatDateTime(data.addedAt)], ['เพิ่มโดย', data.addedBy ?? UNKNOWN]]} />
+              <List rows={[['เบอร์', data.phone ?? UNKNOWN], ['เพิ่มเมื่อ', formatDateTime(data.addedAt)], ['เพิ่มโดย', data.addedBySaid ? `${data.addedBySaid} ตามที่เครื่องขายบอก` : data.addedBy ?? UNKNOWN]]} />
               <Notice kind="unknown" title="แฟ้มนี้ไม่มีข้อมูลแพ้ยา โรค หรือยาที่กินอยู่">โปรแกรมยังไม่เก็บเรื่องเหล่านี้ จึงไม่ทราบว่าลูกค้าแพ้ยาหรือไม่ ให้ถามทุกครั้ง</Notice>
               {data.changes.length > 0 && <Changes of={data} />}
             </>

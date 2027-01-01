@@ -1871,6 +1871,29 @@ paths:
           description: "Added, or the same was sent before. 409 customer_key_taken: this key has a file with another name or phone, which stays as it is"
         default:
           $ref: "#/components/responses/Problem"
+  /api/customers/from-till:
+    post:
+      tags: [customer]
+      operationId: addCustomersFromTill
+      x-permission: device
+      x-tells-revoked: true
+      summary: Give the server the customers that somebody added on this device, also when it is locked
+      description: >-
+        The device keeps each one first, and works without the server. Any order, and sent again each gets the same answer. Who added one is kept as what the device says. 503 and 500: send all of them
+        again later. 401 as for sendBill. The shop and the device are those that signed in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomersFromTill" }
+      responses:
+        "200":
+          description: One answer for each customer, in the order in which they were sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomersFromTillResults" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/customers/search:
     post:
       tags: [customer]
@@ -6914,6 +6937,29 @@ components:
         key: { type: string, format: uuid, description: "Whoever adds the customer makes it, once. Sent again with the same key there is still one file" }
         name: { type: string, description: "Up to 200 characters. Nothing about allergies or diseases" }
         phone: { type: [string, "null"], description: "9 to 15 digits, with or without what people write between them. One of Thailand is the same with +66, 66 or 0066, and a mobile one also without its 0. Null: not known" }
+    CustomersFromTill:
+      type: object
+      required: [customers]
+      properties:
+        customers:
+          type: array
+          maxItems: 50
+          description: >-
+            Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00.
+            Somebody who is not of this shop, or a time that is none, is kept as not known
+          items: { type: string }
+    CustomersFromTillResults:
+      type: object
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/CustomerFromTillResult" } }
+    CustomerFromTillResult:
+      type: string
+      enum: [ok, other, refused, failed]
+      x-enum-varnames: [CustomerKept, CustomerOther, CustomerRefused, CustomerFailed]
+      description: >-
+        ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing.
+        refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
     CustomerSearch:
       type: object
       required: [q]
@@ -6942,6 +6988,7 @@ components:
         phone: { type: [string, "null"], description: "Only digits. Null: not known" }
         addedAt: { type: string, format: date-time }
         addedBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
+        addedBySaid: { type: string, description: "Instead of addedBy: the name of who added it, as only a till says" }
         version: { type: integer, format: int32, description: For CustomerChange }
         changes: { type: array, items: { $ref: "#/components/schemas/CustomerBefore" }, description: "The last 50, the newest first" }
         hasOlderChanges: { type: boolean, description: "true: there are more than these" }
