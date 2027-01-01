@@ -16,6 +16,7 @@ import { saleStore } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
 import { shiftStore, watchShift, type ShiftSeen, type ToAdd } from '@/local/shift-store'
+import { printStore, withPrints } from '@/local/label-print'
 import { openStore } from '@/local/store'
 import { LastLabels } from './label-dialog'
 import { Button, IconButton } from '@/ui/button'
@@ -32,7 +33,7 @@ import type { NewProductDialogProps } from './new-product-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
 import { ShiftDialog, type ShiftDialogProps } from './shift-dialog'
 import { TillStatus, useServer } from './till-status'
-import { broughtBack, cartNote, cutoffWords, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
+import { broughtBack, cartNote, cutoffWords, labelNotes, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
 
@@ -250,6 +251,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   const stopped = set && whyNoPay(numbers, queue?.isOut === true)
   // The numbers are here in a moment, so nothing is said of them until then.
   const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
+  const refusedLabels = useRefusedLabels()
   const { isAway, isWaiting, areReturnsWaiting } = useServer(held.pull, queue, returns)
   // Without a bill to send nothing would tell that the server is back until the next round.
   useEffect(() => {
@@ -260,7 +262,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   const ofData = set ? notesOf(held, clock, !mayOpen || !!isTold, isAway) : []
   // The first one is in the line over the page.
   const away = isAway ? ofData.shift() : undefined
-  const notes = [...(isTold ? [stopped] : []), ...ofData, ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold)]
+  const notes = [...(isTold ? [stopped] : []), ...ofData, ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold), ...labelNotes(refusedLabels)]
   return (
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
@@ -271,16 +273,28 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} labelSet={set} pictures={pictures} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onNewProduct={addProduct} central={isAway ? undefined : { mayAdd: mayAddDrug, pull: pullNow }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<div className="flex flex-wrap justify-end gap-2"><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} now={clock.peek} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels><BillsHere till={set} by={{ staffId: sale.person.id, salesScope }} staffName={sale.staffName} mayRefund={mayRefund} mayDispense={staff.some((s) => s.id === sale.person.id && s.mayDispense)} now={() => clock.now().at} onBills={onBills} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูบิล" />}</BillsHere></div>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} labelSet={set} pictures={pictures} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onNewProduct={addProduct} central={isAway ? undefined : { mayAdd: mayAddDrug, pull: pullNow }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<div className="flex flex-wrap justify-end gap-2"><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} now={clock.peek} by={sale.person.id} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels><BillsHere till={set} by={{ staffId: sale.person.id, salesScope }} staffName={sale.staffName} mayRefund={mayRefund} mayDispense={staff.some((s) => s.id === sale.person.id && s.mayDispense)} now={() => clock.now().at} onBills={onBills} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูบิล" />}</BillsHere></div>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
-      {sold && <SoldDialog key={sold.bill.id} sold={sold} set={set} now={clock.peek} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
+      {sold && <SoldDialog key={sold.bill.id} sold={sold} set={set} now={clock.peek} by={sale.person.id} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
       {isDutyOpen && seenDuty && <DutyDialog {...seenDuty} shop={set?.shop.name ?? null} isCovered={!!sold} now={() => clock.now().at} checkPin={sale.checkPin} isRefused={isRefused} focusAfter={toSearch} onClose={() => setDutyOpen(false)} />}
       {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} queue={isQueueUnread ? undefined : queue} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>
   )
+}
+
+/** The numbers of the bills with a label that the server does not take. */
+function useRefusedLabels() {
+  const [its, setIts] = useState<readonly string[]>([])
+  useEffect(() => {
+    const opened = openStore()
+    const prints = printStore(opened)
+    const stop = prints.watchRefused(() => void prints.refused().then((all) => { if (!('is' in all)) setIts(all) }))
+    return () => { stop(); opened.db.close() }
+  }, [])
+  return its
 }
 
 /** The page hears it from what is kept, as do the other tabs. */
@@ -291,7 +305,7 @@ function seen(what: 'see' | 'seeLeft' | 'seeSent') {
 
 function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen: () => seen('see'), left: () => seen('seeLeft'), sent: () => seen('seeSent') }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ', left: 'รับทราบ', sent: 'รับทราบ' }[can]}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen: () => seen('see'), left: () => seen('seeLeft'), sent: () => seen('seeSent'), labels: () => void withPrints((prints) => prints.see()) }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ', left: 'รับทราบ', sent: 'รับทราบ', labels: 'รับทราบ' }[can]}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )

@@ -27,8 +27,8 @@ type Because = 'may_not_pay' | 'money_short' | 'bill_wrong' | 'data_changed' | '
  *  same goods for the same money. sold_otherwise: it was finished before with others, which bill has, and what is in the cart is not sold. */
 export type Sold = { is: 'sold'; bill: KeptBill; isAgain: boolean } | { is: 'sold_otherwise'; bill: KeptBill } | { is: 'refused'; because: Because } | Failed
 /** set and around: what the page sold from, and what checked was made with. code: of the device that is signed in, as GET /api/me says it. tendered: what the buyer gave in cash, in satang.
- *  others: what came in other ways. Whoever is at the device saw that it did. approvals: what people approved, also what does not hold any more. */
-export interface Sale { set: Till; code: string; around: AroundSale; checked: CheckedCart; tendered: number; others?: readonly OtherPaid[]; approvals?: readonly Proven[] }
+ *  others: what came in other ways. Whoever is at the device saw that it did. approvals: what people approved, also what does not hold any more. round: see roundOf in open-bill.ts. */
+export interface Sale { set: Till; code: string; around: AroundSale; checked: CheckedCart; tendered: number; others?: readonly OtherPaid[]; approvals?: readonly Proven[]; round?: string | undefined }
 
 /** What is not on the server yet, of all that this browser sold. This is the one place that says it. */
 export interface Queue {
@@ -128,7 +128,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. When no shift is open, or a time of the shop cuts the one that is, that is one more of these, and goes just before the bill. */
-    sell: ({ set, code, around, checked, tendered, others = [], approvals = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, added, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered, others = [], approvals = [], round }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, added, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -175,7 +175,7 @@ export function billStore({ db, inOne, watch }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }) }
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }), ...(round && { round }) }
       if (isWithShift) {
         const shift = open ?? (isCutBy(due, around.at) ? cutRow(device, next, due, around.at) : rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!)
         if (!open) await addRow(db, kept.rows, shift)
