@@ -41,10 +41,11 @@ func namedLike(like *[]catalogapi.LikeDrug) (all string) {
 
 // The names of the central data here are real, and what a shop calls its goods is made up.
 func TestProductThatIsNamedLikeADrug(t *testing.T) {
-	dbtest.Alone(t, "comparing names has 2 seconds")
+	dbtest.Alone(t, "comparing names has a limit")
 	d := dbtest.NewWithCentralData(t)
 	exec(t, d.Owner, people+"; "+tills)
 	s := New(db.New(d.App), drugref.New(), nothingMoved)
+	s.likeWithin = time.Minute // what is like what does not depend on how busy this machine is. The next test is about the limit.
 	own := func(name, generic, strength string) details {
 		one := bare(ptr("drug"))
 		one.TradeName, one.GenericName, one.StrengthText = name, &generic, &strength
@@ -198,6 +199,8 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 func TestNamedLikeADrugStopsNothing(t *testing.T) {
 	dbtest.Alone(t, "comparing names has 2 seconds")
 	s, d := setup(t)
+	most := s.likeWithin
+	s.likeWithin = time.Minute
 	exec(t, d.Owner, tills)
 	id := addedAt(t, s, till(1, 1), 1, "กล่องสมมติเล็ก made-up product a", 1, codeA)
 	if p := read(t, s, owner, id); len(p.cannotSell) != 0 {
@@ -222,6 +225,10 @@ func TestNamedLikeADrugStopsNothing(t *testing.T) {
 	if _, err := other.Exec(t.Context(), "lock table drugref.ingredient_alias"); err != nil {
 		t.Fatal(err)
 	}
+	if most != 2*time.Second {
+		t.Errorf("POS-03/S74 comparing may take %v", most)
+	}
+	s.likeWithin = most
 	began := time.Now()
 	if got := namedLike(whatTillsSaid(t, s, owner, id).LikeDrugs); got != "not compared" || time.Since(began) > 8*time.Second {
 		t.Errorf("POS-03/S74 when it takes too long: %s after %v", got, time.Since(began))
@@ -229,6 +236,7 @@ func TestNamedLikeADrugStopsNothing(t *testing.T) {
 	if err := other.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	s.likeWithin = time.Minute
 	exec(t, d.Owner, fmt.Sprintf("insert into drugref.ingredient (code, name_en) values ('ING-90009', 'Zinc'); update catalog.product set trade_name = 'Zinc 10 ml', name_th = 'แบบฉีด' where id = %d", id))
 	if got := namedLike(whatTillsSaid(t, s, owner, id).LikeDrugs); got != "[like central|Zinc|-|-]" {
 		t.Errorf("POS-03/S120 the other name says it is an injection: %s", got)

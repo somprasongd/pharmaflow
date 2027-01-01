@@ -34,7 +34,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # it takes 10, and 15 on a slow day of these machines
     steps:
       - *checkout
       - *go

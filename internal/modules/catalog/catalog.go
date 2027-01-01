@@ -9,6 +9,7 @@ package catalog
 
 import (
 	"context"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -21,6 +22,8 @@ type Service struct {
 	other DrugChanged // nil: nobody has to know
 
 	hadLots Moved // as Merging says
+
+	likeWithin time.Duration // how long comparing the names of one product with those of drugs may take
 }
 
 // Moved reports whether anything of a product was ever in stock. The module of the stock knows, and this one may not call
@@ -28,7 +31,7 @@ type Service struct {
 type Moved func(ctx context.Context, r db.Reader, product int64) (bool, error)
 
 func New(d *db.DB, drugs *drugref.Service, moved Moved) *Service {
-	return &Service{db: d, drugs: drugs, moved: moved}
+	return &Service{db: d, drugs: drugs, moved: moved, likeWithin: 2 * time.Second}
 }
 
 // DrugChanged is told, in the transaction that saves it, that what is in a product, its form, its route or its strength is another now, or a name or its registration number when not every ingredient and strength is known.
@@ -36,7 +39,9 @@ type DrugChanged func(ctx context.Context, tx *db.Tx, product int64) error
 
 // Telling is the service that also tells that, for a module that this one may not call.
 func (s *Service) Telling(other DrugChanged) *Service {
-	return &Service{s.db, s.drugs, s.moved, other, s.hadLots}
+	told := *s
+	told.other = other
+	return &told
 }
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
