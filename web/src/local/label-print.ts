@@ -10,6 +10,7 @@ import { numbersIn } from './new-product'
 import { isSameHere, type Here } from './origin'
 import { isSame, type Till } from './sale-data'
 import { isAnswered, seriesTables } from './series-store'
+import type { HereNow } from './shift'
 import { hereNow } from './shift-store'
 import { isFailed, openStore, type Failed, type Store } from './store'
 
@@ -28,13 +29,13 @@ const isSpot = (a: Spot, b: Spot) => a.product === b.product && a.unit === b.uni
 /** As on the paper. null: left to write by hand. */
 type Words = Record<'drug' | 'generic' | 'strength' | 'quantity' | 'usedFor' | 'dose' | 'frequency' | 'meal' | 'warning', string | null>
 interface Printed extends Words { edited: LabelLineField[]; code: string | null; release: DrugLabel['release'] | null; isChecked: boolean | null }
-/** line: of the bill, from 1. null: of a cart, so the bill tells it. */
-type ToPrint = Printed & { line: number | null; spot: Spot }
+/** line: of the bill, from 1. null: of a cart, so the bill tells it. spot: not there: of a bill that this device may not have. isReprint: this device need not know of the one before. */
+type ToPrint = Printed & { line: number | null; spot?: Spot; isReprint?: true }
 export interface Sheet extends Record<'shopName' | 'shopAddress' | 'shopPhone' | 'day' | 'pharmacist', string | null> { staffId: number | null; epoch: string; setAt: string; person: { name: string | null; years: number | null; months: number | null } | null }
-/** at: by the clock that bills are sold by. round: of a cart, for whom it was (roundOf in open-bill.ts). It goes with the bill only when that was sold in the same one. */
-export interface Print { bill: string; round?: string | undefined; at: number; isBeforeSale: boolean; sheet: Sheet; labels: ToPrint[] }
+/** at: by the clock that bills are sold by. round: of a cart, for whom it was (roundOf in open-bill.ts). It goes with the bill only when that was sold in the same one. no: of a bill that this device may not have. */
+export interface Print { bill: string; no?: string; round?: string | undefined; at: number; isBeforeSale: boolean; sheet: Sheet; labels: ToPrint[] }
 
-type Kept = Omit<Print, 'bill' | 'round' | 'labels'> & { labels: (ToPrint & { isReprint: boolean })[] }
+type Kept = Omit<Print, 'bill' | 'no' | 'round' | 'labels'> & { labels: (Omit<ToPrint, 'isReprint'> & { isReprint: boolean })[] }
 /** bill: the id of it, which is that of its cart. keptAt: by the clock of this device. text: what is sent, always the same, from when the bill is here. isSent: the server has it, and only what tells that a line was printed is left. isOpening: nobody knows yet whether the page to print on opened. goneAt: when it was first seen that the bill is not here any more. */
 interface PrintRow extends Here, Rounds { id: string; bill: string; round?: string | undefined; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
 
@@ -66,7 +67,7 @@ const textOf = (id: string, bill: string, { at, isBeforeSale, sheet, labels }: K
   return JSON.stringify({
     printId: id, billEventId: bill, at: thaiTime(at), isBeforeSale, staffId, epoch, setAt, shopName, shopAddress, shopPhone, day, pharmacist, person: person && { name: person.name, years: person.years, months: person.months },
     labels: labels.map(({ line, spot, isReprint, drug, generic, strength, quantity, usedFor, dose, frequency, meal, warning, edited, code, release, isChecked }) => {
-      const there = spots.findIndex((s) => isSpot(s, spot) && s.of === spot.of)
+      const there = spots.findIndex((s) => !!spot && isSpot(s, spot) && s.of === spot.of)
       return { line: line ?? (there < 0 ? null : there + 1), copies: 1, isReprint, drug, generic, strength, quantity, usedFor, dose, frequency, meal, warning, edited, code, release, isChecked }
     }),
   })
@@ -100,15 +101,16 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
       if (!isSame((await db.table<Till, string>('sale').get('till')) ?? null, of)) throw new DOMException('', 'InvalidStateError')
       const before = (await printed.where('bill').equals(its.bill).toArray()).flatMap(({ spots }) => spots)
       const { shopId, deviceId, installation, deviceAddedAt } = of
-      const { bill, round, ...print } = its
+      const { bill, no, round, ...print } = its
       const rows = Array.from({ length: Math.ceil(labels.length / mostLabels) }, (_, i): PrintRow => {
-        const [id, mine] = [newKey(), labels.slice(i * mostLabels, (i + 1) * mostLabels).map((l) => ({ ...l, isReprint: before.some((s) => isSpot(s, l.spot)) }))]
+        const [id, mine] = [newKey(), labels.slice(i * mostLabels, (i + 1) * mostLabels).map((l) => ({ ...l, isReprint: l.isReprint ?? before.some((s) => !!l.spot && isSpot(s, l.spot)) }))]
         const whole = { ...print, labels: mine }
-        return { id, bill, round, isOpening: true, shopId, deviceId, installation, deviceAddedAt, keptAt: Date.now(), spots: mine.map(({ spot }) => spot), print: whole, ...(!its.isBeforeSale && { text: textOf(id, bill, whole, []) }) }
+        return { id, bill, round, isOpening: true, shopId, deviceId, installation, deviceAddedAt, keptAt: Date.now(), spots: mine.flatMap(({ spot }) => spot ?? []), print: whole, ...(no && { no }), ...(!its.isBeforeSale && { text: textOf(id, bill, whole, []) }) }
       })
       await printed.bulkAdd(rows)
       return rows.map(({ id }) => id)
     }),
+    here: () => inOne('r', [db.table('sale'), db.table('server')], () => hereNow(db)),
     release: (ids) => inOne('rw', [printed], () => change(ids, (r) => { delete r.isOpening; delete r.why; delete r.refusedAt; delete r.isSeen })),
     undo: (ids) => inOne('rw', [printed], () => printed.bulkDelete([...ids])),
     async settle(bill, rounds, how) {
@@ -194,6 +196,8 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
   }
 }
 interface Its {
+  /** Which device this is, and what it sells by. null: none, or nobody knows. */
+  here: () => Promise<HereNow | null | Failed>
   /** Before the page to print on opens. Gives the ids. None of them goes before release, once that opened, and undo is for when it never did (printKept). */
   keep: (of: Here, its: Print) => Promise<string[] | Failed>
   release: (ids: readonly string[]) => Promise<unknown>

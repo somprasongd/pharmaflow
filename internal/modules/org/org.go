@@ -20,6 +20,9 @@ type Service struct {
 
 func New(d *db.DB) *Service { return &Service{d, make(slots, 2), make(slots, 1)} }
 
+// labelSeen is of the package sale: somebody saw for whom a label was (LBL-04/S18).
+const labelSeen = "label.person_seen"
+
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{
 	staffAdded:       "เพิ่มพนักงาน",
@@ -56,8 +59,9 @@ var Sentences = map[string]string{
 	channelAdded:          "เพิ่มช่องทางรับเงิน",
 	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
-	"bill.returned":       "คืนสินค้าจากบิล",      // of the package sale
-	"cutoff_plan.changed": "แก้เวลาปิดยอดของสาขา", // of the package cash
+	"bill.returned":       "คืนสินค้าจากบิล",                     // of the package sale
+	labelSeen:             "เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา", // the same
+	"cutoff_plan.changed": "แก้เวลาปิดยอดของสาขา",                // of the package cash
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postChanged:           "แก้รายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postCancelled:         "ยกเลิกรายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",

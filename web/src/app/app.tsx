@@ -29,13 +29,13 @@ import { HeldPage } from '@/features/stock/held-page'
 import { LotsPage, type ProductFinder } from '@/features/stock/lots-page'
 import { productIn } from '@/features/stock/lot-words'
 import { BalanceInDetails, BalanceInRow, BalancesProblem } from '@/features/stock/product-balance'
-import { LabelPreview } from '@/features/sale/label-paper'
 import { nameKey } from '@/features/stock/product-lots'
 import type { LotEditor } from '@/features/purchase/receipt-view'
 import type { EditorProps } from '@/features/purchase/receipt-editor'
 import type { Adder } from '@/features/purchase/use-adding'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
+import { LabelPreview } from '@/ui/label-paper'
 import { Page } from '@/ui/page'
 import type { ProductToSell } from '@/api/api.gen.schemas'
 import type { Server } from './gate'
@@ -126,6 +126,8 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
   const note = isOwn && !server.isAway ? 'หน้าอื่นนอกจากขายเปิดได้เมื่อใส่ PIN กับเซิร์ฟเวอร์' : server?.isAway ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตอนนี้ใช้ได้เฉพาะหน้าขาย' : undefined
+  /** For whom a printed label was. As the server decides it. */
+  const seesPeople = rights.has('sell') || rights.has('view-health')
   const toBill = mayOpen(rights, pageAt('/sale/bills')!) ? (id: number) => navigate(`/sale/bills?bill=${id}`) : undefined
   const toProduct = mayOpen(rights, pageAt('/catalog/products')!) ? (id: number, isHere = true) => navigate(`/catalog/products?ids=${id}&open=${id}${isHere ? '' : '&status=not_in_shop'}`) : undefined
   const client = useQueryClient()
@@ -151,10 +153,10 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     }
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
-    if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} onProduct={toProduct} sameAs={toProduct && rights.has('edit-products') ? sameFor(rights, toProduct) : undefined} />
+    if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} maySell={rights.has('sell')} seesPeople={seesPeople} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} onProduct={toProduct} sameAs={toProduct && rights.has('edit-products') ? sameFor(rights, toProduct) : undefined} />
     if (page?.path === '/sale/owner-list') return <OwnerList title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} rights={[...rights].join(' ')} onQueue={() => navigate('/sale/bill-queue')} onShift={mayOpen(rights, pageAt('/sale/shifts')!) ? (id) => navigate(`/sale/shifts?shift=${id}`) : undefined} />
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
-    if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} onBill={toBill} />
+    if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} seesPeople={seesPeople} onBill={toBill} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} finder={mainFinder} renderLabels={labelsFor(rights, search)} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />

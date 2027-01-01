@@ -10,6 +10,7 @@ import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
+import { BillLabels } from './bill-labels'
 import { addedTo, countsOf, entryName, factsOf, hasRecorded, isOnlyReturns, keptWords, lineWords, mayHaveMoreReturns, returnsIn, wordsIn } from './queue-entry'
 import { partyWords } from './queue-words'
 
@@ -24,6 +25,7 @@ const looked = ['own_bill', 'entry_changed', 'entry_closed', 'not_found', 'inval
 type Props = {
   entry: BillQueueEntry
   seesCosts: boolean
+  seesPeople: boolean
   mayClose: boolean
   onBill: ((id: number) => void) | undefined
   /** Null: it is not there any more. Undefined: it could not be loaded. */
@@ -38,7 +40,7 @@ type Props = {
 const OpenBill = ({ onClick }: { onClick: () => void }) => <div><Button variant="outline" size="sm" busy={useContext(Saving)} onClick={onClick}>เปิดบิลนี้</Button></div>
 
 /** Closes only what stands here when somebody presses. What came since is shown first, and never closed by itself. */
-export function CloseEntry({ entry, seesCosts, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
+export function CloseEntry({ entry, seesCosts, seesPeople, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
   const [shown, setShown] = useState(entry)
   const [added, setAdded] = useState<string[]>()
   const [reason, setReason] = useState('')
@@ -123,6 +125,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onBill, onFind, onOnlyO
           </ul>
         </Part>
       )}
+      {!isReturn && <BillLabels key={shown.ref} of={shown.billId === null ? { entry: shown.ref } : { bill: shown.billId, no: shown.no }} rights={`${seesPeople}`} />}
       {mayClose && <TextField label="เหตุผลที่ปิด" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={isUnsure || isMissing} />}
     </ConfirmDialog>
   )
