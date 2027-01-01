@@ -12,6 +12,7 @@ export { isNoWorse, pairOf, wholeOf, whyLost, type Lost, type Seal, type SeenPai
 export { mayBeSaid } from './gates/stock'
 export { asksOfWarfarin } from './gates/warfarin'
 export { isAnswer, isOfWarfarin, nothingAsked, topics, warfarinIn, type Answer, type Answers, type Gap, type KnownCodes, type Named, type OfWarfarin, type Topic } from './history/answers'
+export { type AskedOnFile, type FileGap, type FileState, type FileTopic, type OnFile } from './history/on-file'
 export { takeLots, type BillToTake, type LineToTake, type LotInShop, type PickedLot, type ShortLine, type TakenLot, type TakenLots } from './lots/take-lots'
 export { priceBill, type Ask, type BillLine, type BillToPrice, type LineInBill, type PricedBill } from './price/bill-discount'
 export { priceLines, type LineOfBill } from './price/bill-lines'
@@ -20,4 +21,4 @@ export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type
 export { roundCash, type CashToRound, type RoundedCash } from './price/round-cash'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 24
+export const rulesVersion = 25
