@@ -2649,7 +2649,7 @@ paths:
       description: >-
         One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry
         for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the
-        pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who
+        pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Nor is a bill here of which all that waits is the reason short: what it lacked is in listBackorders, and isShort of BillCheck says so. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who
         sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
       parameters:
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before" }
@@ -2678,6 +2678,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/gate-reasons:
+    get:
+      tags: [sale]
+      operationId: getKeptGateReasons
+      x-permission: view-health
+      summary: Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+      description: "Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string, maxLength: 80 }, description: ref of an entry without billId }
+      responses:
+        "200":
+          description: As the device sent them, the first one first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GateReasons" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/close:
     post:
       tags: [sale]
@@ -2685,7 +2702,7 @@ paths:
       x-permission: refund
       summary: Say that somebody looked at an entry, and why nothing more has to be done about it
       description: >-
-        It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
+        It closes all that the entry had when ref was given, or nothing. When nothing of it waits but below_cost and short, it closes only below_cost, as the other one waits for a lot and not in the queue. The bill, its reasons and what came stay as they are. The same person may send the same again and
         gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired, saw that its money came in or gave money back for it without the server, by anything that came for the entry, does not close it while somebody else in the shop can
       requestBody:
         required: true
@@ -3529,7 +3546,8 @@ components:
       required: [serverTotalSatang, isWaiting]
       properties:
         serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
-        isWaiting: { type: boolean, description: People have to look at it. getBill says why }
+        isWaiting: { type: boolean, description: "It is in the queue, as people have to look at it. getBill says why" }
+        isShort: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it" }
     BillDetails:
       type: object
       required: [bill, roundingSatang, lines, payments]
@@ -3540,7 +3558,8 @@ components:
         costs: { type: array, items: { type: [string, "null"] }, description: "Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs" }
         costParts: { type: array, items: { $ref: "#/components/schemas/BillCostPart" }, description: "What to say about each of costs. There when costs is" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
-        reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
+        reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
+        waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
         hasGateReasons: { type: boolean, description: "Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did" }
     GateReasons:
@@ -3804,6 +3823,8 @@ components:
           description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
           oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
+        hasGateReasons: { type: boolean, description: "true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it" }
+        gateReasonCount: { type: integer, format: int64, description: "How many, with hasGateReasons. Not there for who may not see health data" }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
         receivedAt: { type: string, format: date-time, description: By the clock of the server }
@@ -4207,7 +4228,7 @@ components:
       properties:
         result: { type: string, enum: [recorded, same, other, kept], description: "same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two" }
         billId: { type: [integer, "null"], format: int64, description: The bill with this event. Null for kept }
-        checks: { type: integer, format: int64, description: "How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted" }
+        checks: { type: integer, format: int64, description: "How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck)" }
     Health:
       type: object
       required: [version, databaseVersion]

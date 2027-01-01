@@ -143,6 +143,87 @@ func TestReasonsOfWhatIsNoBillYet(t *testing.T) {
 	}
 }
 
+func TestReasonsFromTheQueue(t *testing.T) {
+	s := withClosers(t)
+	all, blind, onlyOwn, there := manager, manager, manager, manager
+	all.seesHealth, onlyOwn.seesHealth, there.seesHealth = true, true, true
+	onlyOwn.onlyOwn, there.Actor = true, branch
+	said := func(n, pin int) string {
+		return reasoned(bill(n, pieces(1, 1)), "["+because(pin, "[6]", "null", `"`+typedReason+`"`)+","+because(pin+1, "[7]", `"made_up"`, "null")+"]", pin, pin+1)
+	}
+	ask := func(who viewer, ref string) (out saleapi.GateReasons, err error) {
+		t.Helper()
+		err = dbtest.Within(t, "the reasons of an entry", func(ctx context.Context) (err error) {
+			out, err = s.keptReasons(ctx, who, ref)
+			return err
+		})
+		return out, err
+	}
+	tells := func(who viewer) (out string, refs map[string]string) {
+		t.Helper()
+		page := s.page(t, who, nil)
+		if text := body(page); strings.Contains(text, typedReason) || strings.Contains(text, "made_up") {
+			t.Errorf("BIL-01/S300 the queue tells it: %s", text)
+		}
+		refs = map[string]string{}
+		for _, n := range []int{1, 2, 3, 4, 5} {
+			for _, e := range page.Entries {
+				if strings.HasPrefix(e.Ref, event(n)) {
+					refs[fmt.Sprint(n)] = e.Ref
+					out += fmt.Sprint(n, ":", e.BillId != nil, body(e.HasGateReasons), body(e.GateReasonCount), " ")
+				}
+			}
+		}
+		return out, refs
+	}
+	s.send(t, 1, event(4), "4", strings.Replace(said(4, 41), `"total":`, `"total":1,"was":`, 1)) // recorded, and people look at it
+	s.run(t, "create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on sale.sale_payment for each row execute function public.fail()")
+	s.send(t, 1, event(1), "1", said(1, 21))
+	s.send(t, 1, event(2), "2", body(bill(2, pieces(1, 1))))
+	s.send(t, 1, event(3), "3", `{"reasons":`)
+	s.send(t, 1, event(5), "5", said(5, 51))
+	s.run(t, "drop trigger fail on sale.sale_payment")
+
+	got, refs := tells(all)
+	equal(t, "BIL-01/S300 with the right", got, "1:falsetrue2 2:falsenullnull 3:falsenullnull 4:truenullnull 5:falsetrue2 ")
+	got, _ = tells(blind)
+	equal(t, "BIL-01/S300 without it", got, "1:falsetruenull 2:falsenullnull 3:falsenullnull 4:truenullnull 5:falsetruenull ")
+
+	const seen = "select concat_ws(' ', shop_id, staff_id, device_id, entity, entity_id, change, before::text, after::text) from platform.audit_log where action = 'bill.reasons_seen' order by id"
+	for what, c := range map[string]struct {
+		who viewer
+		ref string
+	}{"who sees only their own bills": {onlyOwn, refs["1"]}, "another shop": {there, refs["1"]}, "made up": {all, "x"}, "nothing there": {all, event(9) + ".0.1"}, "one that is a bill": {all, refs["4"]}} {
+		if got, err := ask(c.who, c.ref); !errors.Is(err, errNoEntry) || len(got.Reasons) > 0 {
+			t.Errorf("BIL-01/S301 %s: %s, %v", what, body(got), err)
+		}
+	}
+	if got, err := ask(all, refs["2"]); err != nil || len(got.Reasons) > 0 {
+		t.Errorf("BIL-01/S301 one without: %s, %v", body(got), err)
+	}
+	equal(t, "BIL-01/S302 nobody saw one yet", s.rows(t, seen), "")
+	kept, err := ask(all, refs["1"])
+	if err != nil || len(kept.Reasons) != 2 || *kept.Reasons[0].Text != typedReason || *kept.Reasons[1].Code != "made_up" || *kept.Reasons[0].StaffId != 4 || kept.Reasons[0].IsLate {
+		t.Fatalf("BIL-01/S301 %s, %v", body(kept), err)
+	}
+	equal(t, "BIL-01/S302 who looked, and at what", s.rows(t, seen), "1 1 1 sale.sale_sent "+s.rows(t, fmt.Sprintf("select id::text from sale.sale_sent where event_id = '%s'", event(1)))+" event")
+	s.run(t, "create trigger fail before insert on platform.audit_log for each row execute function public.fail()")
+	if got, err := ask(all, refs["1"]); err == nil || len(got.Reasons) > 0 || strings.Contains(err.Error(), typedReason) {
+		t.Errorf("BIL-01/S302 a reason without a trace: %s, %v", body(got), err)
+	}
+	s.run(t, "drop trigger fail on platform.audit_log")
+
+	equal(t, "BIL-01/S303 it is closed", s.closes(t, 3, refs["5"], why), "สมมติ สาม false")
+	s.send(t, 1, event(1), "1", said(1, 21))
+	for what, n := range map[string]string{"closed": "5", "a bill by now": "1"} {
+		if got, err := ask(all, refs[n]); !errors.Is(err, errNoEntry) || len(got.Reasons) > 0 {
+			t.Errorf("BIL-01/S303 %s: %s, %v", what, body(got), err)
+		}
+	}
+	now, err := s.reasonsOfBill(t, all, s.idOf(t, 1))
+	equal(t, "BIL-01/S303 the same ones with the bill", fmt.Sprint(body(now), err), fmt.Sprint(body(kept), nil))
+}
+
 func TestReasonsStay(t *testing.T) {
 	s := setup(t)
 	s.send(t, 1, event(1), "1", reasoned(bill(1, pieces(1, 1)), "["+because(21, "[6]", "null", `"`+typedReason+`"`)+"]", 21))

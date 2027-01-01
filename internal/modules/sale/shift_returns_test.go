@@ -76,12 +76,31 @@ func wentBack(r *saleapi.ShiftReturns) string {
 func setupReturns(t *testing.T) shop {
 	t.Helper()
 	s := setup(t)
+	s.sellsToReturn(t)
+	return s
+}
+
+func (s shop) sellsToReturn(t *testing.T) {
+	t.Helper()
 	s.receive(t, 1, 2, 45, nil, nil)
 	free := pieces(2, 5, 1, 5)
 	free.Discount = free.Total
 	s.takes(t, second, fromSeries("B", ofShift(2, 1, "open", `,"amountSatang":0`)))
 	s.record(t, second, 1, bill(1, pieces(2, 40, 1, 40), free))
-	return s
+}
+
+// beginsAgain makes the shop of setupReturns as it was before a case, with the same numbers. To set a shop up for each case takes three times as long.
+// What else a case may write to has to be here too: a test compares has before its first case with has after this.
+func (s shop) beginsAgain(t *testing.T) {
+	t.Helper()
+	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade")
+	s.sellsToReturn(t)
+}
+
+// has is what is in every table. Of those that beginsAgain fills anew it is only how many rows, as they have new times and keys.
+func (s shop) has(t *testing.T) string {
+	t.Helper()
+	return dbtest.Content(t, s.pool, "sale", "stock")
 }
 
 // days gives the shifts of device 1, as cash does but each with its returns, and then the returns outside of the last days, which go by the clock of the server.

@@ -40,7 +40,7 @@ func viewerOf(ctx context.Context) viewer {
 }
 
 func viewing(who org.Caller) viewer {
-	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund), who.May(org.Sell) || who.May(org.ViewHealth)}
+	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund), who.May(org.Sell) || who.May(org.ViewHealth), who.May(org.ViewHealth)}
 }
 
 // maySeeBills refuses who may not open bills. The contract names one right for a request, so these ask here.
@@ -160,7 +160,7 @@ func listBills(ctx context.Context, r db.Reader, ask saledb.ListBillsParams, see
 		all[i] = saleapi.BillInList{BillId: b.ID, No: orNull(b.BillNo), Series: orNull(b.Series), ListedAt: b.ListedAt.Time, SoldAt: when(b.SoldAt), ReceivedAt: b.CreatedAt.Time, DeviceId: b.DeviceID, DeviceName: devices[b.DeviceID],
 			SellerId: b.SellerID, TotalSatang: b.Total, ItemCount: b.Items, Methods: make([]*string, len(b.Methods))}
 		if seesQueue {
-			all[i].Check = &saleapi.BillCheck{ServerTotalSatang: b.ServerTotal, IsWaiting: b.IsWaiting}
+			all[i].Check = &saleapi.BillCheck{ServerTotalSatang: b.ServerTotal, IsWaiting: b.IsWaiting, IsShort: b.IsShort && !b.IsWaiting}
 		}
 		for k, method := range b.Methods {
 			all[i].Methods[k] = orNull(method)
@@ -218,6 +218,11 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 				all[i] = saleapi.BillQueueReason{Line: c.Position, Why: c.Why}
 			}
 			out.Reasons = &all
+			if out.Bill.Check.IsShort {
+				if out.WaitsForLots, err = waitsForLots(ctx, r, q, id); err != nil {
+					return err
+				}
+			}
 		}
 		paid, err := q.BillPayments(ctx, saledb.BillPaymentsParams{Shop: who.Shop, Sale: id})
 		if err != nil {
@@ -251,6 +256,24 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 		return err
 	})
 	return out, err
+}
+
+// waitsForLots says whether the stock still waits for a lot of something in this bill.
+func waitsForLots(ctx context.Context, r db.Reader, q *saledb.Queries, id int64) (*bool, error) {
+	lines, err := q.ShortLines(ctx, saledb.ShortLinesParams{Shop: r.Actor().Shop, Sale: id})
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]string, len(lines))
+	for i, line := range lines {
+		refs[i] = refOf(line)
+	}
+	sold, err := stock.SoldBy(ctx, r, refs)
+	waits := false
+	for _, one := range sold {
+		waits = waits || one.Lacks.Qty > 0
+	}
+	return &waits, err
 }
 
 // linesOf reads the lines of a bill that this device sent. reasons: why people look at it. Nil: whoever asks does not see the queue.

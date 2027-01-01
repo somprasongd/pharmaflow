@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -133,18 +134,58 @@ func (h handlers) GetGateReasons(ctx context.Context, r saleapi.GetGateReasonsRe
 	return saleapi.GetGateReasons200JSONResponse(out), nil
 }
 
-// reasonsOf reads them for who has org.ViewHealth. Whoever gets one is in the trace first.
+// GetKeptGateReasons is for who sees the queue too: the contract names one right for a request.
+func (h handlers) GetKeptGateReasons(ctx context.Context, r saleapi.GetKeptGateReasonsRequestObject) (saleapi.GetKeptGateReasonsResponseObject, error) {
+	who := viewerOf(ctx)
+	if !who.seesQueue {
+		return nil, org.ErrForbidden
+	}
+	out, err := h.s.keptReasons(ctx, who, r.Params.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return saleapi.GetKeptGateReasons200JSONResponse(out), nil
+}
+
+// reasonsOf is what was said of a bill.
 func (s *Service) reasonsOf(ctx context.Context, who viewer, bill int64) (saleapi.GateReasons, error) {
-	out := saleapi.GateReasons{Reasons: []saleapi.GateReason{}}
-	err := s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+	return s.readReasons(ctx, who, func(ctx context.Context, r db.Reader) (event pgtype.UUID, row audit.Row, err error) {
 		if _, _, err := who.find(ctx, r, bill); err != nil {
-			return err
+			return event, row, err
 		}
-		rows, err := saledb.New(r).ReasonsOfBill(ctx, saledb.ReasonsOfBillParams{Shop: who.Shop, Sale: bill})
+		event, err = saledb.New(r).EventOfBill(ctx, saledb.EventOfBillParams{Shop: who.Shop, Sale: bill})
+		return event, audit.Row{Table: "sale.sale", ID: bill}, err
+	})
+}
+
+// keptReasons is reasonsOf for what waits in the queue and is no bill.
+func (s *Service) keptReasons(ctx context.Context, who viewer, ref string) (saleapi.GateReasons, error) {
+	saw, isRef := readRef(ref)
+	if !isRef {
+		return saleapi.GateReasons{}, errNoEntry
+	}
+	return s.readReasons(ctx, who, func(ctx context.Context, r db.Reader) (pgtype.UUID, audit.Row, error) {
+		kept, err := saledb.New(r).KeptOfEntry(ctx, saledb.KeptOfEntryParams{Shop: who.Shop, Entry: saw.entry, Seller: who.asks().OnlyOf})
+		if db.NoRow(err) || err == nil && !kept.IsWaiting {
+			err = errNoEntry
+		}
+		return kept.EventID, audit.Row{Table: "sale.sale_sent", ID: kept.ID}, err
+	})
+}
+
+// readReasons is for who has org.ViewHealth. find: the number that the device gave the bill, and what the trace says that somebody looked at. Whoever gets a reason is in the trace first.
+func (s *Service) readReasons(ctx context.Context, who viewer, find func(context.Context, db.Reader) (pgtype.UUID, audit.Row, error)) (saleapi.GateReasons, error) {
+	out, of := saleapi.GateReasons{Reasons: []saleapi.GateReason{}}, audit.Row{}
+	err := s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+		event, row, err := find(ctx, r)
 		if err != nil {
 			return err
 		}
-		out.Reasons = make([]saleapi.GateReason, len(rows))
+		rows, err := saledb.New(r).ReasonsOf(ctx, saledb.ReasonsOfParams{Shop: who.Shop, Bill: event})
+		if err != nil {
+			return err
+		}
+		of, out.Reasons = row, make([]saleapi.GateReason, len(rows))
 		names := map[*int64]**string{}
 		for i, row := range rows {
 			out.Reasons[i] = saleapi.GateReason{Gates: row.Gates, StaffId: row.StaffID, Code: row.Code, Text: row.Words, IsLate: row.IsLate}
@@ -156,7 +197,7 @@ func (s *Service) reasonsOf(ctx context.Context, who viewer, bill int64) (saleap
 		return out, err
 	}
 	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
-		return audit.Event(ctx, tx, reasonsSeen, "", audit.Row{Table: "sale.sale", ID: bill})
+		return audit.Event(ctx, tx, reasonsSeen, "", of)
 	})
 	if err != nil {
 		return saleapi.GateReasons{}, err
