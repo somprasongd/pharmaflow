@@ -174,7 +174,7 @@ func TestOwnLabels(t *testing.T) {
 		}
 	}
 	var up, down string
-	for _, name := range []string{"00097_label_own_label", "00098_label_choose_own_label", "00113_label_own_warning"} { // each is on top of the one before
+	for _, name := range []string{"00097_label_own_label", "00098_label_choose_own_label", "00113_label_own_warning", "00122_label_warned"} { // each is on top of the one before
 		migration, err := fs.ReadFile(os.DirFS("../../../db/migrations"), name+".sql")
 		if err != nil {
 			t.Fatal(err)

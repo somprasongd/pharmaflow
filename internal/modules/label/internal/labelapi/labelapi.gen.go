@@ -217,6 +217,17 @@ func (e OwnLabelDecisionDecision) Valid() bool {
 	}
 }
 
+// BegunLabel defines model for BegunLabel.
+type BegunLabel struct {
+	Code         string `json:"code"`
+	HasUnsourced bool   `json:"hasUnsourced"`
+
+	// IsStrengthUnsure It was not for just the strength of the product that it was taken from
+	IsStrengthUnsure bool    `json:"isStrengthUnsure"`
+	Name             string  `json:"name"`
+	Note             *string `json:"note"`
+}
+
 // ChoiceStopped Why it is in toChooseAgain. label_changed: it is for other people or another drug now. label_gone: it is not in use, or not for this product
 type ChoiceStopped string
 
@@ -299,6 +310,24 @@ type IngredientsKnown string
 
 // LabelAudience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 type LabelAudience string
+
+// LabelBegan defines model for LabelBegan.
+type LabelBegan struct {
+	// Code Of the label that the words began with, as in DrugLabel. OWN- and the id also for a draft or a refused revision. Null: none
+	Code *string `json:"code"`
+
+	// DrugKey As it was in ProductLabels when the person began
+	DrugKey string `json:"drugKey"`
+
+	// Release Of that label, or the number of the revision
+	Release *int32 `json:"release"`
+
+	// SeenVersion Of the product that the page shows as the words are saved. Another one than the product has: drug_changed
+	SeenVersion int32 `json:"seenVersion"`
+
+	// Version Of the product when the person began
+	Version int32 `json:"version"`
+}
 
 // LabelChoice defines model for LabelChoice.
 type LabelChoice struct {
@@ -564,6 +593,9 @@ type OwnLabelDecisionDecision string
 
 // OwnLabelWritten defines model for OwnLabelWritten.
 type OwnLabelWritten struct {
+	// Began Where the words began. The server itself says what there is to warn of. Missing: nobody knows
+	Began *LabelBegan `json:"began,omitempty"`
+
 	// Copied The other product that the words were copied from. Missing: none
 	Copied *CopiedFrom `json:"copied,omitempty"`
 
@@ -601,6 +633,12 @@ type OwnNumber struct {
 	Value string `json:"value"`
 }
 
+// OwnRefused defines model for OwnRefused.
+type OwnRefused struct {
+	Number int32   `json:"number"`
+	Reason *string `json:"reason"`
+}
+
 // OwnRevision defines model for OwnRevision.
 type OwnRevision struct {
 	// Copied Null: nobody said that it is of another product
@@ -619,9 +657,12 @@ type OwnRevision struct {
 	Number      int32 `json:"number"`
 
 	// Reason Why it was refused
-	Reason    *string   `json:"reason"`
-	Text      OwnText   `json:"text"`
-	WrittenAt time.Time `json:"writtenAt"`
+	Reason *string `json:"reason"`
+	Text   OwnText `json:"text"`
+
+	// Warned What the person who wrote it was warned of. Null: nobody knows, which is not the same as nothing
+	Warned    *OwnWarned `json:"warned"`
+	WrittenAt time.Time  `json:"writtenAt"`
 
 	// WrittenBy Null: nobody knows here, such as for somebody of another shop
 	WrittenBy *string `json:"writtenBy"`
@@ -639,6 +680,24 @@ type OwnText struct {
 
 	// Name How the shop tells its labels apart. It is not printed
 	Name string `json:"name"`
+}
+
+// OwnWarned From where the words of a revision began, and from every one before that no pharmacist accepted
+type OwnWarned struct {
+	// Here Only with copied: what this product was each time that the words were saved before a pharmacist accepted them, the first one first, so how the two differed then
+	Here []ProductDetails `json:"here"`
+
+	// IsOfOldDrug The words are of before another change of what is in the product
+	IsOfOldDrug bool `json:"isOfOldDrug"`
+
+	// IsUnknown true: there may be more, such as of a revision of which nobody knows
+	IsUnknown bool `json:"isUnknown"`
+
+	// Label The label of the central data that the words began with. Null: none, or there is nothing to say of it
+	Label *BegunLabel `json:"label"`
+
+	// Refused The revision that the words began with, if a pharmacist had refused it
+	Refused *OwnRefused `json:"refused"`
 }
 
 // Problem defines model for Problem.

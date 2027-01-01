@@ -16,7 +16,7 @@ const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
   code, release: 4, isChecked: false, name: `ฉลากสมมติ ${code}`, audience: 'child', minAgeMonths: 24, maxAgeMonths: null, doseSource: 'document', hasDose: true, hasUnsourced: false, note: null,
   lines: [half, sleepy, cold].map(({ field, text, phrase: its, numbers }) => ({ field, text, phrase: its!, numbers })), usedFor: null, howToUse: null, warnings: null, notice: null, sources: [], ...rest,
 })
-const own = (id: number, isAccepted: boolean | null, lines: OwnLine[], name = `ใบสมมติ ${id}`): OwnLabel => ({ id, version: 1, endedAt: null, endedBy: null, revisions: [{ number: 1, drugKey: 'k1', text: { name, audience: 'adult', minAgeMonths: null, maxAgeMonths: null, lines }, isAccepted, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: null, decidedBy: null, copied: null }] })
+const own = (id: number, isAccepted: boolean | null, lines: OwnLine[], name = `ใบสมมติ ${id}`): OwnLabel => ({ id, version: 1, endedAt: null, endedBy: null, revisions: [{ number: 1, drugKey: 'k1', text: { name, audience: 'adult', minAgeMonths: null, maxAgeMonths: null, lines }, isAccepted, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: null, decidedBy: null, copied: null, warned: null }] })
 const labels = (rest: Partial<ProductLabels> = {}): ProductLabels => ({ forVersion: 1, labels: [], toChoose: [], noneBecause: 'no_label', drugKey: 'k1', chosen: [], toChooseAgain: [], choices: [], own: [], ended: [], ...rest })
 const drug = (strength: string | null, code = 'ING-X'): ProductIngredient => ({ code, name: `ตัวยาสมมติ ${code}`, strength, strengthUnit: 'mg', perAmount: null, perUnit: null }) as ProductIngredient
 const details = (tradeName: string, rest: Partial<ProductDetails> = {}) => ({ tradeName, nameTh: null, genericName: null, strengthText: '7 หน่วยสมมติ', kind: 'drug', legalClass: null, dosageForm: 'tablet', bottleMl: null, route: 'oral', isKit: false, ingredientsKnown: 'complete', ingredients: [drug('7')], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...rest }) as ProductDetails
@@ -24,7 +24,7 @@ const row = (id: number) => ({ id, version: 1, tradeName: `Made-up ${id}`, nameT
 
 /** What the server says of a phrase that is not there any more, as it stands there. */
 const gone = /const wrongPhrase = "(.+)"/.exec(readFileSync(`${import.meta.dirname}/../../../internal/modules/label/own.go`, 'utf8'))![1]!
-let has: Record<number, { details: ProductDetails; labels: ProductLabels | undefined }>
+let has: Record<number, { version?: number; details: ProductDetails; labels: ProductLabels | undefined }>
 let phrases: LabelPhrase[] | undefined
 let sent: OwnLabelWritten[]
 /** What the shop keeps, what was sent about it, and what comes of that when it is not done. undefined: no answer. */
@@ -61,7 +61,7 @@ beforeEach(() => {
     }
     const its = has[Number(id)]
     const said = pathname === '/api/products' ? { products: searchParams.get('status') === 'not_in_shop' ? [] : [row(12), row(13)] } : pathname === '/api/label-phrases' ? phrases && { phrases, warnings } : pathname === '/api/shop' ? { printed: { name: 'ร้านสมมติ', addressShort: '', phone: '' } }
-      : isLabels ? its?.labels : its && { id: Number(id), version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: its.details }
+      : isLabels ? its?.labels : its && { id: Number(id), version: its.version ?? 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: its.details }
     return new Response(JSON.stringify(said ?? { code: 'busy', message: 'ไม่ว่าง' }), { status: said ? 200 : 503 })
   })
 })
@@ -305,7 +305,7 @@ test('LBL-03/S104 of another drug only labels that are used can be taken, and it
   await says('คัดลอกจาก ฉลากสมมติ LBL-A ของ Made-up 13 7 หน่วยสมมติ', 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก')
   await until(() => expect(form()!.textContent).not.toContain('เทียบ'))
   await save()
-  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: { name: 'ฉลากสมมติ LBL-A', audience: 'child', minAgeMonths: 24, maxAgeMonths: null, lines: [half, sleepy, cold] }, copied: { productId: 13, version: 1 } }])
+  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: { name: 'ฉลากสมมติ LBL-A', audience: 'child', minAgeMonths: 24, maxAgeMonths: null, lines: [half, sleepy, cold] }, copied: { productId: 13, version: 1 }, began: { drugKey: 'k1', version: 1, seenVersion: 1, code: 'LBL-A', release: 4 } }])
 })
 
 test.each([[undefined, 'โหลดฉลากของยานี้ไม่ได้'], [labels(), 'ยาต้นทาง']])('LBL-03/S104 no label to take: it says why', async (its, why) => {
@@ -507,6 +507,22 @@ test('LBL-03/S115 LBL-03/S118 a copy says of what it is. That was changed meanwh
   }
   expect(field('ขนาด').value).toBe(half.text)
   expect(sent.map(({ copied }) => copied)).toEqual([{ productId: 13, version: 1 }, { productId: 13, version: 1 }])
+})
+
+test('LBL-05/S39 LBL-05/S40 who goes on from a draft of another drug reads how the two differed before, and that there may be more when this one is changed meanwhile', async () => {
+  const its = own(5, null, [half])
+  const then = [details('Made-up 12', { dosageForm: 'capsule' }), details('Made-up 12', { route: 'rectal' })]
+  Object.assign(its.revisions[0]!, { copied: { productId: 13, version: 1, details: details('ต้นทางสมมติ', { route: 'topical' }) }, warned: { isOfOldDrug: false, refused: null, label: null, here: then, isUnknown: false } })
+  has[12]!.labels = labels({ own: [its] })
+  await open('แก้ต่อจากฉบับที่ 1')
+  await says('ตอนเขียนฉบับก่อน: รูปแบบยาไม่เหมือนกัน')
+  expect([form()!.textContent.split('ทางที่ใช้ยาไม่เหมือนกัน').length, form()!.textContent.includes('ไม่ทราบว่าตอนเขียน')]).toEqual([2, false])
+  Object.assign(has[12]!, { version: 2, labels: labels({ own: [its], forVersion: 2 }) })
+  refused = { status: 409, code: 'drug_changed', message: 'ถูกแก้สมมติ' }
+  await choose(field('ขนาด'), 'แก้แล้วสมมติ')
+  await push('บันทึกและใช้ทุกสาขา')
+  await says('ไม่ทราบว่าตอนเขียนมีคำเตือนอะไร', 'ตอนเขียนฉบับก่อน: รูปแบบยาไม่เหมือนกัน')
+  expect(field('ขนาด').value).toBe('แก้แล้วสมมติ')
 })
 
 test.each<[string, boolean | null, boolean]>([['a draft', null, true], ['one that was refused', false, true], ['one that is used', true, false]])('LBL-03/S117 who goes on from %s', async (_, isAccepted, isSaid) => {
