@@ -67,7 +67,7 @@ where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]
 
 -- name: WaitingFor :many
 -- What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. An empty text: not known.
-select b.id, b.product_id, o.qty, b.why, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
+select b.id, b.ref, b.product_id, o.qty, b.why, b.sold_at, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
   coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot c on c.shop_id = b.shop_id and c.id = b.claimed_lot and c.product_id = b.product_id
 where b.shop_id = sqlc.arg(shop)::bigint and b.product_id = any (sqlc.arg(products)::bigint[]) and o.qty > 0 order by b.sold_at, b.id;
@@ -77,6 +77,27 @@ where b.shop_id = sqlc.arg(shop)::bigint and b.product_id = any (sqlc.arg(produc
 select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on, b.qty
 from stock.lot l join stock.stock_balance b on b.shop_id = l.shop_id and b.lot_id = l.id and b.status = 'sellable'
 where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) and b.qty > 0 order by l.exp_date nulls last, l.id;
+
+-- name: WaitingProducts :many
+select distinct b.product_id from stock.backorder_left o join stock.backorder b on b.shop_id = o.shop_id and b.id = o.backorder_id where o.shop_id = sqlc.arg(shop)::bigint and o.qty > 0;
+
+-- name: LotsHere :many
+-- LotsToFill of all lots of these products with something left. qty 0: nothing of it may be sold. said_received_on is what its receipt says, and an empty text when nobody knows it.
+select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, (coalesce(l.received_on, (l.created_at at time zone 'Asia/Bangkok')::date)::text)::text as received_on,
+  coalesce(l.received_on::text, '')::text as said_received_on, ((l.created_at at time zone 'Asia/Bangkok')::date::text)::text as recorded_on, b.qty, stock.is_expired(l.exp_date)::boolean as is_expired
+from stock.lot l cross join lateral (select sum(b.qty) as had, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0)::integer as qty from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id) b
+where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and b.had > 0 order by l.exp_date nulls last, l.id;
+
+-- name: FindBackorderFill :one
+-- undone: whether any of it went back to the lot since. waits: of the backorder, now.
+select f.id, f.backorder_id, f.lot_id, f.qty, f.unfit, f.created_at, exists (select 1 from stock.stock_movement m where m.shop_id = f.shop_id and m.filled_by = 'stock.backorder_fill:' || f.id and m.type = 'void') as undone,
+  coalesce((select o.qty from stock.backorder_left o where o.shop_id = f.shop_id and o.backorder_id = f.backorder_id), 0)::integer as waits
+from stock.backorder_fill f where f.shop_id = sqlc.arg(shop)::bigint and f.event_id = sqlc.arg(event);
+
+-- name: AddBackorderFill :one
+-- No row: this shop has another one with this event.
+insert into stock.backorder_fill (event_id, backorder_id, lot_id, qty, unfit) values (sqlc.arg(event), sqlc.arg(backorder), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg(unfit)::text[])
+on conflict (shop_id, event_id) do nothing returning id, created_at;
 
 -- name: AddFills :exec
 -- Each says how many of a lot go to a backorder. What filled it is the line that brought the lot in. Nobody said that the seller had this lot in hand.

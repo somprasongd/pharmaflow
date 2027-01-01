@@ -159,3 +159,34 @@ func orDash[T any](v *T) string {
 	}
 	return body(*v)
 }
+
+func TestBillsOfLinesForTheStock(t *testing.T) {
+	s := setup(t)
+	s.run(t, `insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ ผู้ช่วย', 'own'), (1, 'สมมติ ไม่ดูบิล', 'all'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'assistant'), (1, 4, 'assistant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'sell', false)`)
+	s.record(t, till, 1, bill(1, pieces(1, 1), pieces(1, 2)))
+	s.record(t, till, 2, with(bill(2, pieces(1, 1)), func(b *Bill) { b.Seller = new(int64(3)) }))
+	for _, one := range []struct {
+		who  db.Actor
+		want string
+	}{{till, "1:1 2:1 3:2"}, {db.Actor{Shop: 1, Staff: 3}, "3:2"}, {db.Actor{Shop: 1, Staff: 4}, ""}, {branch, ""}} {
+		got := []string{}
+		if err := s.db.Read(t.Context(), one.who, func(ctx context.Context, r db.Reader) error {
+			all, err := org.Everyone(ctx, r)
+			if err != nil {
+				return err
+			}
+			bills, err := BillsOf(org.WithCaller(ctx, all[one.who.Staff]), r, []string{"sale.sale_line:1", "sale.sale_line:2", "sale.sale_line:3", "stock.made_up:1"})
+			for line := range int64(3) {
+				if b, is := bills[refOf(line+1)]; is {
+					got = append(got, fmt.Sprintf("%d:%d", line+1, b.ID))
+					equal(t, "BUY-04/S35 the number", *b.No, fmt.Sprintf("RX-2569-12-A-%06d", b.ID))
+				}
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, fmt.Sprintf("BUY-04/S35 as %d", one.who.Staff), strings.Join(got, " "), one.want)
+	}
+}

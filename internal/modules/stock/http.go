@@ -98,6 +98,24 @@ func (h handlers) MoveLot(ctx context.Context, r stockapi.MoveLotRequestObject) 
 	return stockapi.MoveLot200JSONResponse(out), err
 }
 
+func (h handlers) ListBackorders(ctx context.Context, r stockapi.ListBackordersRequestObject) (stockapi.ListBackordersResponseObject, error) {
+	out, err := h.s.backorders(ctx, org.CallerOf(ctx).Actor, r.Params)
+	return stockapi.ListBackorders200JSONResponse(out), err
+}
+
+func (h handlers) ListBackorderLots(ctx context.Context, r stockapi.ListBackorderLotsRequestObject) (stockapi.ListBackorderLotsResponseObject, error) {
+	out, err := h.s.backorderLots(ctx, org.CallerOf(ctx).Actor, r.Id)
+	return stockapi.ListBackorderLots200JSONResponse(out), err
+}
+
+func (h handlers) FillBackorder(ctx context.Context, r stockapi.FillBackorderRequestObject) (stockapi.FillBackorderResponseObject, error) {
+	out, err := h.s.fillByHand(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
+	if no, is := errors.AsType[*notFilled](err); is {
+		return stockapi.FillBackorder409JSONResponse(no.BackorderConflict), nil
+	}
+	return stockapi.FillBackorder200JSONResponse(out), err
+}
+
 // known is nil for an empty text of the database.
 func known(text string) *string {
 	if text == "" {

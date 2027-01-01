@@ -58,7 +58,7 @@ type module interface{ Register(fiber.Router) }
 func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fiber.App {
 	at := db.New(pool)
 	staff := org.New(at)
-	shelf, goods, products := files.NewShelf(at, store), stock.New(at).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom).Undoing(sale.CameBack), catalog.New(at, drugref.New(), stock.HasMoved).Telling(label.DrugChanged).Merging(stock.HadLot)
+	shelf, goods, products := files.NewShelf(at, store), stock.New(at).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom).Naming(sale.BillsOf).Undoing(sale.CameBack), catalog.New(at, drugref.New(), stock.HasMoved).Telling(label.DrugChanged).Merging(stock.HadLot)
 	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), cash.New(at), products, label.New(at, products, drugref.New()), report.New(at, pending...), goods, purchase.New(at, goods), sale.New(at, goods, products), fileAPI{shelf, products, sending}, uploadAPI{staff, products, shelf, sending})
 }
 

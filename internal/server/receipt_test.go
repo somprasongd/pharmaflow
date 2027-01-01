@@ -421,3 +421,77 @@ func TestVoidReceiptThroughHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestBackordersThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
+	c, owner := start(t, api.Spec)
+	if status, body := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, body)
+	}
+	if err := dbtest.Exec(t, owner, madeUpGoods+`; update org.staff set sales_scope = 'own' where id = 2;
+		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id) select 1, legal_entity_id, gen_random_uuid(), 1, '{"customer": "สมมติ ลูกค้า"}', 'MADE-UP 1', 1 from org.shop where id = 1;
+		insert into sale.sale_line (shop_id, sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base) values (1, 1, 1, 1, 'x', 'x', 1, 3, 3);
+		insert into stock.lot (shop_id, product_id, unit_cost, received_on) values (1, 1, 777, '2026-01-31'); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 1, 'sellable', 2, 'receive', 'a.b:1');
+		insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) values (1, 'sale.sale_line:1', 1, 3, 'short', '2026-02-01T03:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	const list, work = "/api/backorders", `{"count":1,"isUrgent":false,"kind":"stock.backorder_open","openAt":"/stock/receipts?view=backorders"`
+	one := func(bill string) string {
+		return `{"backorders":[{"baseUnit":"เม็ด",` + bill + `"boxExpiresOn":null,"id":1,"productId":1,"qty":3,"soldAt":"2026-02-01T03:00:00Z","strengthText":null,"tradeName":"Made-up Tab","why":"not_enough"}],"counts":[{"count":1,"why":"not_enough"}]}`
+	}
+	for _, step := range []struct {
+		scenario string
+		who      *client
+		path     string
+		status   int
+		want     string
+	}{
+		{"BUY-04/S32 BUY-04/S35 the owner", at(1, boss, ""), list, 200, one(`"bill":{"billId":1,"billNo":"MADE-UP 1"},`)},
+		{"BUY-04/S35 who sees only their own bills", at(1, helper, ""), list, 200, one("")},
+		{"BUY-04/S41 the pending work", at(1, helper, ""), "/api/pending", 200, work},
+		{"BUY-04/S41 may not receive", at(1, seller, ""), list, 403, ""},
+		{"BUY-04/S41 nobody", at(1, 0, ""), list, 401, ""},
+		{"BUY-04/S41 another shop", at(2, 4, ""), list, 200, `{"backorders":[],"counts":[]}`},
+		{"BUY-04/S32 no such reason", at(1, boss, ""), list + "?why=x", 422, `"field":"why"`},
+	} {
+		status, body := c.send(t, step.who, "GET", step.path, "")
+		body = strings.ReplaceAll(body, "2026-02-01T10:00:00+07:00", "2026-02-01T03:00:00Z")
+		if status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "777") || strings.Contains(strings.ToLower(body), "cost") || strings.Contains(body, "ลูกค้า") {
+			t.Errorf("%s: %d %s", step.scenario, status, body)
+		}
+	}
+	const lots, fill = list + "/1/lots", list + "/1/fill"
+	today := time.Now().In(time.FixedZone("", 7*60*60)).Format(time.DateOnly)
+	says := func(staff, qty int) string {
+		return fmt.Sprintf(`{"staffId":%d,"lotId":1,"qty":%d,"unfit":[]}`, staff, qty)
+	}
+	for _, step := range []struct {
+		scenario     string
+		who          *client
+		method, path string
+		body         string
+		status       int
+		want         string
+	}{
+		{"BUY-04/S36 the lots", at(1, helper, ""), "GET", lots, "", 200, `"lots":[{"expiresOn":null,"isExpired":false,"lotId":1,"lotNo":null,"qty":2,"receivedOn":"2026-01-31","recordedOn":"` + today + `","unfit":[]}]}`},
+		{"BUY-04/S41 the lots, may not receive", at(1, seller, ""), "GET", lots, "", 403, ""},
+		{"BUY-04/S41 the lots, another shop", at(2, 4, ""), "GET", lots, "", 404, `"backorder_not_found"`},
+		{"BUY-04/S41 may not receive", at(1, seller, firstKey), "POST", fill, says(seller, 2), 403, ""},
+		{"BUY-04/S41 nobody", at(1, 0, firstKey), "POST", fill, says(helper, 2), 401, ""},
+		{"BUY-04/S41 another shop", at(2, 4, firstKey), "POST", fill, says(4, 2), 404, `"backorder_not_found"`},
+		{"BUY-04/S39 without a key", at(1, helper, ""), "POST", fill, says(helper, 2), 400, ""},
+		{"BUY-04/S37 more than the lot has", at(1, helper, firstKey), "POST", fill, says(helper, 3), 409, `{"available":2,"code":"not_enough","message":"`},
+		{"BUY-04/S37", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
+		{"BUY-04/S39 again", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
+		{"BUY-04/S37 the rest waits", at(1, helper, ""), "GET", list, "", 200, `"qty":1,`},
+	} {
+		if status, body := c.send(t, step.who, step.method, step.path, step.body); status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "777") || strings.Contains(strings.ToLower(body), "cost") {
+			t.Errorf("%s: %d %s", step.scenario, status, body)
+		}
+	}
+	for _, who := range []*client{at(1, seller, ""), at(2, 4, "")} {
+		if _, body := c.send(t, who, "GET", "/api/pending", ""); strings.Contains(body, "stock.backorder_open") {
+			t.Errorf("BUY-04/S41 the pending work of %d: %s", who.who.Staff, body)
+		}
+	}
+}
