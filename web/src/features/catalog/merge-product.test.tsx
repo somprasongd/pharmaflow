@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { MergedProduct, Product, ProductDetails, ProductToSell, ProductUnit, TillProduct } from '@/api/api.gen.schemas'
-import { choose, click, mount } from '@/ui/testing'
+import { choose, click, mount, until } from '@/ui/testing'
 import { rowOf } from './central-copy'
 import { ProductsPage } from './products-page'
 
@@ -60,7 +60,7 @@ const settle = () => act(async () => { await new Promise((done) => setTimeout(do
 const top = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
 const says = () => top()?.textContent ?? ''
 const button = (name: string) => [...top()?.querySelectorAll('button') ?? []].find((each) => each.textContent === name || each.getAttribute('aria-label') === name)
-const push = async (name: string) => { await click(button(name) ?? expect.fail(`no button ${name}`)); await settle() }
+const push = async (name: string) => { await click(await until(() => button(name) ?? expect.fail(`no button ${name}`))); await settle() }
 type Props = Partial<ComponentProps<typeof ProductsPage>>
 /** Finds the products that there are. How it searches is of search-pick.tsx. */
 const finder: Props['finder'] = (onPick) => <>{[1, 2, 3, 4].map((id) => <button key={id} type="button" onClick={() => onPick({ id } as ProductToSell)}>ค้นพบ {id}</button>)}</>
@@ -70,7 +70,7 @@ async function open(name: string, props: Props = {}) {
   await show?.(null) // of before in the same test
   show = await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice finder={finder} stock={stock} {...props} /></QueryClientProvider>)
   await settle()
-  await click([...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? document.body)
+  await click(await until(() => [...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? expect.fail(`no product ${name}`)))
   await settle()
 }
 const same = 'เป็นของเดียวกับสินค้าที่มีอยู่'
