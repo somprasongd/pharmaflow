@@ -1374,6 +1374,10 @@ export interface BillQueueEntry {
      * @nullable
      */
   billId: number | null;
+  /** true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it */
+  hasGateReasons?: boolean;
+  /** How many, with hasGateReasons. Not there for who may not see health data */
+  gateReasonCount?: number;
   /** @nullable */
   no: string | null;
   /**
@@ -6286,6 +6290,14 @@ export type ListBillQueueParams = {
 };
 
 export type GetKeptLabelsParams = {
+  /**
+   * ref of an entry without billId
+   * @maxLength 80
+   */
+  ref: string;
+};
+
+export type GetKeptGateReasonsParams = {
   /**
    * ref of an entry without billId
    * @maxLength 80

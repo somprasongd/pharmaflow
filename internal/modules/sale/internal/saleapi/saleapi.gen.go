@@ -733,6 +733,12 @@ type BillQueueEntry struct {
 	DeviceId   int64  `json:"deviceId"`
 	DeviceName string `json:"deviceName"`
 
+	// GateReasonCount How many, with hasGateReasons. Not there for who may not see health data
+	GateReasonCount *int64 `json:"gateReasonCount,omitempty"`
+
+	// HasGateReasons true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it
+	HasGateReasons *bool `json:"hasGateReasons,omitempty"`
+
 	// Kept What came and is not the bill, the newest first
 	Kept []BillQueueKept `json:"kept"`
 
@@ -2258,6 +2264,12 @@ type ListBillQueueParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// GetKeptGateReasonsParams defines parameters for GetKeptGateReasons.
+type GetKeptGateReasonsParams struct {
+	// Ref ref of an entry without billId
+	Ref string `form:"ref" json:"ref"`
+}
+
 // GetKeptLabelsParams defines parameters for GetKeptLabels.
 type GetKeptLabelsParams struct {
 	// Ref ref of an entry without billId
@@ -2383,6 +2395,9 @@ type ServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(c fiber.Ctx) error
+	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/gate-reasons)
+	GetKeptGateReasons(c fiber.Ctx, params GetKeptGateReasonsParams) error
 	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/labels)
 	GetKeptLabels(c fiber.Ctx, params GetKeptLabelsParams) error
@@ -2496,6 +2511,43 @@ func (siw *ServerInterfaceWrapper) CloseBillQueueEntry(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.CloseBillQueueEntry(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetKeptGateReasons operation middleware
+func (siw *ServerInterfaceWrapper) GetKeptGateReasons(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetKeptGateReasonsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ref", query, &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ref: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetKeptGateReasons(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3275,6 +3327,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bill-queue/labels", wrapper.GetKeptLabels)
 
+	router.Get(options.BaseURL+"/api/bill-queue/gate-reasons", wrapper.GetKeptGateReasons)
+
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
 
 	router.Get(options.BaseURL+"/api/owner-list", wrapper.ListForOwner)
@@ -3351,6 +3405,35 @@ type CloseBillQueueEntrydefaultJSONResponse struct {
 }
 
 func (response CloseBillQueueEntrydefaultJSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetKeptGateReasonsRequestObject struct {
+	Params GetKeptGateReasonsParams
+}
+
+type GetKeptGateReasonsResponseObject interface {
+	VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error
+}
+
+type GetKeptGateReasons200JSONResponse GateReasons
+
+func (response GetKeptGateReasons200JSONResponse) VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetKeptGateReasonsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetKeptGateReasonsdefaultJSONResponse) VisitGetKeptGateReasonsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3966,6 +4049,9 @@ type StrictServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(ctx context.Context, request CloseBillQueueEntryRequestObject) (CloseBillQueueEntryResponseObject, error)
+	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/gate-reasons)
+	GetKeptGateReasons(ctx context.Context, request GetKeptGateReasonsRequestObject) (GetKeptGateReasonsResponseObject, error)
 	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/labels)
 	GetKeptLabels(ctx context.Context, request GetKeptLabelsRequestObject) (GetKeptLabelsResponseObject, error)
@@ -4107,6 +4193,33 @@ func (sh *strictHandler) CloseBillQueueEntry(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(CloseBillQueueEntryResponseObject); ok {
 		if err := validResponse.VisitCloseBillQueueEntryResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetKeptGateReasons operation middleware
+func (sh *strictHandler) GetKeptGateReasons(ctx fiber.Ctx, params GetKeptGateReasonsParams) error {
+	var request GetKeptGateReasonsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetKeptGateReasons(ctx.Context(), request.(GetKeptGateReasonsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeptGateReasons")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetKeptGateReasonsResponseObject); ok {
+		if err := validResponse.VisitGetKeptGateReasonsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -29,6 +29,9 @@ func asks(sql string) func(context.Context, db.Reader) (int64, error) {
 	}
 }
 
+// As the program makes it, before a test changes how long it waits.
+var asInAShop = New(nil)
+
 func TestPending(t *testing.T) {
 	dbtest.Alone(t, "it reads the log and changes how long others may take")
 	d := dbtest.New(t)
@@ -37,6 +40,9 @@ func TestPending(t *testing.T) {
 	}
 	if patienceForAll > 8*time.Second {
 		t.Errorf("SYS-07/S20 the sources may take %s, and the web app waits 10 seconds for the whole answer", patienceForAll)
+	}
+	if asInAShop.patience != 1500*time.Millisecond || asInAShop.patienceForAll != 6*time.Second {
+		t.Errorf("SYS-07/S7 SYS-07/S20 a shop waits %s for one source and %s for all", asInAShop.patience, asInAShop.patienceForAll)
 	}
 	patience = time.Second
 	at, sell := db.New(d.App), []org.Right{"sell"}
