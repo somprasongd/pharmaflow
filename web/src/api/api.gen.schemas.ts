@@ -5196,6 +5196,18 @@ export interface GoodsReceiptSoldBefore {
   toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
+/**
+ * What was sold and still waits for a lot, and nothing but the day of this receipt speaks against its lots. In lines of bills, as it is now. What something else speaks against is not counted: see listBackorders
+ */
+export interface GoodsReceiptToFill {
+  /** So many one request fills, never more than 200 */
+  lines: number;
+  /** Of lines: too little is left for all of it */
+  partly: number;
+  /** So many more are left for the next request */
+  later: number;
+}
+
 export interface GoodsReceiptUnkept {
   productId: number;
   /**
@@ -5252,6 +5264,8 @@ export interface GoodsReceipt {
   lots?: GoodsReceiptLot[];
   /** As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited */
   soldBefore?: GoodsReceiptSoldBefore;
+  /** Not there: it is not confirmed, or voided, or there is nothing that fillSoldFromGoodsReceipt can fill now */
+  toFill?: GoodsReceiptToFill;
   /** As in GoodsReceiptConfirmed */
   unkept?: GoodsReceiptUnkept[];
   voided?: GoodsReceiptVoiding;
@@ -5363,6 +5377,23 @@ export interface GoodsReceiptConfirmed {
   soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
+}
+
+export interface GoodsReceiptFillSold {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+}
+
+/**
+ * In lines of bills, as it was right after the request
+ */
+export interface GoodsReceiptSoldFilled {
+  /** Filled by the request, and nothing of them waits any more */
+  closed: number;
+  /** The request filled some of them */
+  partly: number;
+  /** All that still waited of the products of the receipt, whatever the reason, with partly */
+  stillOpen: number;
 }
 
 export interface GoodsReceiptPage {

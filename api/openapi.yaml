@@ -2191,6 +2191,31 @@ paths:
               schema: { $ref: "#/components/schemas/GoodsReceiptVoidConflict" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/goods-receipts/{id}/fill-sold:
+    post:
+      tags: [purchase]
+      operationId: fillSoldFromGoodsReceipt
+      x-permission: receive-goods
+      summary: Say that what was sold before the day of a confirmed receipt came from it
+      description: >-
+        Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice.
+        409, and this recorded nothing: nothing_to_fill when nothing is left that this can fill. fill_undone: it was recorded before, and somebody undid some of it since. The message says of how many lines, and how many of those wait now. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each time that somebody says so }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptFillSold" }
+      responses:
+        "200":
+          description: It is recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceiptSoldFilled" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/goods-receipts/{id}/correct:
     post:
       tags: [purchase]
@@ -6275,6 +6300,9 @@ components:
         soldBefore:
           allOf: [{ $ref: "#/components/schemas/GoodsReceiptSoldBefore" }]
           description: "As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited"
+        toFill:
+          allOf: [{ $ref: "#/components/schemas/GoodsReceiptToFill" }]
+          description: "Not there: it is not confirmed, or voided, or there is nothing that fillSoldFromGoodsReceipt can fill now"
         unkept:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
@@ -6432,6 +6460,27 @@ components:
       properties:
         productId: { type: integer, format: int64 }
         qty: { type: integer, format: int64, description: In the base unit }
+    GoodsReceiptToFill:
+      type: object
+      description: "What was sold and still waits for a lot, and nothing but the day of this receipt speaks against its lots. In lines of bills, as it is now. What something else speaks against is not counted: see listBackorders"
+      required: [lines, partly, later]
+      properties:
+        lines: { type: integer, format: int32, description: "So many one request fills, never more than 200" }
+        partly: { type: integer, format: int32, description: "Of lines: too little is left for all of it" }
+        later: { type: integer, format: int32, description: "So many more are left for the next request" }
+    GoodsReceiptFillSold:
+      type: object
+      required: [staffId]
+      properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
+    GoodsReceiptSoldFilled:
+      type: object
+      description: "In lines of bills, as it was right after the request"
+      required: [closed, partly, stillOpen]
+      properties:
+        closed: { type: integer, format: int64, description: "Filled by the request, and nothing of them waits any more" }
+        partly: { type: integer, format: int64, description: "The request filled some of them" }
+        stillOpen: { type: integer, format: int64, description: "All that still waited of the products of the receipt, whatever the reason, with partly" }
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]
