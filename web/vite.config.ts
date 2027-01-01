@@ -42,7 +42,7 @@ export default defineConfig({
     css: true,
     // The clock only stops a test that hangs: on a busy machine a good one takes ten times as long. Code that got slow
     // is found by ui/S15, which measures the page with every component against other work on the same machine.
-    testTimeout: 30_000,
+    testTimeout: 60_000,
     hookTimeout: 30_000,
     // The tests of the design system and of the packages run with those of the screens.
     dir: `${import.meta.dirname}/..`,

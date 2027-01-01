@@ -17,6 +17,11 @@ for (const name of ['MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'MAKEOVERRIDES']) take(n
 // Only for what a tool starts: the tools themselves tell the day of this machine, and make dev keeps its zone.
 export const testZone = { TZ: process.env.GITHUB_ACTIONS === 'true' ? 'Asia/Bangkok' : 'UTC' }
 
+// The seconds that go test gives to a package, here and on GitHub. It is there for a test that hangs: a busy machine takes twice
+// as long as GitHub for the same tests, and 10 minutes, which is what go test has by itself, cut off some that were good.
+export const goLimit = 1200
+export const goTimeout = `-timeout=${goLimit}s`
+
 // Path of a command that an npm package installs, to run with node and no shell.
 export function bin(pkg, name = pkg) {
   for (const base of ['web', '.']) {

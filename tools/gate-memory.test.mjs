@@ -19,10 +19,10 @@ test('gate/S14 a result is not used when something the step reads changed', asyn
   const r = shop(t)
   await verified(r)
   r.write('internal/a.go', 'package a\n\nconst A = 1\n')
-  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'build'])
+  assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'goTests', 'build'])
   for (const file of ['compose.yaml', 'something/new.txt', 'tools/steps.mjs']) {
     r.write(file, 'changed\n')
-    assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'goTests', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'build'], file)
+    assert.deepEqual((await verified(r)).calls, [...always, 'generate', 'scenarios', 'lint', 'all web tests: sale.test.tsx stock.test.tsx', 'vulnerabilities', 'goTests', 'build'], file)
   }
 })
 

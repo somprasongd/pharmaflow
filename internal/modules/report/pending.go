@@ -51,7 +51,7 @@ var patience, patienceForAll = 1500 * time.Millisecond, 6 * time.Second
 // pending asks each source in a transaction of its own: PostgreSQL ends one after the first error.
 func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.PendingWork {
 	out := []reportapi.PendingWork{}
-	inTime, cancel := context.WithTimeout(ctx, patienceForAll)
+	inTime, cancel := context.WithTimeout(ctx, s.patienceForAll)
 	defer cancel()
 	for _, one := range s.sources {
 		if slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !who.May(r) }) || len(one.AnyOf) > 0 && !slices.ContainsFunc(one.AnyOf, who.May) {
@@ -78,7 +78,7 @@ func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.Pendi
 }
 
 func (s *Service) ask(ctx context.Context, who db.Actor, one Source) (found Listed, err error) {
-	ctx, cancel := context.WithTimeout(ctx, patience)
+	ctx, cancel := context.WithTimeout(ctx, s.patience)
 	defer cancel()
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		if one.List != nil {
