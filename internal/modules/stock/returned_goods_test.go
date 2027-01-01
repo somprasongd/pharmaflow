@@ -73,12 +73,12 @@ func TestEndedAndConfirmedInAnyOrder(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "end", "end2", "most":
-				left := 0
+				var left int32
 				_, _ = fmt.Sscan(rows(t, pool, "select qty::text from stock.backorder_left where backorder_id = 1"), &left)
 				if step == "most" {
 					left--
 				}
-				if ended, _, _ = strings.Cut(s.gaveUp(t, key, 1, int32(left)), ":"); ended == "" || strings.Contains(ended, "_") { //nolint:gosec // at most 5
+				if ended, _, _ = strings.Cut(s.gaveUp(t, key, 1, left), ":"); ended == "" || strings.Contains(ended, "_") {
 					t.Fatal(c.steps, ended)
 				}
 			case "undo", "undo2":

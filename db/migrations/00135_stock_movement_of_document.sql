@@ -8,7 +8,8 @@ grant insert (is_whole) on stock.backorder_fill to pharmaflow_app;
 
 -- The other lots of the product with the same number, which is known, and the same last day, of which all that is left is kept apart or waits to be destroyed (BUY-04/S89). Also one that has nothing left, as its receipt was voided
 -- when that was so, until somebody releases what stayed apart in the receipt that came in its place (BUY-04/S114). Then it is not now.
-create function stock.same_held(shop bigint, lot bigint) returns table (lot_id bigint, is_now boolean) language sql stable as $$
+-- +goose StatementBegin
+create function stock.same_held(shop bigint, lot bigint) returns table (lot_id bigint, is_now boolean) language sql stable begin atomic
   with same as (
     select e.id from stock.lot l join stock.lot e on e.shop_id = l.shop_id and e.product_id = l.product_id and lower(replace(e.lot_no, ' ', '')) = lower(replace(l.lot_no, ' ', '')) and e.exp_date is not distinct from l.exp_date
     where l.shop_id = $1 and l.id = $2)
@@ -19,8 +20,9 @@ create function stock.same_held(shop bigint, lot bigint) returns table (lot_id b
       having bool_or(v.backorder_id is null) and coalesce(sum(v.qty_delta) filter (where v.status = 'sellable'), 0) = 0 and sum(v.qty_delta) < 0) v
     where not exists (
       select from same k join stock.stock_movement r on r.shop_id = $1 and r.lot_id = k.id and r.type = 'quarantine_out' and r.created_at > v.created_at
-      where exists (select from stock.stock_movement c where c.shop_id = $1 and c.lot_id = k.id and c.status <> 'sellable' and c.qty_delta > 0 and c.ref like 'purchase.goods\_receipt\_line:%'))))
-$$;
+      where exists (select from stock.stock_movement c where c.shop_id = $1 and c.lot_id = k.id and c.status <> 'sellable' and c.qty_delta > 0 and starts_with(c.ref, 'purchase.goods_receipt_line:')))));
+end;
+-- +goose StatementEnd
 grant execute on function stock.same_held(bigint, bigint) to pharmaflow_app;
 
 -- +goose Down
