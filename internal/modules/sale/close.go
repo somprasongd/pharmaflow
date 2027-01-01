@@ -11,6 +11,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -198,6 +199,7 @@ func (h handlers) CloseBillQueueEntry(ctx context.Context, r saleapi.CloseBillQu
 }
 
 // closeEntry closes what was in an entry when ref was given. What who may not see stays open, and no answer tells that it is there.
+// Lines that only lacked stock stay open too when nothing but costs waits with them, as what they lacked still waits for a lot (BIL-01/S291).
 // Locks: the caller, and then the entry. Whoever sends a bill waits for neither: what comes meanwhile is not among what is closed.
 func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed string) (out *saleapi.BillQueueClosing, err error) {
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
@@ -229,11 +231,16 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 		} else if len(things) == 0 {
 			return errNoEntry
 		}
-		now, closings, onlyCosts, open := seen{saw.entry, things[0].Bill, int64(len(things))}, []int64{}, true, saledb.AddClosedParams{}
+		now, closings, onlyCosts, isHere, open := seen{saw.entry, things[0].Bill, int64(len(things))}, []int64{}, true, false, saledb.AddClosedParams{}
+		isShort := func(one saledb.EntryThingsRow) bool { return one.Why == string(stock.LacksStock) } // which alone is not in the queue, so nobody sees it there
 		for _, one := range things {
 			if closings = append(closings, one.Closing); one.Closing == 0 {
+				onlyCosts, isHere = onlyCosts && (isShort(one) || one.Why == BelowCost), isHere || !isShort(one)
+			}
+		}
+		for _, one := range things {
+			if one.Closing == 0 && (!onlyCosts || !isShort(one)) {
 				open.Checks, open.Others, open.Sents = append(open.Checks, one.CheckID), append(open.Others, one.OtherID), append(open.Sents, one.SentID)
-				onlyCosts = onlyCosts && one.Why == BelowCost
 			}
 		}
 		was, err := readClosings(ctx, tx, closings...)
@@ -241,23 +248,31 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 			return err
 		}
 		for id, one := range was { // the same request again gets its answer, whatever came or was closed after it
-			done := int64(0)
-			for _, closing := range closings {
+			done, left, wasCosts := int64(0), int64(0), true
+			for i, closing := range closings {
 				if closing > 0 && closing <= id {
 					done++
+				} else if isShort(things[i]) {
+					left++
 				}
+				wasCosts = wasCosts && (closing != id || things[i].Why == BelowCost)
+			}
+			if wasCosts {
+				done += left // it was among what they saw, and stayed open
 			}
 			if one.CreatedBy == who.Staff && one.Reason == *reason && done == saw.things {
 				out = one.answer()
 				return nil
 			}
 		}
-		if len(open.Checks) == 0 {
+		if last := was[slices.Max(closings)]; !isHere && last != nil {
 			by := "คนอื่น"
-			if last := was[slices.Max(closings)]; last.name != nil {
+			if last.name != nil {
 				by = *last.name
 			}
 			return problem.New(problem.Conflict, "entry_closed", "รายการนี้ถูกปิดไปแล้วโดย "+by)
+		} else if !isHere {
+			return errNoEntry
 		}
 		if now != saw {
 			return errEntryChanged

@@ -1,0 +1,8 @@
+package: customerapi
+output: internal/modules/customer/internal/customerapi/customerapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [customer]

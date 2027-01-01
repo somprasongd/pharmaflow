@@ -90,6 +90,12 @@ test('BIL-01/S90 the pending work opens the page, which is not in the menu', asy
   expect(document.querySelector('nav a[href="/sale/bill-queue"]')).toBeNull()
 })
 
+test('BIL-01/S296 it says where the bills are of which the stock only had too few, also when nothing waits', async () => {
+  pages = [[]]
+  await open()
+  expect([main().includes('ไม่มีรายการที่รอคนตรวจ'), main().includes('บิลที่มีแต่เรื่องของในระบบไม่พอไม่อยู่ที่นี่ คนที่มีสิทธิ์รับเข้าดูได้ที่แท็บค้างรับเข้าในหน้าใบรับ')]).toEqual([true, true])
+})
+
 test('BIL-01/S90 without the right there is no page and no question', async () => {
   rights = ['sell', 'view-cost', 'manage-shop']
   await open()

@@ -555,8 +555,10 @@ export interface BillCheck {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** People have to look at it. getBill says why */
+  /** It is in the queue, as people have to look at it. getBill says why */
   isWaiting: boolean;
+  /** true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it */
+  isShort?: boolean;
 }
 
 /**
@@ -990,8 +992,10 @@ export interface BillDetails {
   /** What to say about each of costs. There when costs is */
   costParts?: BillCostPart[];
   payments: BillPayment[];
-  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
+  /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
   /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
@@ -1932,7 +1936,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck) */
   checks: number;
 }
 
@@ -4163,6 +4167,18 @@ export interface BackorderFillReceipt {
   receiptNo: string | null;
 }
 
+/**
+ * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same
+ */
+export type UndoHeldWhy = typeof UndoHeldWhy[keyof typeof UndoHeldWhy];
+
+
+export const UndoHeldWhy = {
+  lot_expired: 'lot_expired',
+  lot_held: 'lot_held',
+  same_lot_held: 'same_lot_held',
+} as const;
+
 export interface BackorderFillWasUndone {
   qty: number;
   at: string;
@@ -4203,8 +4219,11 @@ export interface BackorderFill {
   bill?: BackorderBill;
   /** So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot */
   canUndo: number;
-  /** Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart */
+  /** Where they would go: sellable, or quarantined when there is a heldBecause */
   undoesTo: LotPart;
+  heldBecause?: UndoHeldWhy;
+  /** The product counts as another one now: when this is undone, nobody can choose another lot for it */
+  isMerged: boolean;
   undone?: BackorderFillWasUndone;
 }
 
@@ -4219,6 +4238,8 @@ export interface BackorderUndoRequest {
   staffId: number;
   /** canUndo as they saw it: all of it or nothing */
   qty: number;
+  /** undoesTo as they saw it */
+  to: LotPart;
   /** Why, up to 200 characters */
   reason: string;
 }
@@ -4237,6 +4258,9 @@ export interface BackorderConflict {
   available?: number;
   /** Of unfit_other: what the lot has now */
   unfit?: LotUnfit[];
+  /** Of undo_other, when something can be undone: where it would go now */
+  undoesTo?: LotPart;
+  heldBecause?: UndoHeldWhy;
 }
 
 export interface LotMoveRequest {
@@ -5400,6 +5424,55 @@ export interface GoodsReceiptPage {
   receipts: GoodsReceiptInList[];
   /** before of the next page. Not there: this was the last */
   next?: number;
+}
+
+export interface CustomerAdd {
+  /** Whoever adds the customer makes it, once. Sent again with the same key there is still one file */
+  key: string;
+  /** Up to 200 characters. Nothing about allergies or diseases */
+  name: string;
+  /**
+     * 9 to 15 digits, with or without what people write between them. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface CustomerSearch {
+  /** Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone */
+  q: string;
+}
+
+export interface CustomerInList {
+  key: string;
+  name: string;
+  /**
+     * The last 4 digits. Null: not known
+     * @nullable
+     */
+  phoneEnd: string | null;
+}
+
+export interface CustomersFound {
+  customers: CustomerInList[];
+  /** true: there are more than these. Ask for more letters */
+  isMore: boolean;
+}
+
+export interface Customer {
+  key: string;
+  name: string;
+  /**
+     * Only digits. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+  addedAt: string;
+  /**
+     * The name of who added it. Null: not known
+     * @nullable
+     */
+  addedBy: string | null;
 }
 
 /**

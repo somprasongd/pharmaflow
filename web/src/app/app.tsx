@@ -10,6 +10,7 @@ import { MergeFromBill } from '@/features/catalog/merge-from-bill'
 import { ProductsPage, type ProductStock } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
+import { CustomersPage } from '@/features/customer/customers-page'
 import { ProductLabels } from '@/features/label/product-labels'
 import type { LabelPreviewer } from '@/features/label/write-label'
 import { SystemStatus } from '@/features/ops/system-status'
@@ -155,8 +156,9 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     }
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
-    if (page?.path === '/sale/bills') return <BillsPage seesHealth={seesHealth} title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} maySell={rights.has('sell')} seesPeople={seesPeople} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} onProduct={toProduct} sameAs={toProduct && rights.has('edit-products') ? sameFor(rights, toProduct) : undefined} />
-    if (page?.path === '/sale/owner-list') return <OwnerList title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} rights={[...rights].join(' ')} onQueue={() => navigate('/sale/bill-queue')} onShift={mayOpen(rights, pageAt('/sale/shifts')!) ? (id) => navigate(`/sale/shifts?shift=${id}`) : undefined} />
+    const toBackorders = selling && rights.has('receive-goods') ? () => navigate('/stock/receipts?view=backorders') : undefined
+    if (page?.path === '/sale/bills') return <BillsPage seesHealth={seesHealth} title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} giver={selling && { staffId: selling.me.id, shopId: selling.me.shopId, now: () => selling.day?.clock.now().at ?? Date.now() }} maySell={rights.has('sell')} seesPeople={seesPeople} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} onBackorders={toBackorders} onProduct={toProduct} sameAs={toProduct && rights.has('edit-products') ? sameFor(rights, toProduct) : undefined} />
+    if (page?.path === '/sale/owner-list') return <OwnerList title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} rights={[...rights].join(' ')} onQueue={() => navigate('/sale/bill-queue')} onBackorders={toBackorders} onShift={mayOpen(rights, pageAt('/sale/shifts')!) ? (id) => navigate(`/sale/shifts?shift=${id}`) : undefined} />
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} seesPeople={seesPeople} seesHealth={seesHealth} onBill={toBill} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
@@ -168,6 +170,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} finder={lotFinder} onProduct={back && (() => navigate(back.address))} onBill={toBill} mayCorrect={rights.has('receive-goods')} holder={rights.has('adjust-stock') ? selling?.me.id : undefined} onVoided={() => navigate('/stock/receipts?status=voided')} />
     if (page?.path === '/stock/held' && selling) return <HeldPage title={page.title} staffId={selling.me.id} mayRelease={selling.me.rights.includes('dispense-controlled')} onBill={toBill} />
+    if (page?.path === '/customers') return <CustomersPage title={page.title} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} top={rights.has('record-duty-pharmacists') && <DutyToday onRecord={() => navigate('/settings/duty-pharmacists')} onStaff={() => navigate('/settings/staff')} />} />
     if (page?.path === '/settings/duty-pharmacists') return <DutyPage title={page.title} {...(rights.has('manage-shop') && { onStaff: () => navigate('/settings/staff') })} />
     if (page?.path === '/settings/staff') return <StaffPage />
