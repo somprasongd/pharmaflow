@@ -13,6 +13,8 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { ChooseLot } from './backorder-lot'
 import { whyOf, whys } from './backorder-words'
+import { EndBackorder, type Ending } from './end-backorder'
+import { EndedBackorders } from './ended-backorders'
 import { FilledBackorders } from './filled-backorders'
 
 type BackordersProps = {
@@ -21,34 +23,48 @@ type BackordersProps = {
   staffId: number
   /** Opens another page of the program. */
   onGo: (address: string) => void
-  /** May correct what there is in stock, so also open the page of what is kept apart. */
+  /** May correct what there is in stock, so also open the page of what is kept apart, and say that no receipt will come. */
   mayHold: boolean
   /** Not there: this person opens no bills. */
   onBill?: (id: number) => void
 }
 const all = 'all'
 const closed = 'closed'
+const ended = 'ended'
 
-/** What was sold before anybody knew from which lot: what still waits, or what has one now (test/scenarios/BUY-04.md, from S42 and from S83 on). */
+/** What was sold before anybody knew from which lot: what still waits, what has one now, or what nobody waits for any more (test/scenarios/BUY-04.md, from S42, S83 and S102 on). */
 export function Backorders(props: BackordersProps) {
-  const isClosed = props.why === closed
+  const { staffId, mayHold, onBill, onWhy } = props
+  // Anybody can type an address.
+  const view = props.why === closed || (props.why === ended && mayHold) ? props.why : ''
+  const views = useRef<HTMLDivElement>(null)
+  const opener = useRef<Element>(null)
+  // Here, and not in a view: who may not see that view any more still learns what came of it.
+  const [ending, setEnding] = useState<Ending>()
+  const [saved, setSaved] = useState<string>()
+  const onEnd = (its: Ending) => { opener.current = document.activeElement; setSaved(undefined); setEnding(its) }
   return (
     <>
-      <div role="group" aria-label="รายการที่จะดู" className="flex flex-wrap gap-2">
-        <Button variant={isClosed ? 'outline' : 'secondary'} aria-pressed={!isClosed} onClick={() => props.onWhy('')}>ยังค้าง</Button>
-        <Button variant={isClosed ? 'secondary' : 'outline'} aria-pressed={isClosed} onClick={() => props.onWhy(closed)}>ปิดแล้ว</Button>
+      <div ref={views} role="group" aria-label="รายการที่จะดู" className="flex flex-wrap gap-2">
+        {[['', 'ยังค้าง'], [closed, 'ปิดแล้ว'], ...(mayHold ? [[ended, 'เลิกค้างแล้ว']] : [])].map(([id, name]) => (
+          <Button key={id} variant={id === view ? 'secondary' : 'outline'} aria-pressed={id === view} onClick={() => { setSaved(undefined); onWhy(id!) }}>{name}</Button>
+        ))}
       </div>
-      {isClosed ? <FilledBackorders staffId={props.staffId} mayUndo={props.mayHold} onBill={props.onBill} /> : <Waiting {...props} />}
+      <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
+      {view === closed ? <FilledBackorders staffId={staffId} mayUndo={mayHold} onBill={onBill} /> : view === ended ? <EndedBackorders onUndo={(undoes) => onEnd({ undoes })} /> : <Waiting {...props} onSaid={setSaved} onEnd={(ends) => onEnd({ ends })} />}
+      {ending && <EndBackorder its={ending} staffId={staffId} onClose={(said) => { setEnding(undefined); setSaved(said) }}
+        focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : views.current?.querySelector<HTMLElement>('[aria-pressed=true]') ?? null)} />}
     </>
   )
 }
 
-function Waiting({ why: typed, onWhy, staffId, onGo, mayHold, onBill }: BackordersProps) {
+type WaitingProps = BackordersProps & { onSaid: (said?: string) => void; onEnd: (backorder: Backorder) => void }
+
+function Waiting({ why: typed, onWhy, staffId, onGo, mayHold, onBill, onSaid, onEnd }: WaitingProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   const opener = useRef<Element>(null)
   const [open, setOpen] = useState<Backorder>()
-  const [saved, setSaved] = useState<string>()
   const [search, setSearch] = useState('')
   const q = usePaused(search)
   // Anybody can type an address.
@@ -80,22 +96,21 @@ function Waiting({ why: typed, onWhy, staffId, onGo, mayHold, onBill }: Backorde
         <TextField type="search" label="ค้นสินค้า" hint="ใส่ชื่อ หรือบางส่วนของชื่อ" autoComplete="off" maxLength={100} value={search} onChange={setSearch} />
         <SelectField label="เหตุที่ยังค้าง" options={[[all, data ? `ทุกเหตุ (${total.toLocaleString('en-US')})` : 'ทุกเหตุ'], ...choices]} value={why ?? all} onChange={(next) => onWhy(next === all ? '' : next)} />
       </div>
-      <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!error && (!rows ? 'กำลังโหลด…' : isOld ? 'กำลังค้น…' : `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`)}</p>
       {rows?.length === 0 && !error && !isOld && <Empty>{q ? `ไม่พบ “${q}” ในรายการที่ค้าง${why ? 'ด้วยเหตุนี้' : ''}` : why ? 'ไม่มีรายการที่ค้างด้วยเหตุนี้' : 'ไม่มีของที่ขายไปแล้วและยังไม่รู้ Lot'}</Empty>}
       {!!rows?.length && (
         <ul aria-busy={isOld} className="flex flex-col gap-3">
-          {rows.map((one) => <Row key={one.id} one={one} mayHold={mayHold} onGo={onGo} onBill={onBill} onChoose={() => { keepFocus(); opener.current = document.activeElement; setSaved(undefined); setOpen(one) }} />)}
+          {rows.map((one) => <Row key={one.id} one={one} mayHold={mayHold} onGo={onGo} onBill={onBill} onChoose={() => { keepFocus(); opener.current = document.activeElement; onSaid(); setOpen(one) }} onEnd={mayHold ? () => { keepFocus(); onEnd(one) } : undefined} />)}
         </ul>
       )}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามีของที่ค้างหรือไม่'}</Notice>}
       {hasNextPage && !error && !isOld && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
-      {open && <ChooseLot backorder={open} staffId={staffId} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && <ChooseLot backorder={open} staffId={staffId} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={(what) => { setOpen(undefined); onSaid(what) }} />}
     </>
   )
 }
 
-function Row({ one, mayHold, onGo, onBill, onChoose }: { one: Backorder; onChoose: () => void } & Pick<BackordersProps, 'mayHold' | 'onGo' | 'onBill'>) {
+function Row({ one, mayHold, onGo, onBill, onChoose, onEnd }: { one: Backorder; onChoose: () => void; onEnd: (() => void) | undefined } & Pick<BackordersProps, 'mayHold' | 'onGo' | 'onBill'>) {
   const { id, qty, baseUnit, soldAt, boxExpiresOn, bill } = one
   const [what, next, ...to] = whyOf(one.why)
   const name = productName(one)
@@ -114,6 +129,7 @@ function Row({ one, mayHold, onGo, onBill, onChoose }: { one: Backorder; onChoos
         {to.includes('held') && mayHold && <Button variant="outline" onClick={() => onGo('/stock/held')}>ไปหน้าของที่กัก</Button>}
         {to.includes('no day') && <Button variant="outline" onClick={() => onGo('/stock/lots?group=unknown')}>ไปหน้า Lot ที่ไม่ทราบวันหมดอายุ</Button>}
         {bill && onBill && <Button variant="outline" onClick={() => onBill(bill.billId)}>เปิดบิล {bill.billNo ?? `ที่${UNKNOWN}เลข`}</Button>}
+        {onEnd && <Button variant="ghost" aria-label={`เลิกค้าง ${its}`} onClick={onEnd}>เลิกค้าง</Button>}
       </div>
     </li>
   )
