@@ -6986,7 +6986,7 @@ components:
           maxItems: 50
           description: >-
             Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00.
-            Somebody who is not of this shop, or a time that is none, is kept as not known
+            phone has to be there, also when it is null. Somebody who is not of this shop, or a time that nobody can read, before the year 2000 or still to come, is kept as not known
           items: { type: string }
     CustomersFromTillResults:
       type: object
@@ -7026,9 +7026,11 @@ components:
         key: { type: string, format: uuid }
         name: { type: string }
         phone: { type: [string, "null"], description: "Only digits. Null: not known" }
-        addedAt: { type: string, format: date-time }
+        addedAt: { type: string, format: date-time, description: When the server got it }
         addedBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
-        addedBySaid: { type: string, description: "Instead of addedBy: the name of who added it, as only a till says" }
+        isFromTill: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: somebody added it on a till, which sent it later. Only the till says who and when: addedBySaid and addedAtSaid, each missing when it is not known" }
+        addedBySaid: { type: string, description: The name }
+        addedAtSaid: { type: string, format: date-time, description: By the clock of the till }
         version: { type: integer, format: int32, description: For CustomerChange }
         changes: { type: array, items: { $ref: "#/components/schemas/CustomerBefore" }, description: "The last 50, the newest first" }
         hasOlderChanges: { type: boolean, description: "true: there are more than these" }

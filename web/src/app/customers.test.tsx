@@ -143,12 +143,17 @@ test('CUS-01/S11 a file says what it does not know', async () => {
   expect(facts()).toMatchObject({ เบอร์: 'ไม่ทราบ' })
 })
 
-test('CUS-02/S43 a file says that only the till told who added it', async () => {
-  replies[`/api/customers/${files[0]!.key}`] = [{ status: 200, body: { ...files[0], hasOlderChanges: false, addedAt: '2027-01-01T03:00:00Z', addedBy: null, addedBySaid: 'สมมติ สอง' } }]
+const here = 'ตามที่เครื่องขายบอก'
+test.each([
+  [{ addedBySaid: 'สมมติ สอง', addedAtSaid: '2026-12-31T03:00:00Z' }, { เพิ่มเมื่อ: `31 ธ.ค. 2569 10:00 ${here}`, เซิร์ฟเวอร์ได้รับเมื่อ: '1 ม.ค. 2570 10:00', เพิ่มโดย: `สมมติ สอง ${here}` }],
+  [{ addedBySaid: 'สมมติ สอง', addedAtSaid: '2027-01-01T03:00:10Z' }, { เพิ่มเมื่อ: `1 ม.ค. 2570 10:00 ${here}`, เพิ่มโดย: `สมมติ สอง ${here}` }],
+  [{}, { เพิ่มเมื่อ: 'ไม่ทราบ · เพิ่มที่เครื่องขาย', เซิร์ฟเวอร์ได้รับเมื่อ: '1 ม.ค. 2570 10:00', เพิ่มโดย: 'ไม่ทราบ · เพิ่มที่เครื่องขาย' }],
+])('CUS-02/S43 CUS-02/S54 a file from a till says that only the till told who added it and when: %j', async (said, want) => {
+  replies[`/api/customers/${files[0]!.key}`] = [{ status: 200, body: { ...files[0], hasOlderChanges: false, addedAt: '2027-01-01T03:00:00Z', addedBy: null, isFromTill: true, ...said } }]
   await open()
   await search('สมมติ')
   await push('ลูกค้าสมมติ ก')
-  expect(facts()).toMatchObject({ เพิ่มโดย: 'สมมติ สอง ตามที่เครื่องขายบอก' })
+  expect(facts()).toEqual({ เบอร์: '0000000001', ...want })
 })
 
 test('CUS-01/S12 a customer without a phone is added with the keyboard, and the file opens', async () => {

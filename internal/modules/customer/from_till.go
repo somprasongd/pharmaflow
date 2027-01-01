@@ -23,16 +23,25 @@ const (
 	customerFromTill        = "customer.added_on_till"
 	customerFromTillNoRight = "customer.added_on_till_without_right" // also when nobody knows who it was
 
-	longestFromTill = 4000 // bytes
+	longestFromTill = 4000            // bytes
+	fastClock       = 5 * time.Minute // so far may a till be ahead, as in internal/modules/sale
 )
 
-// fromTill is CustomersFromTill.customers in openapi.yaml, which says what each field is.
+// fromTill is CustomersFromTill.customers in openapi.yaml, which says what each field is. Raw: what is missing or of another kind does not count as null (phone),
+// or is only not known (staffId, at).
 type fromTill struct {
-	Key   uuid.UUID `json:"key"`
-	Name  string    `json:"name"`
-	Phone *string   `json:"phone"`
-	Staff *int64    `json:"staffId"`
-	At    string    `json:"at"`
+	Key   uuid.UUID       `json:"key"`
+	Name  string          `json:"name"`
+	Phone json.RawMessage `json:"phone"`
+	Staff json.RawMessage `json:"staffId"`
+	At    json.RawMessage `json:"at"`
+}
+
+// timeOf is when, as a till says. Not valid: nobody can read it, or it cannot be right, such as a Buddhist year or a time that is still to come.
+func timeOf(raw json.RawMessage, now time.Time) pgtype.Timestamptz {
+	var at time.Time
+	err := json.Unmarshal(raw, &at)
+	return pgtype.Timestamptz{Time: at, Valid: err == nil && at.Year() >= 2000 && !at.After(now.Add(fastClock))}
 }
 
 // addFromTill says for each what became of it. Each has its own transaction, so one that fails takes nothing from the others. Of who only the shop and the
@@ -56,37 +65,41 @@ func (s *Service) addFromTill(ctx context.Context, who db.Actor, texts []string)
 }
 
 func addOneFromTill(ctx context.Context, tx *db.Tx, said string) (customerapi.CustomerFromTillResult, error) {
-	var in fromTill
-	if len(said) > longestFromTill || json.Unmarshal([]byte(said), &in) != nil || in.Key == uuid.Nil {
+	in, typed := fromTill{}, (*string)(nil)
+	if len(said) > longestFromTill || json.Unmarshal([]byte(said), &in) != nil || in.Key == uuid.Nil || json.Unmarshal(in.Phone, &typed) != nil {
 		return customerapi.CustomerRefused, nil
 	}
-	name, phone, err := clean(in.Name, in.Phone)
+	name, phone, err := clean(in.Name, typed)
 	if err != nil { // only that something is wrong with them
 		return customerapi.CustomerRefused, nil
 	}
 	action, add := customerFromTillNoRight, customerdb.AddCustomerParams{Key: pgtype.UUID{Bytes: in.Key, Valid: true}, Name: name, Phone: phone, Device: tx.Actor().Device}
-	if at, err := time.Parse(time.RFC3339, in.At); err == nil {
-		add.SaidAt = pgtype.Timestamptz{Time: at, Valid: true}
+	q := customerdb.New(tx)
+	// The clock that also says when somebody was changed.
+	now, err := q.Now(ctx)
+	if err != nil {
+		return "", err
 	}
-	if in.Staff != nil {
-		here, err := org.NamesHere(ctx, tx, []int64{*in.Staff})
+	add.SaidAt = timeOf(in.At, now.Time)
+	var staff *int64
+	if json.Unmarshal(in.Staff, &staff) == nil && staff != nil {
+		here, err := org.NamesHere(ctx, tx, []int64{*staff})
 		if err != nil {
 			return "", err
 		}
-		if _, known := here[*in.Staff]; known {
-			add.SaidBy = in.Staff
+		if _, known := here[*staff]; known {
+			add.SaidBy = staff
 		}
-		now, err := org.PeopleAt(ctx, tx, time.Now(), []int64{*in.Staff})
+		people, err := org.PeopleAt(ctx, tx, now.Time, []int64{*staff})
 		if err != nil {
 			return "", err
-		} else if now[*in.Staff].May(org.ViewCustomers) {
+		} else if people[*staff].May(org.ViewCustomers) {
 			action = customerFromTill
 		}
 	}
 	if err := audit.Do(ctx, tx, action, ""); err != nil {
 		return "", err
 	}
-	q := customerdb.New(tx)
 	if _, err := q.AddCustomer(ctx, add); !db.NoRow(err) {
 		return customerapi.CustomerKept, err
 	}

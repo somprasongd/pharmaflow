@@ -244,6 +244,18 @@ func (q *Queries) MergeCustomer(ctx context.Context, arg MergeCustomerParams) er
 	return err
 }
 
+const now = `-- name: Now :one
+select clock_timestamp()::timestamptz
+`
+
+// By the clock of the database, as all times of a change.
+func (q *Queries) Now(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, now)
+	var column_1 pgtype.Timestamptz
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const readChanges = `-- name: ReadChanges :many
 select h.name, h.phone, h.created_at, h.created_by from customer.customer_change h where h.customer_id = $1 order by h.id desc limit $2::integer
 `
@@ -287,7 +299,7 @@ func (q *Queries) ReadChanges(ctx context.Context, arg ReadChangesParams) ([]Rea
 }
 
 const readCustomer = `-- name: ReadCustomer :one
-select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, main.key as into_key from customer.customer c
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, c.said_at, main.key as into_key from customer.customer c
   left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
 where c.key = $1
 `
@@ -301,6 +313,7 @@ type ReadCustomerRow struct {
 	CreatedAt pgtype.Timestamptz
 	CreatedBy *int64
 	SaidBy    *int64
+	SaidAt    pgtype.Timestamptz
 	IntoKey   pgtype.UUID
 }
 
@@ -317,6 +330,7 @@ func (q *Queries) ReadCustomer(ctx context.Context, key pgtype.UUID) (ReadCustom
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.SaidBy,
+		&i.SaidAt,
 		&i.IntoKey,
 	)
 	return i, err
