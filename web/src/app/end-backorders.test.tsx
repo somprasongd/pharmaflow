@@ -69,7 +69,7 @@ const [does, qty, why, view, takeBack, whyBack] = ['เลิกค้าง', '
 const isLost = 'ไม่ทราบว่าเลิกค้างแล้วหรือยัง'
 const askedEnds = () => asked.filter((path) => path.startsWith('/api/backorder-ends'))
 /** What the dialog has in it, and whether it goes on with something sent before. */
-const typed = () => [field(qty).value, field(why).value, dialog()!.includes(isLost)]
+const filledIn = () => [field(qty).value, field(why).value, dialog()!.includes(isLost)]
 /** Opens the dialog and fills it in. */
 async function begin(count = '5', reason = 'x1') {
   await push(does)
@@ -269,11 +269,11 @@ test('BUY-04/S109 somebody else unlocks the screen: nothing of the one before is
   await show(page(both, 6))
   expect(dialogs().length).toBe(0)
   await push(does) // before the answer, while what was sent is still not known
-  expect(typed()).toEqual(['1200', '', false])
+  expect(filledIn()).toEqual(['1200', '', false])
   asked = []
   await act(async () => answer(done(5)))
   await settle()
-  expect([typed(), document.body.textContent!.includes('เลิกค้างแล้ว 5 เม็ด'), asked, sent.length]).toEqual([['1200', '', false], false, [], 1])
+  expect([filledIn(), document.body.textContent!.includes('เลิกค้างแล้ว 5 เม็ด'), asked, sent.length]).toEqual([['1200', '', false], false, [], 1])
 })
 
 test('BUY-04/S109 every view of it, the bills and what there is of a product count as old after it', () => {
