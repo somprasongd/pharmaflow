@@ -28,6 +28,9 @@ function unansweredOf(client: QueryClient) {
   return its
 }
 
+/** The key is kept only on this page, so after that another try is a new one. */
+const lost = 'ถ้าล็อกจอหรือโหลดหน้าใหม่ไปแล้ว ให้ดูจำนวนที่ค้างก่อนเลือกใหม่'
+
 type ChooseLotProps = { backorder: Backorder; /** Who is here. */ staffId: number; /** With what to say about it on the page. */ onClose: (said?: string) => void }
 
 /** From which lot goods came that were sold before it was known. Nothing is chosen for somebody, also when there is one lot. Opened again, it goes on with what has no answer yet. */
@@ -49,7 +52,7 @@ export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
   /** Of which lot, and with which reasons: with others nobody has read them yet. */
   const [accepted, setAccepted] = useState<string>()
   const [wrong, setWrong] = useState<{ lot?: string; qty?: string; accepted?: string }>({})
-  const [refused, setRefused] = useState<string>()
+  const [refused, setRefused] = useState<{ said: string; /** What the lots say too when nothing waits any more. */ isFilled: boolean }>()
   const body = useRef<HTMLDivElement>(null)
   // Only after a press: what is corrected in one field must not take the focus to another.
   const [stop, setStop] = useState<{ at: string }>()
@@ -72,10 +75,15 @@ export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
   const count = countOf(qty)
   const isGone = problemOf(error).code === 'backorder_filled'
   const mayConfirm = isUnsure || (!!data?.lots.length && !error)
+  // The button that was pressed may be gone with the answer.
+  useEffect(() => {
+    if (!mayConfirm && document.activeElement === document.body) body.current?.focus()
+  }, [mayConfirm])
 
   function choose(id: number) {
     setChosen(id)
     setQty(`${Math.min(now.qty, data?.lots.find(({ lotId }) => lotId === id)?.qty ?? 0)}`)
+    setAccepted(undefined)
     setWrong({})
     setRefused(undefined)
   }
@@ -104,21 +112,22 @@ export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
     if (isLost) return
     void refetch()
     const left = (answer?.data as Partial<BackorderConflict> | undefined)?.available
-    setRefused(left === undefined ? problem.message : problem.code === 'fill_undone' ? `การเลือก Lot นี้บันทึกไปแล้ว แต่ถูกถอนในภายหลัง ตอนนี้ค้าง ${n(left)} เลือกใหม่ได้` : problem.code === 'not_enough' ? `ตอนนี้ Lot นี้มีแค่ ${n(left)} อาจมีคนขายหรือย้ายไปก่อน` : `ตอนนี้ค้างแค่ ${n(left)} อาจมีคนบอก Lot หรือลูกค้าคืนไปก่อน`)
+    const said = left === undefined ? problem.message : problem.code === 'fill_undone' ? `การเลือก Lot นี้บันทึกไปแล้ว แต่ถูกถอนในภายหลัง ตอนนี้ค้าง ${n(left)}${left ? ' เลือกใหม่ได้' : ''}` : problem.code === 'not_enough' ? `ตอนนี้ Lot นี้มีแค่ ${n(left)} อาจมีคนขายหรือย้ายไปก่อน` : `ตอนนี้ค้างแค่ ${n(left)} อาจมีคนบอก Lot หรือลูกค้าคืนไปก่อน`
+    setRefused(said ? { said, isFilled: problem.code === 'backorder_filled' } : undefined)
     setStop({ at: '[role=alert]' })
   }
   function close() {
     if (unsure || isGone) void showNew(client)
     if (!unsure) return onClose()
-    onClose(`ไม่ทราบว่าบอก Lot แล้วหรือยัง: ${backorder.tradeName} ${n(unsure.request.qty)} · ถ้ายังอยู่ในรายการ เปิดแล้วส่งอีกครั้งได้ บันทึกครั้งเดียว`)
+    onClose(`ไม่ทราบว่าบอก Lot แล้วหรือยัง: ${backorder.tradeName} ${n(unsure.request.qty)} · ถ้ายังอยู่ในรายการ เปิดแล้วส่งอีกครั้งได้ บันทึกครั้งเดียว · ${lost}`)
   }
 
   return (
     <ConfirmDialog title={`เลือก Lot: ${productName(backorder)}`} description={<><span className="block font-semibold text-foreground">ค้าง {isGone ? '0' : n(now.qty)} · วันบนกล่อง {formatDate(now.boxExpiresOn)}</span>ขาย {formatDateTime(now.soldAt)}</>}
       confirm={unsure ? 'ส่งอีกครั้ง' : mayConfirm ? (lot && count ? `มาจาก Lot นี้ ${n(count)}` : 'มาจาก Lot นี้') : undefined} cancel={mayConfirm ? 'ไม่ทำ' : 'ปิด'} onConfirm={send} onCancel={close}>
-      <div ref={body} className="flex flex-col gap-4">
+      <div ref={body} tabIndex={-1} className="flex flex-col gap-4">
         {unsure ? (
-          <Notice kind="unknown" title="ไม่ทราบว่าบอก Lot แล้วหรือยัง">ส่งเมื่อ {formatDateTime(unsure.at)} ว่า {n(unsure.request.qty)} มาจาก Lot {unsure.lotNo ?? UNKNOWN} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ บันทึกครั้งเดียว</Notice>
+          <Notice kind="unknown" title="ไม่ทราบว่าบอก Lot แล้วหรือยัง">ส่งเมื่อ {formatDateTime(unsure.at)} ว่า {n(unsure.request.qty)} มาจาก Lot {unsure.lotNo ?? UNKNOWN} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ บันทึกครั้งเดียว · {lost}</Notice>
         ) : (
           <>
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching && (data ? 'กำลังดูข้อมูลล่าสุด…' : 'กำลังโหลด Lot…')}</p>
@@ -151,7 +160,7 @@ export function ChooseLot({ backorder, staffId, onClose }: ChooseLotProps) {
             )}
           </>
         )}
-        {refused && !isGone && <Notice kind="block" title={refused}>{!unsure && 'ครั้งนี้ยังไม่ได้บันทึก'}</Notice>}
+        {refused && !(isGone && refused.isFilled) && <Notice kind="block" title={refused.said}>{!unsure && 'ครั้งนี้ยังไม่ได้บันทึก'}</Notice>}
       </div>
     </ConfirmDialog>
   )

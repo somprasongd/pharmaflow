@@ -55,7 +55,7 @@ export function Backorders({ why: typed, onWhy, staffId, onGo, mayHold, onBill }
   const total = counts.reduce((sum, { count }) => sum + count, 0)
   const choices = (Object.keys(whys) as BackorderWhy[]).flatMap((id): [string, string][] => {
     const count = counts.find((each) => each.why === id)?.count ?? 0
-    return count || id === why ? [[id, `${whys[id][0]} (${count.toLocaleString('en-US')})`]] : []
+    return count || id === why ? [[id, data ? `${whys[id][0]} (${count.toLocaleString('en-US')})` : whys[id][0]]] : []
   })
   return (
     <>
@@ -80,7 +80,7 @@ export function Backorders({ why: typed, onWhy, staffId, onGo, mayHold, onBill }
 }
 
 function Row({ one, mayHold, onGo, onBill, onChoose }: { one: Backorder; onChoose: () => void } & Pick<BackordersProps, 'mayHold' | 'onGo' | 'onBill'>) {
-  const { id, productId, qty, baseUnit, soldAt, boxExpiresOn, bill } = one
+  const { id, qty, baseUnit, soldAt, boxExpiresOn, bill } = one
   const [what, next, ...to] = whyOf(one.why)
   const name = productName(one)
   const its = `${name} ขาย ${formatDateTime(soldAt)}`
@@ -96,7 +96,7 @@ function Row({ one, mayHold, onGo, onBill, onChoose }: { one: Backorder; onChoos
         {to.includes('choose') && <Button variant="secondary" aria-label={`เลือก Lot ${its}`} onClick={onChoose}>เลือก Lot</Button>}
         {to.includes('receive') && <Button variant="outline" onClick={() => onGo('/stock/receive')}>ไปหน้ารับเข้า</Button>}
         {to.includes('held') && mayHold && <Button variant="outline" onClick={() => onGo('/stock/held')}>ไปหน้าของที่กัก</Button>}
-        {to.includes('lots') && <Button variant="outline" onClick={() => onGo(`/stock/lots?product=${productId}`)}>ดู Lot ของสินค้านี้</Button>}
+        {to.includes('no day') && <Button variant="outline" onClick={() => onGo('/stock/lots?group=unknown')}>ไปหน้า Lot ที่ไม่ทราบวันหมดอายุ</Button>}
         {bill && onBill && <Button variant="outline" onClick={() => onBill(bill.billId)}>เปิดบิล {bill.billNo ?? `ที่${UNKNOWN}เลข`}</Button>}
       </div>
     </li>

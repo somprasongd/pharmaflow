@@ -132,14 +132,28 @@ test('BUY-04/S43 loading, nothing there, a server that cannot and no connection 
   expect([main()!.includes('กำลังโหลด…'), main()!.includes(none)]).toEqual([true, false])
 })
 
-const [pick, receive, heldPage, lotsPage] = ['เลือก Lot', 'ไปหน้ารับเข้า', 'ไปหน้าของที่กัก', 'ดู Lot ของสินค้านี้']
+test('BUY-04/S43 how many there are of a reason is not told as none while nobody knows', async () => {
+  const names = () => [...field('เหตุที่ยังค้าง').querySelectorAll('option')].map((each) => each.textContent)
+  pages = { '': { backorders: [one], counts: [{ why: 'not_enough', count: 7 }] }, 'why=not_enough': 'no answer' }
+  await open()
+  await choose(field('เหตุที่ยังค้าง'), 'not_enough')
+  await settle()
+  const unknown = ['ทุกเหตุ', 'มีของที่ใช้ได้ไม่ครบจำนวน']
+  expect([names(), main()!.includes('ยังไม่รู้ว่ามีของที่ค้างหรือไม่')]).toEqual([unknown, true])
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  document.body.replaceChildren()
+  await open(undefined, '/stock/receipts?view=backorders&why=not_enough')
+  expect(names()).toEqual(unknown)
+})
+
+const [pick, receive, heldPage, lotsPage] = ['เลือก Lot', 'ไปหน้ารับเข้า', 'ไปหน้าของที่กัก', 'ไปหน้า Lot ที่ไม่ทราบวันหมดอายุ']
 test.each<[string, string, string[]]>([
   ['merged', 'สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว', []],
   ['not_received', 'ในระบบไม่มีของสินค้านี้เหลือ', [receive]],
   ['only_held', 'ที่เหลืออยู่ถูกกักหรือรอทำลาย', [receive, heldPage]],
   ['named_other_lot', 'คนขายบอกว่าหยิบ Lot อื่น', [pick]],
   ['named_lot_was_held', 'คนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่', [pick]],
-  ['box_day_differs', 'วันบนกล่องที่คนขายใส่ ไม่ตรงกับ Lot ที่มี', [pick, lotsPage]],
+  ['box_day_differs', 'ถ้าคีย์วันของ Lot ผิด แก้ได้จากใบรับของ Lot นั้น', [pick]],
   ['lot_day_unknown', 'แต่ Lot ที่มีไม่ทราบวันหมดอายุ', [pick, lotsPage]],
   ['expired_before_sale', 'Lot ที่มีหมดอายุก่อนวันที่ขาย', [pick, receive]],
   ['received_after_sale', 'ของที่มีรับเข้าหลังวันที่ขาย', [pick]],
@@ -154,11 +168,11 @@ test.each<[string, string, string[]]>([
 })
 
 test('BUY-04/S44 who may not adjust the stock gets no way to what is held, and the others lead there', async () => {
-  pages[''] = { backorders: [{ ...one, why: 'only_held' }, { ...one, id: 8, why: 'box_day_differs' }] }
+  pages[''] = { backorders: [{ ...one, why: 'only_held' }, { ...one, id: 8, why: 'lot_day_unknown' }] }
   await open()
   expect(goes()).toEqual([receive, pick, lotsPage])
   await push(lotsPage!)
-  expect(location.pathname + location.search).toBe('/stock/lots?product=3')
+  expect(location.pathname + location.search).toBe('/stock/lots?group=unknown')
 })
 
 test('BUY-04/S45 a lot says what is known of it, and none is chosen, also when there is one', async () => {
@@ -214,6 +228,9 @@ test('BUY-04/S46 what speaks against a lot is accepted once, in the same dialog,
   await take('ไม่ทราบ')
   for (const said of ['ไม่ทราบวันหมดอายุของ Lot นี้ แต่คนขายใส่วันบนกล่องไว้ (31 ธ.ค. 2570)', 'รับเข้าเมื่อ 30 ธ.ค. 2569 หลังวันที่ขาย (29 ธ.ค. 2569)']) expect(dialog()).toContain(said)
   expect(box().getAttribute('aria-checked')).toBe('false')
+  await take('MADE-UP 3') // and back
+  expect(box().getAttribute('aria-checked')).toBe('false')
+  await take('ไม่ทราบ')
   await push('มาจาก Lot นี้ 1,200 เม็ด')
   expect([dialogs().length, dialog()!.includes('อ่านข้อที่ต้องดู แล้วติ๊กช่องนี้ถ้าใช่ Lot นี้'), sent]).toEqual([1, true, []])
   await tick()
@@ -251,6 +268,7 @@ test('BUY-04/S47 without an answer nobody knows, and the same goes again with th
   expect([dialog()!.includes('ไม่ทราบว่าบอก Lot แล้วหรือยัง'), radios().length]).toEqual([true, 0])
   await push('ไม่ทำ')
   expect(main()).toContain('ไม่ทราบว่าบอก Lot แล้วหรือยัง: Made-up A 5 เม็ด')
+  expect(main()).toContain('ถ้าล็อกจอหรือโหลดหน้าใหม่ไปแล้ว ให้ดูจำนวนที่ค้างก่อนเลือกใหม่')
   lots = refusal('backorder_filled') // it was recorded, and nothing waits any more
   await push('เลือก Lot')
   expect(dialog()).toContain('5 เม็ด มาจาก Lot MADE-UP 1')
@@ -284,6 +302,20 @@ test('BUY-04/S47 what was recorded and undone since is not told as done, and ano
   expect([dialog()!.includes('ไม่ทราบว่าบอก'), dialog()!.includes('ครั้งนี้ยังไม่ได้บันทึก'), main()!.includes('บอก Lot แล้ว 5 เม็ด'), radios().length]).toEqual([false, true, false, 2])
 })
 
+test('BUY-04/S47 why it was refused is said also when nothing waits any more', async () => {
+  await open()
+  await push('เลือก Lot')
+  await take('MADE-UP 1')
+  await push('มาจาก Lot นี้ 5 เม็ด')
+  lots = refusal('backorder_filled')
+  replies = [refusal('forbidden', {}, 403), refusal('fill_undone', { available: 0 })]
+  await push('ส่งอีกครั้ง')
+  for (const said of ['คำของเซิร์ฟเวอร์ forbidden', 'ไม่ทราบว่าบอก Lot แล้วหรือยัง']) expect(dialog()).toContain(said)
+  await push('ส่งอีกครั้ง')
+  for (const said of ['รายการนี้ไม่ค้างแล้ว', 'แต่ถูกถอนในภายหลัง ตอนนี้ค้าง 0 เม็ด']) expect(dialog()).toContain(said)
+  expect(dialog()).not.toContain('เลือกใหม่ได้')
+})
+
 test.each<[string, Reply, Reply, string[]]>([
   ['took of the lot', refusal('not_enough', { available: 2 }), lotsOf({ ...lot, qty: 2 }), ['ตอนนี้ Lot นี้มีแค่ 2 เม็ด', 'ครั้งนี้ยังไม่ได้บันทึก', 'เหลือ 2 เม็ด']],
   ['filled a part', refusal('backorder_filled', { available: 3 }), ok({ backorder: { ...one, qty: 3 }, lots: [lot] }), ['ตอนนี้ค้างแค่ 3 เม็ด', 'ค้าง 3 เม็ด']],
@@ -298,7 +330,7 @@ test.each<[string, Reply, Reply, string[]]>([
   await push('มาจาก Lot นี้ 5 เม็ด')
   for (const each of said) expect(dialog()).toContain(each)
   expect(dialog()).not.toContain('ไม่ทราบว่าบอก')
-  if (!radios().length) return expect(button('ไม่ทำ')).toBeUndefined()
+  if (!radios().length) return expect([button('ไม่ทำ'), dialogs()[0]!.contains(document.activeElement)]).toEqual([undefined, true]) // the button had it
   await choose(field('จำนวน'), '1')
   if (document.querySelector('[role=dialog] [role=checkbox]')) await tick()
   await push('มาจาก Lot นี้ 1 เม็ด')

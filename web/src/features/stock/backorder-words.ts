@@ -3,7 +3,7 @@ import { formatDate } from '@/ui/dates'
 import { UNKNOWN } from '@/ui/unknown'
 
 /** Where somebody goes on. */
-type Next = 'choose' | 'receive' | 'held' | 'lots'
+type Next = 'choose' | 'receive' | 'held' | 'no day'
 /** Why goods that were sold still wait for a lot, what to do about it, and where. */
 export const whys: Record<BackorderWhy, [what: string, next: string, ...to: Next[]]> = {
   merged: ['สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว', 'ยังเลือก Lot ให้ไม่ได้ในโปรแกรมรุ่นนี้ รายการนี้จะค้างไว้ก่อน'],
@@ -11,8 +11,8 @@ export const whys: Record<BackorderWhy, [what: string, next: string, ...to: Next
   only_held: ['ที่เหลืออยู่ถูกกักหรือรอทำลาย', 'ให้คนที่ปรับสต็อกได้ดูที่หน้าของที่กัก หรือคีย์ใบส่งของที่ยังไม่ได้คีย์', 'held', 'receive'],
   named_other_lot: ['คนขายบอกว่าหยิบ Lot อื่น', 'ดูของหรือถามคนขาย แล้วเลือก Lot', 'choose'],
   named_lot_was_held: ['คนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่', 'ดูของหรือถามคนขายว่าใช่ Lot นี้ แล้วเลือก Lot', 'choose'],
-  box_day_differs: ['วันบนกล่องที่คนขายใส่ ไม่ตรงกับ Lot ที่มี', 'ดูของหรือถามคนขาย แล้วเลือก Lot หรือแก้วันของ Lot ถ้าคีย์ผิด', 'choose', 'lots'],
-  lot_day_unknown: ['คนขายใส่วันบนกล่องไว้ แต่ Lot ที่มีไม่ทราบวันหมดอายุ', 'ดูที่กล่องแล้วเติมวันของ Lot ก่อน หรือเลือก Lot ถ้าแน่ใจ', 'choose', 'lots'],
+  box_day_differs: ['วันบนกล่องที่คนขายใส่ ไม่ตรงกับ Lot ที่มี', 'ดูของหรือถามคนขาย แล้วเลือก Lot · ถ้าคีย์วันของ Lot ผิด แก้ได้จากใบรับของ Lot นั้น', 'choose'],
+  lot_day_unknown: ['คนขายใส่วันบนกล่องไว้ แต่ Lot ที่มีไม่ทราบวันหมดอายุ', 'ดูที่กล่องแล้วเติมวันของ Lot ก่อน หรือเลือก Lot ถ้าแน่ใจ', 'choose', 'no day'],
   expired_before_sale: ['Lot ที่มีหมดอายุก่อนวันที่ขาย', 'ถ้ามีใบส่งของที่ยังไม่ได้คีย์ ให้คีย์รับเข้า หรือเลือก Lot ถ้าแน่ใจว่าขาย Lot นั้นไป', 'choose', 'receive'],
   received_after_sale: ['ของที่มีรับเข้าหลังวันที่ขาย', 'ถ้าของมาถึงก่อนแต่ลงวันที่รับทีหลัง ให้เลือก Lot นั้น', 'choose'],
   not_enough: ['มีของที่ใช้ได้ไม่ครบจำนวน', 'เลือก Lot เท่าที่มี แล้วคีย์ใบส่งของที่ยังไม่ได้คีย์', 'choose', 'receive'],
