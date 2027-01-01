@@ -18,12 +18,21 @@ type Customer struct {
 	AddedAt time.Time `json:"addedAt"`
 
 	// AddedBy The name of who added it. Null: not known
-	AddedBy *string            `json:"addedBy"`
-	Key     openapi_types.UUID `json:"key"`
-	Name    string             `json:"name"`
+	AddedBy *string `json:"addedBy"`
+
+	// Changes The last 50, the newest first
+	Changes []CustomerBefore `json:"changes"`
+
+	// HasOlderChanges true: there are more than these
+	HasOlderChanges bool               `json:"hasOlderChanges"`
+	Key             openapi_types.UUID `json:"key"`
+	Name            string             `json:"name"`
 
 	// Phone Only digits. Null: not known
 	Phone *string `json:"phone"`
+
+	// Version For CustomerChange
+	Version int32 `json:"version"`
 }
 
 // CustomerAdd defines model for CustomerAdd.
@@ -34,8 +43,32 @@ type CustomerAdd struct {
 	// Name Up to 200 characters. Nothing about allergies or diseases
 	Name string `json:"name"`
 
-	// Phone 9 to 15 digits, with or without what people write between them. Null: not known
+	// Phone 9 to 15 digits, with or without what people write between them. One of Thailand is the same with +66, 66 or 0066, and a mobile one also without its 0. Null: not known
 	Phone *string `json:"phone"`
+}
+
+// CustomerBefore What was in the file until somebody changed it
+type CustomerBefore struct {
+	ChangedAt time.Time `json:"changedAt"`
+
+	// ChangedBy The name of who changed it. Null: not known
+	ChangedBy *string `json:"changedBy"`
+	Name      string  `json:"name"`
+
+	// Phone Null: it was not known
+	Phone *string `json:"phone"`
+}
+
+// CustomerChange defines model for CustomerChange.
+type CustomerChange struct {
+	// Name As in CustomerAdd
+	Name string `json:"name"`
+
+	// Phone As in CustomerAdd. Null: not known
+	Phone *string `json:"phone"`
+
+	// Version Of Customer
+	Version int32 `json:"version"`
 }
 
 // CustomerInList defines model for CustomerInList.
@@ -49,7 +82,7 @@ type CustomerInList struct {
 
 // CustomerSearch defines model for CustomerSearch.
 type CustomerSearch struct {
-	// Q Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone
+	// Q Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits
 	Q string `json:"q"`
 }
 
@@ -152,6 +185,9 @@ type AddCustomerJSONRequestBody = CustomerAdd
 // FindCustomersJSONRequestBody defines body for FindCustomers for application/json ContentType.
 type FindCustomersJSONRequestBody = CustomerSearch
 
+// ChangeCustomerJSONRequestBody defines body for ChangeCustomer for application/json ContentType.
+type ChangeCustomerJSONRequestBody = CustomerChange
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
@@ -163,6 +199,9 @@ type ServerInterface interface {
 	// OpenCustomer The file of one customer. The trace says who opened it
 	// (GET /api/customers/{key})
 	OpenCustomer(c fiber.Ctx, key openapi_types.UUID) error
+	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
+	// (POST /api/customers/{key}/change)
+	ChangeCustomer(c fiber.Ctx, key openapi_types.UUID) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -239,6 +278,35 @@ func (siw *ServerInterfaceWrapper) OpenCustomer(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ChangeCustomer operation middleware
+func (siw *ServerInterfaceWrapper) ChangeCustomer(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangeCustomer(c, key)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -267,6 +335,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/api/customers/search", wrapper.FindCustomers)
 
 	router.Get(options.BaseURL+"/api/customers/:key", wrapper.OpenCustomer)
+
+	router.Post(options.BaseURL+"/api/customers/:key/change", wrapper.ChangeCustomer)
 
 }
 
@@ -358,6 +428,35 @@ func (response OpenCustomerdefaultJSONResponse) VisitOpenCustomerResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ChangeCustomerRequestObject struct {
+	Key  openapi_types.UUID `json:"key"`
+	Body *ChangeCustomerJSONRequestBody
+}
+
+type ChangeCustomerResponseObject interface {
+	VisitChangeCustomerResponse(ctx fiber.Ctx) error
+}
+
+type ChangeCustomer204Response struct {
+}
+
+func (response ChangeCustomer204Response) VisitChangeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangeCustomerdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangeCustomerdefaultJSONResponse) VisitChangeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
@@ -369,6 +468,9 @@ type StrictServerInterface interface {
 	// OpenCustomer The file of one customer. The trace says who opened it
 	// (GET /api/customers/{key})
 	OpenCustomer(ctx context.Context, request OpenCustomerRequestObject) (OpenCustomerResponseObject, error)
+	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
+	// (POST /api/customers/{key}/change)
+	ChangeCustomer(ctx context.Context, request ChangeCustomerRequestObject) (ChangeCustomerResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -489,6 +591,47 @@ func (sh *strictHandler) OpenCustomer(ctx fiber.Ctx, key openapi_types.UUID) err
 		return err
 	} else if validResponse, ok := response.(OpenCustomerResponseObject); ok {
 		if err := validResponse.VisitOpenCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangeCustomer operation middleware
+func (sh *strictHandler) ChangeCustomer(ctx fiber.Ctx, key openapi_types.UUID) error {
+	var request ChangeCustomerRequestObject
+
+	request.Key = key
+
+	var body ChangeCustomerJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangeCustomer(ctx.Context(), request.(ChangeCustomerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeCustomer")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangeCustomerResponseObject); ok {
+		if err := validResponse.VisitChangeCustomerResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

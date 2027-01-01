@@ -2,9 +2,9 @@ import type { Supplier, SupplierAdded, SupplierDetails } from '@/api/api.gen.sch
 import { addSupplier, addSupplierLicense, changeCreditDays, changeSupplier } from '@/api/purchase'
 import { countOf, inTime, plainText, withDigits } from '@/ui/answers'
 import { formatDate, wrongYear } from '@/ui/dates'
+import { EditForm, type Draft } from '@/ui/edit-form'
 import { TextField } from '@/ui/form-fields'
 import { UNKNOWN } from '@/ui/unknown'
-import { EditForm, type Draft } from './edit-form'
 
 export const detailNames: Record<keyof SupplierDetails, string> = {
   name: 'ชื่อ', taxId: 'เลขผู้เสียภาษี 13 หลัก', contact: 'ผู้ติดต่อ', phone: 'โทร', fdaPartnerType: 'ประเภทคู่ค้าในระบบ Track and Trace', fdaPartnerCode: 'รหัสคู่ค้าในระบบ Track and Trace', address: 'ที่อยู่',

@@ -7,11 +7,24 @@ with added as (
 insert into customer.customer_access (customer_id) select id from added returning customer_id;
 
 -- name: ReadCustomer :one
-select c.id, c.name, c.phone, c.created_at, c.created_by from customer.customer c where c.key = sqlc.arg(key);
+select c.id, c.name, c.phone, c.version, c.created_at, c.created_by from customer.customer c where c.key = sqlc.arg(key);
+
+-- name: LockCustomer :exec
+-- Before it is read to be changed.
+select from customer.customer c where c.key = sqlc.arg(key) for no key update;
+
+-- name: SaveCustomer :exec
+-- PostgreSQL keeps what was there, in customer.customer_change.
+update customer.customer c set name = sqlc.arg(name), phone = sqlc.narg(phone), version = c.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where c.id = sqlc.arg(id);
+
+-- name: ReadChanges :many
+-- What was there before each change, the last one first.
+select h.name, h.phone, h.created_at, h.created_by from customer.customer_change h where h.customer_id = sqlc.arg(id) order by h.id desc limit sqlc.arg(most)::integer;
 
 -- name: FindCustomers :many
--- By name. words: each is in the name, whatever its spaces. digits: a part of the phone instead of those.
+-- By name. words: each is in the name, whatever its spaces. Instead of those, phones: one of these is the whole phone, or ending: its last 4 digits.
 select c.key, c.name, c.phone from customer.customer c
-where case when sqlc.arg(digits)::text <> '' then strpos(c.phone, sqlc.arg(digits)::text) > 0
+where case when cardinality(sqlc.arg(phones)::text[]) > 0 then c.phone = any (sqlc.arg(phones)::text[])
+  when sqlc.arg(ending)::text <> '' then right(c.phone, 4) = sqlc.arg(ending)::text
   else not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
 order by lower(c.name), c.id limit sqlc.arg(most)::integer;

@@ -1890,6 +1890,25 @@ paths:
               schema: { $ref: "#/components/schemas/Customer" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/customers/{key}/change:
+    post:
+      tags: [customer]
+      operationId: changeCustomer
+      x-permission: view-customers
+      summary: Save the name and the phone of a customer as the form shows them. What was there stays in the file
+      description: Another file may have the same phone, as with addCustomer
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerChange" }
+      responses:
+        "204":
+          description: "Saved, or the file is like this already. 409 changed when somebody saved after the form was read. 404 customer_not_found as with openCustomer"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/backorders/{id}/end:
     post:
       tags: [stock]
@@ -6718,12 +6737,12 @@ components:
       properties:
         key: { type: string, format: uuid, description: "Whoever adds the customer makes it, once. Sent again with the same key there is still one file" }
         name: { type: string, description: "Up to 200 characters. Nothing about allergies or diseases" }
-        phone: { type: [string, "null"], description: "9 to 15 digits, with or without what people write between them. Null: not known" }
+        phone: { type: [string, "null"], description: "9 to 15 digits, with or without what people write between them. One of Thailand is the same with +66, 66 or 0066, and a mobile one also without its 0. Null: not known" }
     CustomerSearch:
       type: object
       required: [q]
       properties:
-        q: { type: string, description: "Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone" }
+        q: { type: string, description: "Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits" }
     CustomersFound:
       type: object
       required: [customers, isMore]
@@ -6739,13 +6758,32 @@ components:
         phoneEnd: { type: [string, "null"], description: "The last 4 digits. Null: not known" }
     Customer:
       type: object
-      required: [key, name, phone, addedAt, addedBy]
+      required: [key, version, name, phone, addedAt, addedBy, changes, hasOlderChanges]
       properties:
         key: { type: string, format: uuid }
         name: { type: string }
         phone: { type: [string, "null"], description: "Only digits. Null: not known" }
         addedAt: { type: string, format: date-time }
         addedBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
+        version: { type: integer, format: int32, description: For CustomerChange }
+        changes: { type: array, items: { $ref: "#/components/schemas/CustomerBefore" }, description: "The last 50, the newest first" }
+        hasOlderChanges: { type: boolean, description: "true: there are more than these" }
+    CustomerBefore:
+      type: object
+      description: What was in the file until somebody changed it
+      required: [name, phone, changedAt, changedBy]
+      properties:
+        name: { type: string }
+        phone: { type: [string, "null"], description: "Null: it was not known" }
+        changedAt: { type: string, format: date-time }
+        changedBy: { type: [string, "null"], description: "The name of who changed it. Null: not known" }
+    CustomerChange:
+      type: object
+      required: [version, name, phone]
+      properties:
+        version: { type: integer, format: int32, description: Of Customer }
+        name: { type: string, description: As in CustomerAdd }
+        phone: { type: [string, "null"], description: "As in CustomerAdd. Null: not known" }
     SupplierPage:
       type: object
       required: [suppliers]

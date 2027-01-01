@@ -5502,14 +5502,14 @@ export interface CustomerAdd {
   /** Up to 200 characters. Nothing about allergies or diseases */
   name: string;
   /**
-     * 9 to 15 digits, with or without what people write between them. Null: not known
+     * 9 to 15 digits, with or without what people write between them. One of Thailand is the same with +66, 66 or 0066, and a mobile one also without its 0. Null: not known
      * @nullable
      */
   phone: string | null;
 }
 
 export interface CustomerSearch {
-  /** Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone */
+  /** Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits */
   q: string;
 }
 
@@ -5529,6 +5529,24 @@ export interface CustomersFound {
   isMore: boolean;
 }
 
+/**
+ * What was in the file until somebody changed it
+ */
+export interface CustomerBefore {
+  name: string;
+  /**
+     * Null: it was not known
+     * @nullable
+     */
+  phone: string | null;
+  changedAt: string;
+  /**
+     * The name of who changed it. Null: not known
+     * @nullable
+     */
+  changedBy: string | null;
+}
+
 export interface Customer {
   key: string;
   name: string;
@@ -5543,6 +5561,24 @@ export interface Customer {
      * @nullable
      */
   addedBy: string | null;
+  /** For CustomerChange */
+  version: number;
+  /** The last 50, the newest first */
+  changes: CustomerBefore[];
+  /** true: there are more than these */
+  hasOlderChanges: boolean;
+}
+
+export interface CustomerChange {
+  /** Of Customer */
+  version: number;
+  /** As in CustomerAdd */
+  name: string;
+  /**
+     * As in CustomerAdd. Null: not known
+     * @nullable
+     */
+  phone: string | null;
 }
 
 /**
