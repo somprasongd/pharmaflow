@@ -270,6 +270,8 @@ var (
 		118: `insert into stock.lot (shop_id, product_id, received_on) select 1, min(id), '2026-01-31' from catalog.product; update stock.backorder_drop set apart = 1;`,
 		122: `insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by, warned) values (1, 1, 3, 'made up', 'x', 'any', 1, '{}');`,
 		123: `insert into stock.backorder_fill (shop_id, event_id, backorder_id, lot_id, qty, unfit, created_by) select 1, gen_random_uuid(), b.id, l.id, 1, '{lot_day_unknown}', 1 from stock.backorder b, (select min(id) as id from stock.lot where shop_id = 1) l;`,
+		124: `with m as (insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, l.id, 'sellable', -1, 'sale', b.ref, b.id, 'stock.made_up:124' from (select min(id) as id from stock.lot where shop_id = 1) l, (select * from stock.backorder where shop_id = 1 order by id limit 1) b returning id)
+			insert into stock.backorder_undo (shop_id, event_id, fill_id, qty, to_status, reason, created_by) select 1, gen_random_uuid(), id, 1, 'sellable', 'x', 1 from m;`,
 	}
 )
 

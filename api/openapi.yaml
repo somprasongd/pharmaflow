@@ -1790,6 +1790,53 @@ paths:
               schema: { $ref: "#/components/schemas/BackorderConflict" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/backorder-fills:
+    get:
+      tags: [stock]
+      operationId: listBackorderFills
+      x-permission: receive-goods
+      summary: What was sold before it was known from which lot, and has one now. No cost and no customer, for nobody
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: As in listBackorders }
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: One page, what was filled last is first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderFillPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/backorder-fills/{id}/undo:
+    post:
+      tags: [stock]
+      operationId: undoBackorderFill
+      x-permission: adjust-stock
+      summary: Say that goods did not come from the lot that they were filled from
+      description: >-
+        They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number and last day. Send the same Idempotency-Key again when no
+        answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each time that somebody says so }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BackorderUndoRequest" }
+      responses:
+        "200":
+          description: It is recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderFillUndone" }
+        "409":
+          description: "Nothing was recorded. undo_other: qty is not what can be undone now, see available. request_reused and asked_before: as in fillBackorder"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -5463,12 +5510,12 @@ components:
       description: "quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold"
     BackorderWhy:
       type: string
-      enum: [merged, not_received, only_held, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale, not_enough, fits_now]
-      description: "The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough"
+      enum: [merged, not_received, only_held, undone_by_hand, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale, not_enough, fits_now]
+      description: "The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough"
     LotUnfit:
       type: string
-      enum: [named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale]
-      description: "Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day"
+      enum: [undone_by_hand, named_other_lot, named_lot_was_held, box_day_differs, lot_day_unknown, expired_before_sale, received_after_sale]
+      description: "Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day"
     Backorder:
       type: object
       required: [id, productId, tradeName, strengthText, baseUnit, qty, soldAt, boxExpiresOn, why]
@@ -5528,20 +5575,76 @@ components:
         staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
         lotId: { type: integer, format: int64 }
         qty: { type: integer, format: int32, description: "In the base unit, all that waits or less" }
-        unfit: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/LotUnfit" }, description: "What the lot had there when they chose it, all of which they accept" }
+        unfit: { type: array, maxItems: 6, items: { $ref: "#/components/schemas/LotUnfit" }, description: "What the lot had there when they chose it, all of which they accept" }
     BackorderFilled:
       type: object
       required: [fillId, at]
       properties:
         fillId: { type: integer, format: int64 }
         at: { type: string, format: date-time }
+    BackorderFillPage:
+      type: object
+      required: [fills]
+      properties:
+        fills: { type: array, items: { $ref: "#/components/schemas/BackorderFill" } }
+        next: { type: integer, format: int64, description: "For before. Not there: this is the last one" }
+    BackorderFill:
+      type: object
+      required: [id, productId, tradeName, strengthText, baseUnit, qty, lotNo, expiresOn, isExpired, soldAt, filledAt, canUndo, undoesTo]
+      properties:
+        id: { type: integer, format: int64 }
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        baseUnit: { type: string }
+        qty: { type: integer, format: int32, description: "What was filled then, in the base unit" }
+        lotNo: { type: [string, "null"], description: "Null: not known" }
+        expiresOn: { type: [string, "null"], description: "Null: not known" }
+        isExpired: { type: boolean, description: Now }
+        soldAt: { type: string, format: date-time }
+        filledAt: { type: string, format: date-time }
+        receipt: { $ref: "#/components/schemas/BackorderFillReceipt" }
+        byName: { type: string, description: "Who chose the lot. Not there: nobody did, see receipt, or it is not known" }
+        bill: { $ref: "#/components/schemas/BackorderBill" }
+        canUndo: { type: integer, format: int32, description: "So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot" }
+        undoesTo: { $ref: "#/components/schemas/LotPart", description: "Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart" }
+        undone: { $ref: "#/components/schemas/BackorderFillWasUndone" }
+    BackorderFillReceipt:
+      type: object
+      description: The program filled it when this receipt was confirmed
+      required: [receiptId, receiptNo]
+      properties:
+        receiptId: { type: integer, format: int64 }
+        receiptNo: { type: [string, "null"], description: "Null: not known" }
+    BackorderFillWasUndone:
+      type: object
+      required: [qty, at, isByHand]
+      properties:
+        qty: { type: integer, format: int32 }
+        at: { type: string, format: date-time }
+        byName: { type: string, description: "Not there: not known" }
+        isByHand: { type: boolean, description: "false: the receipt of the lot was voided" }
+        reason: { type: string, description: "Only for who may adjust stock, and of what was undone by hand" }
+    BackorderUndoRequest:
+      type: object
+      required: [staffId, qty, reason]
+      properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
+        qty: { type: integer, format: int32, description: "canUndo as they saw it: all of it or nothing" }
+        reason: { type: string, description: "Why, up to 200 characters" }
+    BackorderFillUndone:
+      type: object
+      required: [at, to]
+      properties:
+        at: { type: string, format: date-time }
+        to: { $ref: "#/components/schemas/LotPart" }
     BackorderConflict:
       type: object
       required: [code, message]
       properties:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
-        available: { type: integer, format: int32, description: "Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has" }
+        available: { type: integer, format: int32, description: "Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone" }
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "Of unfit_other: what the lot has now" }
     LotMoveRequest:
       type: object

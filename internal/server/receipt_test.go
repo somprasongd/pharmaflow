@@ -422,6 +422,36 @@ func TestVoidReceiptThroughHTTP(t *testing.T) {
 	}
 }
 
+// The receipt tells its number, the bills what came back, and the corrected receipt has the same lot under another number of its own.
+func TestUndoAndCorrectThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const receipts, fills, waiting = "/api/goods-receipts", "/api/backorder-fills", "/api/backorders"
+	if status, body := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, body)
+	}
+	for i, step := range []struct {
+		scenario, change, method, path, body, want string
+	}{
+		{"a draft", madeUpGoods + `; insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) values (1, 'sale.sale_line:1', 1, 3, 'short', '2026-02-01T03:00Z'), (1, 'sale.sale_line:2', 1, 4, 'short', '2026-02-01T03:00Z')`,
+			"POST", receipts, `{"details":` + madeUpBill + `}`, `"id":1`},
+		{"BUY-04/S15", "", "POST", receipts + "/1/confirm", `{"version":1,"sameBills":[]}`, `"closed":2`},
+		{"BUY-04/S65 the number of the receipt", "", "GET", fills, "", `"receipt":{"receiptId":1,"receiptNo":"RC-`},
+		{"BUY-04/S66", "", "POST", fills + "/2/undo", `{"qty":3,"staffId":1,"reason":"x1"}`, `"to":"sellable"`},
+		{"BUY-04/S81 only the other one waits again because of that", "", "GET", receipts + "/1/void", "", `"waitAgain":1`},
+		{"BUY-04/S81", "", "POST", receipts + "/1/correct", `{"reason":"x1"}`, `"waitAgain":1`},
+		{"the draft", "", "POST", receipts + "/2/confirm", `{"version":1,"sameBills":[]}`, `"closed":1`},
+		{"BUY-04/S80 the corrected receipt fills only the other one", "", "GET", waiting, "", `"qty":3,"soldAt":"2026-02-01T`},
+		{"BUY-04/S80 why", "", "GET", waiting, "", `"counts":[{"count":1,"why":"undone_by_hand"}]`},
+	} {
+		if _, err := owner.Exec(t.Context(), step.change); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := c.send(t, at(1, boss, fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1)), step.method, step.path, step.body); status >= 300 || !strings.Contains(body, step.want) {
+			t.Fatalf("%s: %d %s", step.scenario, status, body)
+		}
+	}
+}
+
 func TestBackordersThroughHTTP(t *testing.T) {
 	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
@@ -462,6 +492,7 @@ func TestBackordersThroughHTTP(t *testing.T) {
 	}
 	const lots, fill = list + "/1/lots", list + "/1/fill"
 	today := time.Now().In(time.FixedZone("", 7*60*60)).Format(time.DateOnly)
+	const filled, undo = "/api/backorder-fills", `{"qty":2,"staffId":1,"reason":"สมมติ ผิดล็อต"}`
 	says := func(staff, qty int) string {
 		return fmt.Sprintf(`{"staffId":%d,"lotId":1,"qty":%d,"unfit":[]}`, staff, qty)
 	}
@@ -484,10 +515,23 @@ func TestBackordersThroughHTTP(t *testing.T) {
 		{"BUY-04/S37", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
 		{"BUY-04/S39 again", at(1, helper, firstKey), "POST", fill, says(helper, 2), 200, `"fillId":1}`},
 		{"BUY-04/S37 the rest waits", at(1, helper, ""), "GET", list, "", 200, `"qty":1,`},
+		{"BUY-04/S65 what was filled", at(1, helper, ""), "GET", filled, "", 200, `"byName":"สมมติ ผู้ช่วย","canUndo":2,`},
+		{"BUY-04/S82 what was filled, may not receive", at(1, seller, ""), "GET", filled, "", 403, ""},
+		{"BUY-04/S82 what was filled, another shop", at(2, 4, ""), "GET", filled, "", 200, `{"fills":[]}`},
+		{"BUY-04/S82 may not adjust stock", at(1, helper, nextKey), "POST", filled + "/2/undo", undo, 403, ""},
+		{"BUY-04/S82 nobody", at(1, 0, nextKey), "POST", filled + "/2/undo", undo, 401, ""},
+		{"BUY-04/S82 another shop", at(2, 4, nextKey), "POST", filled + "/2/undo", undo, 404, `"backorder_fill_not_found"`},
+		{"BUY-04/S69 without a key", at(1, boss, ""), "POST", filled + "/2/undo", undo, 400, ""},
+		{"BUY-04/S67 not as many", at(1, boss, nextKey), "POST", filled + "/2/undo", strings.Replace(undo, "2", "1", 1), 409, `{"available":2,"code":"undo_other","message":"`},
+		{"BUY-04/S66", at(1, boss, nextKey), "POST", filled + "/2/undo", undo, 200, `"to":"sellable"}`},
+		{"BUY-04/S65 why it was undone, for who may not adjust stock", at(1, helper, ""), "GET", filled, "", 200, `"undone":{"at":`},
 	} {
 		if status, body := c.send(t, step.who, step.method, step.path, step.body); status != step.status || !strings.Contains(body, step.want) || strings.Contains(body, "777") || strings.Contains(strings.ToLower(body), "cost") {
 			t.Errorf("%s: %d %s", step.scenario, status, body)
 		}
+	}
+	if _, body := c.send(t, at(1, helper, ""), "GET", filled, ""); strings.Contains(body, "สมมติ ผิดล็อต") {
+		t.Errorf("BUY-04/S65 the reason, for who may not adjust stock: %s", body)
 	}
 	for _, who := range []*client{at(1, seller, ""), at(2, 4, "")} {
 		if _, body := c.send(t, who, "GET", "/api/pending", ""); strings.Contains(body, "stock.backorder_open") {
