@@ -111,8 +111,10 @@ export const notAsked = { receiver: null, buyer: null, isForAnother: null, answe
 export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
-export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...withoutBoxes(cart), sellerId: person.id })
-const withoutBoxes = (cart: Cart): Cart => ({ ...cart, inDate: null, lines: cart.lines.map((l) => (l.newLotExpiresOn === null ? l : { ...l, newLotExpiresOn: null })) })
+export const sellAs = (cart: Cart, { person, today }: Around): Cart => ({ ...withoutBoxes(cart, today), sellerId: person.id })
+/** A day that allows a box to be sold counts only for who read it, and on that day. One that has passed forbids it, and stays until somebody types another. */
+const allows = ({ newLotExpiresOn: day }: CartLine, today: string) => day !== null && day >= today
+const withoutBoxes = (cart: Cart, today: string): Cart => ({ ...cart, inDate: null, lines: cart.lines.map((l) => (allows(l, today) ? { ...l, newLotExpiresOn: null } : l)) })
 
 const [hour, slip] = [3_600_000, 5 * 60_000]
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
@@ -124,10 +126,10 @@ export function withoutOldAnswers(cart: Cart, { at, answersHours }: Pick<Around,
 }
 const dayOf = (at: number) => Math.floor((at + 7 * hour) / (24 * hour))
 /** Without what does not count any more: answers that are too old, and the days on boxes that somebody looked at on another day in Thailand. */
-export function withoutOld(was: Cart, around: Pick<Around, 'at' | 'answersHours'>): Cart {
+export function withoutOld(was: Cart, around: Pick<Around, 'at' | 'answersHours' | 'today'>): Cart {
   const cart = withoutOldAnswers(was, around)
-  const isOld = cart.lines.some((l) => l.newLotExpiresOn !== null) && (cart.changedAt === null || dayOf(cart.changedAt) !== dayOf(around.at))
-  return isOld ? withoutBoxes(cart) : cart
+  const isOld = cart.lines.some((l) => allows(l, around.today)) && (cart.changedAt === null || dayOf(cart.changedAt) !== dayOf(around.at))
+  return isOld ? withoutBoxes(cart, around.today) : cart
 }
 
 /** Every action goes through here. now: the cart to go on with, without what is too old, or a change would keep it. */
