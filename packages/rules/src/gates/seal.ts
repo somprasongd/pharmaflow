@@ -28,6 +28,8 @@ export interface Seal {
   /** null: there was no name, so one may still come. */
   receiver: string | null
   buyer: string | null
+  /** Which files were chosen. Missing: none. */
+  customers?: string
   /** How many of the base unit there are of each drug, over all lines that say the same of it. Also of what may have an ingredient. */
   drugs: Record<string, number>
   /** What the gates said about drugs, each with the product. Of two drugs together it is a SeenPair. */
@@ -62,8 +64,9 @@ export const isNoWorse = (was: SeenPair, now: SeenPair) =>
 /** Why an approval does not hold any more. more: of a drug that was there. ceiling: a discount that nobody had to approve then. other: a field that these rules do not know, or another bill. */
 export type Lost = 'price' | 'ceiling' | 'drug' | 'more' | 'warning' | 'answers' | 'who' | 'other'
 
-// A field that is in none of these lists has to be as it was, or the approval is lost. Whoever adds one to a bill decides here.
-const ofBill = ['lines', 'sellerId', 'receiver', 'buyer', 'isForAnother', 'answers', 'inDate', 'isMember', 'discount', 'discountBy'] satisfies (keyof SaleBill)[]
+// A field that is in none of these lists has to be as it was, or the approval is lost. Whoever adds one to a bill decides here. Another file is another
+// person, as with a name (who). What a file says counts by the warnings that it brings: more of them and the approval is lost, and a later day alone is no news.
+const ofBill = ['lines', 'sellerId', 'receiver', 'buyer', 'isForAnother', 'answers', 'customer', 'buyerCustomer', 'onFile', 'inDate', 'isMember', 'discount', 'discountBy'] satisfies (keyof SaleBill)[]
 const ofLine = ['productId', 'unitId', 'product', 'quantity', 'baseUnits', 'prices', 'unitRetiredAt', 'cost', 'picked', 'newLotExpiresOn', 'overrideSatang', 'givenBy'] satisfies (keyof SaleLine)[]
 const ofProduct = ['kind', 'needsPharmacist', 'namedLikeDrug', 'isInfantFormula', 'legalClass', 'hasIngredient', 'isForSale', 'dosageForm', 'baseUnit', 'bottleMl'] satisfies (keyof ProductToSell)[]
 /** Facts around a line that nobody chose. What follows from the prices is in the answer. A cost would be told to all. */
@@ -104,14 +107,15 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
     const pair = pairOf(f, f.lines.map((i) => bill.lines[i]!.productId))
     if (pair) return [JSON.stringify(pair)]
     // Less that is still over a limit is no new warning, and more is lost by the quantity.
-    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'notCovered', 'ask']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
-    return products.flatMap((productId) => (f.gaps ?? [null]).map((each) => String(written([told, f.ingredient?.id, each, productId]))))
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'notCovered', 'ask', 'onFile', 'fileGaps']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    return products.flatMap((productId) => (f.gaps ?? f.fileGaps ?? [null]).map((each) => String(written([told, f.ingredient?.id, each, productId]))))
   })
+  const customers = [bill.customer ?? null, bill.buyerCustomer ?? null]
   return {
     whole, drugs, warnings, rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
     // Who has to approve hangs on who sells, and is no price.
     money: String(written([bill.isMember, bill.discount, bill.discountBy, lines.map(({ chosen }) => chosen), without(priced, ['ask'])])), asked: ('ask' in priced ? priced.ask : []).map((each) => String(written(each))),
-    answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer),
+    answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer), ...(customers.some((key) => key !== null) && { customers: String(written(customers)) }),
   }
 }
 
@@ -125,7 +129,7 @@ export function whyLost(was: Seal, now: Seal | null, gate: number): Lost | null 
   }
   if (was.rest !== now.rest) return 'other'
   if (was.answers !== now.answers) return 'answers'
-  if (was.isForAnother !== now.isForAnother || (['receiver', 'buyer'] as const).some((who) => was[who] !== null && was[who] !== now[who])) return 'who'
+  if (was.isForAnother !== now.isForAnother || was.customers !== now.customers || (['receiver', 'buyer'] as const).some((who) => was[who] !== null && was[who] !== now[who])) return 'who'
   const its = Object.entries(now.drugs)
   if (its.some(([drug]) => !Object.hasOwn(was.drugs, drug))) return 'drug'
   // An amount that cannot be read is no amount that somebody approved.

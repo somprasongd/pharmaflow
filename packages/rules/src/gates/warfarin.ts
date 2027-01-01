@@ -1,12 +1,18 @@
 // The part of gate 8 about somebody who takes warfarin and gets another drug (docs/design/02-flows-rules.md section 11, test/scenarios/POS-07.md, from
 // S30 on). What is in the bill is for gate 24. It never says that an INR is right, nor to stop a drug or to go on with it.
 import { isAllAsked, warfarinIn } from '../history/answers'
+import { asIfAnswered } from '../history/on-file'
 import { isDrugOrHerbal, linesOf, mayHaveIngredient } from './kind'
 import { takesWarfarin } from './law'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
 
-/** Also when this device cannot tell which medicine it is: to ask harms nobody, and to stop each bill of such a person would. */
-export const asksOfWarfarin = (bill: SaleBill, facts: SaleFacts) => linesOf(bill, isDrugOrHerbal).length > 0 && takesWarfarin(bill, facts) !== null
+/** Also when only the file says so, and when this device cannot tell which medicine it is: to ask harms nobody, and to stop each bill of such a person would. */
+export const asksOfWarfarin = (bill: SaleBill, facts: SaleFacts) => linesOf(bill, isDrugOrHerbal).length > 0 && [bill, ...onFile(bill, facts)].some((its) => takesWarfarin(its, facts) !== null)
+
+function onFile(bill: SaleBill, { today }: SaleFacts) {
+  const all = asIfAnswered(bill, 'medicines', today)
+  return typeof all === 'string' ? [] : all.map((its) => its.bill)
+}
 
 export function warfarinGate(bill: SaleBill, facts: SaleFacts): Finding[] {
   const lines = linesOf(bill, mayHaveIngredient)

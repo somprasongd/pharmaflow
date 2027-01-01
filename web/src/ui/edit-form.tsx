@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem } from '@/api/api.gen.schemas'
+import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
 import { resultOf, staysTyped } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -12,6 +13,8 @@ import { UNKNOWN } from '@/ui/unknown'
 /** What stands in the fields. Empty: not known. */
 export type Draft<Name extends string = string> = Record<Name, string>
 type Answer = { status: number; data: unknown }
+/** confirm: what the button says for a press that saves it all the same. Without it that press asks again. */
+export type Doubt = { kind: 'block' | 'warn'; title: string; lines: string[]; confirm?: string }
 type Message = { kind: 'block' | 'unknown' | 'warn'; title: string; lines: string[]; /** What the server has now stands in the form. */ isLoaded?: boolean }
 
 type EditFormProps<Name extends string, Seen> = {
@@ -24,6 +27,8 @@ type EditFormProps<Name extends string, Seen> = {
   valuesOf: (seen: Seen) => Draft<Name>
   /** What can be told before anything is sent. */
   check?: (draft: Draft<Name>) => FieldProblem[]
+  /** Asked before it is sent, about what may be a mistake and is no error. */
+  doubt?: (draft: Draft<Name>, seen: Seen) => Promise<Doubt | undefined>
   send: (draft: Draft<Name>, seen: Seen) => Promise<Answer>
   /** What the server has now, or undefined when it cannot be loaded. Without it the same thing may simply be sent again. */
   look?: () => Promise<Seen | undefined>
@@ -39,7 +44,7 @@ type EditFormProps<Name extends string, Seen> = {
 const said = (value: string) => (value ? `“${value}”` : UNKNOWN)
 
 /** Sends once for each press, and never by itself again. What was typed stays until it is saved or somebody throws it away. */
-export function EditForm<Name extends string, Seen>({ title, confirm, names, seen: begun, valuesOf, check, send, look, asKept = (_, typed) => typed, isThere, children, onDone, onCancel }: EditFormProps<Name, Seen>) {
+export function EditForm<Name extends string, Seen>({ title, confirm, names, seen: begun, valuesOf, check, doubt, send, look, asKept = (_, typed) => typed, isThere, children, onDone, onCancel }: EditFormProps<Name, Seen>) {
   const all = Object.keys(names) as Name[]
   const [seen, setSeen] = useState(begun)
   const [draft, setDraft] = useState(() => valuesOf(begun))
@@ -47,6 +52,8 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   const [sent, setSent] = useState<Draft<Name>[]>([])
   const [wrong, setWrong] = useState<FieldProblem[]>([])
   const [message, setMessage] = useState<Message>()
+  /** Somebody read the doubt about what stands in the form. What the button says then. */
+  const [anyway, setAnyway] = useState<string>()
   /** Nobody knows what the server has now, so nothing is sent until it was loaded. */
   const [mustLook, setMustLook] = useState(false)
   /** Something was sent, and nobody knows whether the server did it. */
@@ -62,34 +69,42 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   const values = valuesOf(seen)
   const isDirty = all.some((name) => draft[name] !== values[name])
 
-  useEffect(() => {
-    const field = wrong.length > 0 && form.current?.querySelector<HTMLElement>('[aria-invalid=true]')
-    if (field) field.focus()
-    else if (message) notice.current?.focus()
-  }, [wrong, message])
+  // A form without a doubt takes the next press at once, also after somebody else saved first (BUY-03/S27).
+  const isTooSoon = useTooSoon(anyway ?? (doubt && message?.isLoaded && message))
+  const isGone = useGone()
+  const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
 
   async function run(work: () => Promise<void>) {
     if (running.current) return
     running.current = true
+    pressed()
     setBusy(true)
     try { await work() } finally {
       running.current = false
       setBusy(false)
+      answered()
     }
   }
 
   const save = () => run(async () => {
-    if (mustLook) return
+    if (mustLook || isTooSoon()) return
     const problems = check?.(draft) ?? []
     setWrong(problems)
     setMessage(undefined)
     if (problems.length > 0) return
+    const unsaid = anyway ? undefined : await doubt?.(draft, seen)
+    if (isGone.current) return
+    if (unsaid) {
+      setAnyway(unsaid.confirm)
+      return setMessage(unsaid)
+    }
     const { isDone, isUnsure: isUnknown, problem, data } = await ask()
     if (isDone) return onDone(data, draft)
     if (isUnknown) {
       setSent((old) => [...old, draft])
       setIsUnsure(true)
       setMustLook(!!look)
+      setAnyway(undefined) // or the next letter would take what is said away, and the button to load with it
       return setMessage({ kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: [look ? 'ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก' : 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ ถ้ามีชื่อนี้แล้วจะเปิดตัวเดิม ไม่เพิ่มซ้ำ'] })
     }
     if (problem.code === 'changed' && look) return compare(true)
@@ -123,6 +138,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
     setSeen(now)
     setSent([])
     setDraft(merged)
+    setAnyway(undefined)
     setMustLook(false)
     setIsUnsure(false)
     setIsSaved(isTyped && (isThere ? isThere(now, merged) : all.every((name) => merged[name] === next[name])))
@@ -132,6 +148,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
 
   function put(part: Partial<Draft<Name>>) {
     setIsSaved(false)
+    if (anyway) { setAnyway(undefined); setMessage(undefined) }
     setDraft((old) => ({ ...old, ...part }))
   }
   // It says that nothing differs only until the next letter. What somebody else changed is said longer.
@@ -146,7 +163,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{title}</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <form ref={form} className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void save() }}>
+        <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={onKeyDownCapture} onSubmit={(event) => { event.preventDefault(); void save() }}>
           <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
             <Saving value={busy}>{children(draft, put, (name) => wrong.find(({ field }) => field === name)?.message)}</Saving>
           </div>
@@ -160,7 +177,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
           <DialogFooter>
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำงาน…'}</p>
             <Button variant="outline" busy={busy} onClick={close}>ไม่บันทึก</Button>
-            <Button type="submit" busy={busy || mustLook}>{confirm}</Button>
+            <Button type="submit" busy={busy || mustLook}>{anyway ?? confirm}</Button>
           </DialogFooter>
         </form>
         {/* Not inside the form: what it sends would send the form too. */}

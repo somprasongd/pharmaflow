@@ -94,6 +94,9 @@ func TestCostsThatComeAfterTheSale(t *testing.T) {
 		{"BUY-04/S30 the whole bill, some of it filled", "2 1000", [][2]string{{"fill 1 400", "? +0 -0"}, {"void 2 3", "1400 +1 -2"}}},
 		{"BUY-04/S29 taken back, and filled by another", "2 1000", [][2]string{{"fill 3 900", "1900 +3 -0"}, {"undo", "? +0 -0"}, {"fill 3 600", "1600 +3 -0"}}},
 		{"BUY-04/S29 some came back before the rest was taken back", "", [][2]string{{"fill 5 900", "900 +5 -0"}, {"back 2", "900 +5 -0"}, {"undo", "? +0 -0"}, {"fill 3 600", "960 +5 -0"}}},
+		{"BUY-04/S57 some of it ended", "", [][2]string{{"end 1", "? +0 -0"}, {"fill 4 400", "? +0 -0"}, {"again", "? +0 -0"}, {"fill 1 100", "500 +5 -0"}}},
+		{"BUY-04/S57 BUY-04/S99 taken back, some of it ended, and that is taken back too", "", [][2]string{{"fill 5 900", "900 +5 -0"}, {"undo", "? +0 -0"}, {"end 2", "? +0 -0"}, {"fill 3 600", "? +0 -0"}, {"again", "? +0 -0"}, {"fill 2 400", "1000 +5 -0"}}},
+		{"BUY-04/S57 what ended came back", "", [][2]string{{"fill 2 1000", "? +0 -0"}, {"end 3", "? +0 -0"}, {"without 2", "? +0 -0"}, {"without 1", "1000 +2 -3"}}},
 	} {
 		id := int64(i + 1)
 		if c.had != "" {
@@ -129,6 +132,10 @@ func TestCostsThatComeAfterTheSale(t *testing.T) {
 					t.Fatal(what, got)
 				}
 				equal(t, what+" keeps the bill, the queue and the list for the owner", s.rows(t, kept), before)
+			case "end":
+				s.ended(t, s.waitsFor(t, id), a)
+			case "again":
+				s.waitAgain(t)
 			case "undo":
 				equal(t, what, s.voided(t, receipts), "<nil>")
 			case "back":

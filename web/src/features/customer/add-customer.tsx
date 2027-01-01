@@ -1,21 +1,21 @@
 import { X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { CustomerInList, CustomersFound, FieldProblem } from '@/api/api.gen.schemas'
 import { addCustomer, findCustomers } from '@/api/customer'
 import { newKey } from '@/local/new-key'
-import { inTime, resultOf, withDigits } from '@/ui/answers'
+import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
+import { inTime, resultOf } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { phoneOf } from './phone'
 
 type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
 type Message = { kind: 'block' | 'unknown'; title: string; text: string | undefined }
 
-/** In milliseconds. A press sooner is the second one of a double click, meant for what was there before. */
-const quickestReader = 600
 const unsure = 'ไม่ทราบว่าบันทึกแล้วหรือยัง'
 
 export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) {
@@ -36,30 +36,17 @@ export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) 
   const [isUnsure, setIsUnsure] = useState(false)
   /** What closes this form, until somebody read that nobody knows whether it was saved. */
   const [leaving, setLeaving] = useState<() => void>()
-  /** When other buttons came to stand where somebody pressed. */
-  const changedAt = useRef(-Infinity)
-  useLayoutEffect(() => { changedAt.current = same || leaving ? performance.now() : -Infinity }, [same, leaving])
-  const isTooSoon = () => performance.now() - changedAt.current < quickestReader
-  /** The page is closed or the screen is locked: another person may use the device by now. */
-  const isGone = useRef(false)
-  useLayoutEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
-  /** Something came of a press. The focus moves only then, and not away from where somebody went or types meanwhile. */
-  const [came, setCame] = useState<{ mayMove: boolean }>()
-  const isTyping = useRef(false)
-  useEffect(() => {
-    if (!came) return
-    if (!came.mayMove) return notice.current?.scrollIntoView({ block: 'nearest' })
-    const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]')
-    if (field) field.focus()
-    else notice.current?.focus()
-  }, [came])
+  // Other buttons come to stand where somebody pressed.
+  const isTooSoon = useTooSoon(leaving ?? same)
+  const isGone = useGone()
+  const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
 
   async function save() {
     const notSaved = `${isUnsure ? 'ครั้งก่อนไม่ทราบว่าบันทึกแล้วหรือยัง ครั้งนี้' : ''}ยังไม่ได้บันทึก`
     setWrong([])
     setMessage(undefined)
     // What is no whole phone the server refuses by itself.
-    if (!same && withDigits(phone).replace(/\D/g, '').length >= 9) {
+    if (!same && phoneOf(phone).length >= 9) {
       const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
       if (isGone.current) return
       if (answer?.status !== 200) return setMessage({ kind: 'block', title: `${notSaved} เพราะตรวจเบอร์ซ้ำไม่ได้`, text: resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การเพิ่มลูกค้าต้องต่อกับเซิร์ฟเวอร์' })
@@ -78,13 +65,12 @@ export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) 
     event.preventDefault()
     if (running.current || isTooSoon()) return
     running.current = true
-    isTyping.current = false
-    const from = document.activeElement
+    pressed()
     setBusy(true)
     await save()
     running.current = false
     setBusy(false)
-    setCame({ mayMove: !isTyping.current && document.activeElement === from })
+    answered()
   }
   const errorOf = (field: string) => wrong.find((each) => each.field === field)?.message
   function leave(then: () => void) {
@@ -100,7 +86,7 @@ export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) 
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">เพิ่มลูกค้า</DialogTitle>
           <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={({ key: pressed }) => { if (pressed !== 'Enter') isTyping.current = true }} onSubmit={(event) => void submit(event)}>
+        <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={onKeyDownCapture} onSubmit={(event) => void submit(event)}>
           <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
             <Saving value={busy}>
               <TextField label="ชื่อ" hint="ใส่แค่ชื่อ อย่าใส่เรื่องแพ้ยาหรือโรค" autoComplete="off" value={name} onChange={setName} error={errorOf('name')} />

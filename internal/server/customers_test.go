@@ -38,6 +38,10 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	add := func(key, name string) string {
 		return `{"key":"` + key + `","name":"` + name + `","phone":"` + madeUp[5] + `"}`
 	}
+	change := func(version, name string) string {
+		return `{"version":` + version + `,"name":"` + name + `","phone":"` + madeUp[5] + `"}`
+	}
+	const none = "00000000-0000-4000-8000-000000000009"
 	search := `{"q":"` + madeUp[1] + `"}`
 	for _, one := range []struct {
 		method, path, body string
@@ -50,27 +54,37 @@ func TestCustomersThroughHTTP(t *testing.T) {
 		{"POST", "/api/customers/search", search, 200, `"isMore":false`},
 		{"POST", "/api/customers/search", `{"q":"ก"}`, 422, `"field":"q"`},
 		{"GET", "/api/customers/" + first, "", 200, `"phone":"0800000000"`},
-		{"GET", "/api/customers/00000000-0000-4000-8000-000000000009", "", 404, "customer_not_found"},
+		{"GET", "/api/customers/" + none, "", 404, "customer_not_found"},
+		{"POST", "/api/customers/" + second + "/change", change("1", madeUp[0]), 204, ""},
+		{"POST", "/api/customers/" + second + "/change", change("1", madeUp[1]), 409, `"code":"changed"`},
+		{"POST", "/api/customers/" + second + "/change", change("2", "0800000000"), 422, `"field":"name"`},
+		{"POST", "/api/customers/" + none + "/change", change("1", madeUp[0]), 404, "customer_not_found"},
+		{"GET", "/api/customers/" + second, "", 200, `"changes":[{"changedAt":`},
 	} {
 		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) {
-			t.Errorf("CUS-01/S1 CUS-01/S5 CUS-01/S8 %s %s: %d %s", one.method, one.path, status, body)
+			t.Errorf("CUS-01/S1 CUS-01/S5 CUS-01/S8 CUS-01/S16 %s %s: %d %s", one.method, one.path, status, body)
+		} else if status >= 400 && (strings.Contains(body, madeUp[0]) || strings.Contains(body, madeUp[1]) || strings.Contains(body, "0800000000")) {
+			t.Errorf("CUS-01/S18 %s %s: a refusal tells who it is: %s", one.method, one.path, body)
 		}
 		for who, want := range map[string]int{"b": http.StatusForbidden, "c": http.StatusUnauthorized} {
 			// The same whether there is such a file or not, and whatever is wrong with the request.
 			if status, body := ask(who, one.method, one.path, one.body); status != want || strings.Contains(body, "customer") {
-				t.Errorf("CUS-01/S7 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
+				t.Errorf("CUS-01/S7 CUS-01/S19 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
 			}
 		}
 	}
-	if _, body := ask("a", "POST", "/api/customers/search", search); strings.Contains(body, "080000") || strings.Count(body, `"phoneEnd":"0000"`) != 2 {
+	if _, body := ask("a", "POST", "/api/customers/search", `{"q":"`+madeUp[5]+`"}`); strings.Contains(body, "080000") || strings.Count(body, `"phoneEnd":"0000"`) != 2 {
 		t.Errorf("CUS-01/S4 CUS-01/S5 the list has only the end of a phone: %s", body)
 	}
 	if err := dbtest.Exec(t, d.Owner, `create function public.fail() returns trigger language plpgsql as $$ begin raise exception '% %', new.name, new.phone; end $$;
-		create trigger fail before insert on customer.customer for each row execute function public.fail()`); err != nil {
+		create trigger fail before insert or update on customer.customer for each row execute function public.fail()`); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := ask("a", "POST", "/api/customers", add("00000000-0000-4000-8000-000000000003", madeUp[1])); status != 500 || strings.Contains(body, madeUp[1]) {
 		t.Errorf("CUS-01/S8 a failure: %d %s", status, body)
+	}
+	if status, body := ask("a", "POST", "/api/customers/"+first+"/change", change("1", madeUp[0])); status != 500 || strings.Contains(body, madeUp[0]) {
+		t.Errorf("CUS-01/S18 a failure: %d %s", status, body)
 	}
 	all := text()
 	has(t, all, "POST /api/customers")

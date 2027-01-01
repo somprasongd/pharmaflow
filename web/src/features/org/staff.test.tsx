@@ -132,6 +132,7 @@ test('SYS-02/S34 adds once, however often somebody presses, and shows the new li
   field('ชื่อ').focus()
   await scan()
   expect(sent).toEqual([])
+  await choose(field('ชื่อ'), added.name) // the code went into the name, as it does in a browser
   let answer: () => void = nothing
   hold = new Promise((done) => { answer = done })
   replies['/api/staff'] = { status: 201, body: { id: 5 } }

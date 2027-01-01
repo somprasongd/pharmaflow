@@ -42,6 +42,78 @@ func TestChooseALotAfterGoodsCameBack(t *testing.T) {
 	equal(t, "BUY-04/S112 sent again, after the others", chooses(1, 1, 1, 1)+" "+chooses(2, 2, 2, 1)+" "+chooses(3, 2, 1, 1), "3 0 1")
 }
 
+// 2 of the 5 that line 1 sold came back damaged, and nobody else says so. Somebody gives up what still waits of it, and takes that back. Each time that a person says that the lot came before the sale is told how many to move.
+func TestEndedAndConfirmedInAnyOrder(t *testing.T) {
+	for _, c := range []struct{ steps, want string }{
+		{"return end say undo say say", "2 0 0"},
+		{"return say end undo say", "2 0"},
+		{"return end undo say say", "2 0"},
+		{"end return say undo say say", "0 2 0"}, // what had ended has no receipt, until somebody takes that back
+		{"end return undo say say", "2 0"},
+		{"end undo return say say", "2 0"},
+		{"say end return undo say say", "0 2 0"},
+		{"say end return undo", "0"},                   // what was said stays
+		{"most return say undo say say", "1 1 0"},      // one of them was of what still waited
+		{"end return undo say unsay say say", "2 2 0"}, // what nobody says any more is for the next one
+		{"end return undo say end2 undo2 say", "2 0"},
+		{"end return undo say move say", "2 0"},
+	} {
+		s, pool, _ := mistaken(t)
+		s.soldOn(t, "2026-03-10", out(1, 1, 5), out(2, 1, 9))
+		s.stocked(t, in(1, 1, 30, nil))
+		said, again, ended, accepts := []string{}, []func() string{}, "", []stockapi.LotUnfit{cameLater}
+		for n, step := range strings.Fields(c.steps) {
+			key := byte(n + 1)
+			switch step {
+			case "return":
+				if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+					_, err := s.TakeBack(ctx, tx, "sale.sale_return:1", nil, []Unfilled{{out(1, 1, 1).Ref, 2, 2}})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			case "end", "end2", "most":
+				left := 0
+				_, _ = fmt.Sscan(rows(t, pool, "select qty::text from stock.backorder_left where backorder_id = 1"), &left)
+				if step == "most" {
+					left--
+				}
+				if ended, _, _ = strings.Cut(s.gaveUp(t, key, 1, int32(left)), ":"); ended == "" || strings.Contains(ended, "_") { //nolint:gosec // at most 5
+					t.Fatal(c.steps, ended)
+				}
+			case "undo", "undo2":
+				id := int64(0)
+				_, _ = fmt.Sscan(ended, &id)
+				if got := s.asks(t, owner, key, ending{undoes: id, reason: "x"}); !strings.Contains(got, ":") {
+					t.Fatal(c.steps, got)
+				}
+			case "say":
+				ask := stockapi.BackorderFillRequest{StaffId: 1, LotId: 1, Qty: 1, Unfit: accepts}
+				say := func() string {
+					out, err := s.fillByHand(t.Context(), owner, 2, [16]byte{key}, ask)
+					if err != nil {
+						return fmt.Sprintf("%+v", err)
+					}
+					return fmt.Sprint(out.ToKeepApart)
+				}
+				said, again = append(said, say()), append(again, say)
+			case "unsay":
+				ids, id := strings.Split(rows(t, pool, fillIDs), ", "), int64(0)
+				_, _ = fmt.Sscan(ids[len(ids)-1], &id)
+				equal(t, c.steps, s.undoes(t, owner, key, id, 1, "x1"), "sellable")
+				again, accepts = nil, []stockapi.LotUnfit{notThis, cameLater}
+			case "move":
+				s.moved(t, owner, 1, key, sell, hold, 2, "x1")
+			}
+		}
+		equal(t, "BUY-04/S110 BUY-04/S112 BUY-04/S94 "+c.steps, strings.Join(said, " "), c.want)
+		said = said[len(said)-len(again):]
+		for n, say := range again {
+			equal(t, "BUY-04/S112 sent again: "+c.steps, say(), said[n])
+		}
+	}
+}
+
 func TestNoMoreThanTheLotHasLeftOfWhatIsSaidTwice(t *testing.T) {
 	for _, c := range []struct {
 		moved int32

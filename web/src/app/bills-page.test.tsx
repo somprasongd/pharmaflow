@@ -274,6 +274,15 @@ test('BIL-01/S151 BIL-01/S165 after a bill the focus is on its row, the next sca
   expect([location.search, history.length]).toEqual(['', length])
 })
 
+test('BIL-01/S151 a scan is read whole also on a machine so slow that the page draws itself again in the middle of the code', async () => {
+  await open()
+  button(no(1)).focus()
+  for (const [i, key] of [...'2000000000039'].entries()) { await press(key, { after: i ? 5 : 300 }); if (i === 7) await pass(300) }
+  await press('Enter', { after: 5 })
+  await until(() => expect(last()).toBe('/api/bills?barcode=2000000000039'))
+  expect([field().value, how()]).toEqual(['2000000000039', 'บาร์โค้ด'])
+})
+
 test('BIL-01/S159 names that did not come are asked for again without leaving the page', async () => {
   me.rights = ['sell', 'manage-shop']
   isListAway = true

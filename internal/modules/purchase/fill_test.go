@@ -13,6 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 const waits = "select concat_ws(' ', backorder_id, qty) from stock.backorder_left where qty > 0 order by backorder_id"
@@ -208,14 +209,18 @@ const undoFills = "insert into stock.stock_movement (shop_id, lot_id, status, ty
 func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	hold := "update stock.backorder set box_expires_on = '2099-01-31'" // so no receipt fills it, and each can be cancelled
 	twoDays := hold + "; update stock.backorder set product_id = 1, sold_at = sold_at + interval '9 days' where product_id = 2"
+	const ended = "; insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, event_id, reason, created_by) select 1, min(id), %d, 'not_coming', gen_random_uuid(), 'made up', 1 from stock.backorder"
+	const waitsAgain = "insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, undoes_id, event_id, reason, created_by) select 1, backorder_id, %d, 'waits_again', id, gen_random_uuid(), 'made up', 1 from stock.backorder_drop where kind = 'not_coming'"
 	late := billOf(tablets(5, 500))
 	late.ReceivedOn = new("2026-02-02")
 	lateTwo := billOf(tablets(2, 200))
 	lateTwo.ReceivedOn = late.ReceivedOn
+	s, pool := checking(t)
+	first := dbtest.Content(t, pool)
 	for _, c := range []struct {
 		name string
 		sql  string // after the sale of 10 in a bill, and 4 of product 2 in another
-		do   []any  // a receipt comes in: what it has. Or goods come back: the bill, how many, and how many of them may not be sold. Or the receipt with this number is cancelled
+		do   []any  // a receipt comes in: what it has. Or goods come back: the bill, how many, and how many of them may not be sold. Or the receipt with this number is cancelled. Or this SQL
 		want string // what each receipt says at once, and when it is opened at the end
 	}{
 		{"one receipt, after two returns", hold, []any{[3]int32{1, 4, 3}, [3]int32{1, 1, 1}, billOf(tablets(5, 500))}, "[{1 4}]"},
@@ -231,10 +236,12 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 		{"one is cancelled, and a later one fits only what was sold last", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), billOf(tablets(2, 200)), 1, lateTwo, 2, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] [{1 2}] [{1 2}]"},
 		{"one that said a part of it is cancelled", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(1, 100)), billOf(tablets(3, 300)), 1, lateTwo, billOf(tablets(5, 500))}, "[{1 1}] [{1 3}] [{1 1}] []"},
 		{"one is cancelled, and the others came after what it was for", twoDays, []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), lateTwo, 1, lateTwo, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] [] [{1 2}]"},
+		{"BUY-04/S94 it had ended, and somebody takes that back after the first receipt", hold + fmt.Sprintf(ended, 10), []any{[3]int32{1, 4, 4}, billOf(tablets(5, 500)), fmt.Sprintf(waitsAgain, 6), billOf(tablets(5, 500))}, "[] [{1 4}]"},
+		{"BUY-04/S94 some of it had ended, and never comes", hold + fmt.Sprintf(ended, 7), []any{[3]int32{1, 5, 5}, billOf(tablets(5, 500)), billOf(tablets(5, 500))}, "[{1 3}] []"},
+		{"BUY-04/S94 some of it had ended, one of what came back may be sold, and somebody takes the end back", hold + fmt.Sprintf(ended, 6), []any{[3]int32{1, 5, 4}, fmt.Sprintf(waitsAgain, 5), billOf(tablets(9, 900))}, "[{1 4}]"},
 		{"all of it may be sold", hold, []any{[3]int32{1, 4, 0}, billOf(tablets(5, 500))}, "[]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, pool := checking(t)
 			s.sold(t, 1, 1, 10)
 			s.sold(t, 2, 2, 4)
 			if c.sql != "" {
@@ -274,6 +281,9 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 			}
 			equal(t, "BUY-04/S70 and sent again after the others", strings.Join(later, " "), c.want)
 		})
+		// A database for each case took most of the time.
+		run(t, pool, "truncate purchase.goods_receipt, stock.lot, stock.backorder, platform.audit_log restart identity cascade")
+		equal(t, "what this case leaves: "+c.name, dbtest.Content(t, pool), first)
 	}
 }
 
