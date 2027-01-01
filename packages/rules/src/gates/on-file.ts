@@ -44,8 +44,8 @@ export function fileGates(bill: SaleBill, facts: SaleFacts, ofBill: readonly Fin
       const why = gapsOf(its.answers, facts.codes).find((gap) => gap.topic === topic)?.why
       if (why && !from.some(({ because }) => because === 'allergy_unmatched')) cannot(why)
       for (const f of from) if (f.outcome !== 'unknown') f.lines.forEach((line) => warned.add(line))
-      // Somebody may have stopped taking it since, so it only warns.
-      const now = from.map((f) => (isOld && f.gate === 7 && topic === 'medicines' ? { ...f, gate: 8, ...say('warning', f.because, 'seller') } : f))
+      // Somebody may have stopped taking it since, so it only warns. Warfarin still stops: that hangs on what somebody says of today, as of bleeding.
+      const now = notSaid(from, [...ofBill, ...found]).map((f) => (isOld && f.gate === 7 && topic === 'medicines' ? { ...f, gate: 8, ...say('warning', f.because, 'seller') } : f))
       found.push(...notSaid(now, [...ofBill, ...found]).map((f) => ({ ...f, onFile: { on, isDenied: isDenied && f.outcome !== 'unknown' } })))
     }
     if (isAsked) continue

@@ -89,7 +89,7 @@ test('SAF-06/S4 SAF-06/S5 a file takes nothing away from what the bill says, and
 test('SAF-06/S6 words of an allergy warn and are told, and a code that nobody knows or what cannot be read stops', () => {
   const its = sold([five], { onFile: allergic({ text: 'ยาสมมติ' }) })
   expect([words(its.findings), its.findings.find((f) => f.onFile)!.said, its.stops]).toEqual([['6 warning allergy_unmatched 0 2026-05-01 denied'], ['ยาสมมติ'], []])
-  for (const answer of [yes(of(99)), yes({ group: 'made_up' }), yes({ made: 'up' }), yes()]) expect(says([five], file({ allergies: [on(null, answer)] })), JSON.stringify(answer)).toEqual(['6 blocked allergy_unmatched 0 null'])
+  for (const answer of [yes(of(99)), yes({ group: 'made_up' }), yes({ made: 'up' }), yes(), { is: 'yes', these: [null] }, 'x', null, undefined, {}, { is: 'YES', these: [of(5)] }, { these: [of(5)] }, { is: 'none', these: [of(5)] }]) expect(says([five], file({ allergies: [on(null, answer)] })), JSON.stringify(answer)).toEqual(['6 blocked allergy_unmatched 0 null'])
   expect(says([five], allergic(of(5)), undefined, { drugs: null, codes: null })).toContain('6 blocked allergy_unmatched 0 2026-05-01')
   // The same words as now are said once.
   expect(says([five], allergic({ text: 'ก' }), { ...allNone, allergies: yes({ text: 'ก' }, { text: 'ข' }) })).toEqual([])
@@ -115,6 +115,14 @@ test('SAF-06/S8 what somebody took more than 90 days ago only warns, and says no
     expect(says([one], taken(day, 5), allNone)).toEqual([])
   }
   expect(says([one], file({ medicines: [on('2025-01-01', yes(of(5))), on(today, yes(of(5)))] }), unasked)).toEqual([])
+  // The same pair is said once, as it is now.
+  expect(says([one], file({ medicines: [on(today, yes(of(2))), on('2025-01-01', yes(of(2)))] }), unasked)).toEqual([`${stop} ${today}`])
+  expect(says([one], taken('2025-01-01', 2), { ...allNone, medicines: yes(of(2)) })).toEqual([])
+  // What somebody says of today stops, however old it is that the person took warfarin.
+  for (const day of ['2020-01-01', null]) for (const [warfarin, because] of [[{ bleeding: 'yes', headInjury: 'none', inr: { is: 'unknown' } }, 'warfarin_hospital'], [{ bleeding: 'none', headInjury: 'none', inr: { is: 'yes', hundredths: 600 } }, 'warfarin_doctor']] as const) {
+    const its = sold([five], { onFile: taken(day, 788), answers: { ...unasked, warfarin } })
+    expect([words(its.findings)[0], its.stops]).toEqual([`8 blocked ${because} 0 ${day}`, [8]])
+  }
   const seen = sold([one], { onFile: taken('2026-03-16', 2), answers: unasked })
   expect([seen.stops, seen.findings.filter(isToSee).length]).toEqual([[], 1])
 })
@@ -151,6 +159,15 @@ test('SAF-06/S12 an approval is lost when the file brings another warning, and h
   const same = [[offline, nothing], [allergy, nothing], [sealOf({ ...file(), conditions: null, medicines: null }), offline], [allergy, sealOf(file({ allergies: [on(today, yes(of(1))), on('2026-05-01', yes(of(1)))] }))], [nothing, sealOf(null)]] as const
   for (const [i, [was, now]] of same.entries()) for (const gate of [4, 6, 7]) expect(whyLost(was, now, gate), `${i}`).toBeNull()
   expect(whyLost(allergy, sealOf(allergic(of(1)), allNone), 6)).toBe('answers')
+  // One more of what nobody can compare, though the words on the screen stay the same.
+  const text = [{ text: 'ก' }, { text: 'ข' }]
+  for (const [topic, all] of [['allergies', [of(98), of(99)]], ['conditions', text], ['medicines', text], ['medicines', [of(98), of(99)]]] as const) {
+    const [fewer, more] = [1, 2].map((many) => sealOf(file({ [topic]: [on(today, yes(...all.slice(0, many)))] })))
+    expect([whyLost(fewer!, more!, 6), whyLost(more!, fewer!, 6), whyLost(fewer!, fewer!, 6)], topic).toEqual(['warning', null, null])
+  }
+  // The bill says it too, so nobody reads anything new.
+  const said = { ...unasked, allergies: yes(text[0]!) }
+  expect(whyLost(sealOf(file(), said), sealOf(allergic(text[0]!), said), 6)).toBeNull()
 })
 const sealFor = (customer: unknown, buyerCustomer?: unknown) => sold([one], { customer, buyerCustomer }).seal
 test('SAF-06/S13 another file is another person, whoever it is of, and no other price', () => {
@@ -167,6 +184,13 @@ test('SAF-06/S14 nothing was found is never said while the file warns or could n
   expect([offline.isNoneFound, offline.isWarned, offline.subjects.map(({ subject, checked }) => `${subject} ${checked}`)]).toEqual([false, false, ['allergies all', 'duplicates part', 'interactions part', 'patient all']])
   const warfarin = of5(file({ medicines: [on(today, yes(of(788)))] }))
   expect([warfarin.isNoneFound, warfarin.drugs[0]!.isUnbuilt]).toEqual([false, true])
+  // What nobody can compare was not checked, and counts as in an answer.
+  for (const [topic, its, lacks] of [['allergies', yes({ text: 'ก' }), ['allergies']], ['allergies', yes(of(99)), ['allergies']], ['allergies', 'x', ['allergies']], ['conditions', yes({ text: 'ก' }), ['patient']], ['medicines', yes({ text: 'ก' }), ['duplicates', 'interactions']]] as const) {
+    const { drugs, subjects, undecided, isNoneFound } = of5(file({ [topic]: [on(today, its)] }))
+    expect([drugs[0]!.checked, drugs[0]!.lacks, subjects.filter(({ checked }) => checked === 'part').map(({ subject }) => subject), undecided, isNoneFound], JSON.stringify([topic, its])).toEqual(['part', lacks, lacks, 1, false])
+    const both = sold([five], { onFile: file({ [topic]: [on(today, its)] }), answers: { ...allNone, [topic]: yes({ text: 'ก' }) } }).coverage!
+    expect(both.undecided).toBe(1)
+  }
   // What an allergy on file crosses to is told once.
   expect(of5(allergic(of(1))).subjects[0]!.why.map((f) => f.because)).toEqual(['cross_allergy_unknown'])
 })
