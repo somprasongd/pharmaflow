@@ -22,9 +22,12 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db    *db.DB
+	bills Bills // as Counting says
+}
 
-func New(d *db.DB) *Service { return &Service{d} }
+func New(d *db.DB) *Service { return &Service{db: d} }
 
 const (
 	customerAdded   = "customer.added"
@@ -250,15 +253,6 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 		return customerapi.Customer{}, err
 	}
 	return out, nil
-}
-
-// NumberOf gives the number of the file with this key, for the trace of another module. 0: this legal entity has none, and nothing tells whether another one has.
-func NumberOf(ctx context.Context, r db.Reader, key pgtype.UUID) (int64, error) {
-	row, err := customerdb.New(r).ReadCustomer(ctx, key)
-	if db.NoRow(err) {
-		return 0, nil
-	}
-	return row.ID, err
 }
 
 // fileOf is the file with what was in it before, those that were merged into it, and the names of who did that.

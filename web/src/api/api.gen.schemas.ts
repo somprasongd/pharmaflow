@@ -638,6 +638,8 @@ export interface CustomerBill {
 export interface CustomerBillPage {
   hasFile: boolean;
   bills: CustomerBill[];
+  /** The file with this key was merged, and counts as the one with that key. Say so */
+  mainKey?: string;
   /** As in BillPage */
   next?: string;
 }
@@ -5659,6 +5661,11 @@ export interface ComparedCustomer {
      * @nullable
      */
   phone: string | null;
+  /**
+     * How many listCustomerBills gives this person. Null: they may see none
+     * @nullable
+     */
+  bills: number | null;
 }
 
 export interface CustomerMergeRefused {

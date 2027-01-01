@@ -36,6 +36,36 @@ var (
 	errNoMerge        = problem.New(problem.NotFound, "merge_not_found", "ไม่พบการรวมนี้")
 )
 
+// Bills counts the bills for the customer with a key that this person may see. Nil: they may see none. The module of the sale knows it.
+type Bills func(ctx context.Context, who db.Actor, key pgtype.UUID) (*int64, error)
+
+// Counting is the service that can merge files.
+func (s *Service) Counting(bills Bills) *Service { return &Service{s.db, bills} }
+
+// Files are all files of one customer. ID and Main are of the one that they count as. ID 0: this legal entity has none with the key that was asked for.
+type Files struct {
+	ID   int64
+	Main pgtype.UUID
+	Keys []pgtype.UUID // of Main and of those that were merged into it
+}
+
+// FilesOf gives the files of the customer with this key, for another module. Nothing tells whether another legal entity has one.
+func FilesOf(ctx context.Context, r db.Reader, key pgtype.UUID) (Files, error) {
+	out := Files{Main: key, Keys: []pgtype.UUID{key}}
+	row, _, err := readMain(ctx, r, key)
+	if db.NoRow(err) {
+		return out, nil
+	} else if err != nil {
+		return out, err
+	}
+	out.ID, out.Main, out.Keys = row.ID, row.Key, []pgtype.UUID{row.Key}
+	merged, err := customerdb.New(r).ListMerged(ctx, row.ID)
+	for _, m := range merged {
+		out.Keys = append(out.Keys, m.Key)
+	}
+	return out, err
+}
+
 // readMain reads the file that the one with this key counts as. isMerged: that is another one.
 func readMain(ctx context.Context, r db.Reader, key pgtype.UUID) (row customerdb.ReadCustomerRow, isMerged bool, err error) {
 	row, err = customerdb.New(r).ReadCustomer(ctx, key)
@@ -61,6 +91,12 @@ func lockToMerge(ctx context.Context, tx *db.Tx) error {
 // merge says that two files are of one customer, when who asks has seen both as they are now. Otherwise ask is what they have to look at first.
 func (s *Service) merge(ctx context.Context, who db.Actor, key pgtype.UUID, in customerapi.CustomerMerge) (ask customerapi.CustomerMergeRefused, err error) {
 	into := pgtype.UUID{Bytes: in.IntoKey, Valid: true}
+	var bills [2]*int64
+	for i, of := range []pgtype.UUID{key, into} {
+		if bills[i], err = s.bills(ctx, who, of); err != nil {
+			return ask, err
+		}
+	}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		ask = customerapi.CustomerMergeRefused{} // Write may run again
 		if err := lockToMerge(ctx, tx); err != nil {
@@ -98,8 +134,8 @@ func (s *Service) merge(ctx context.Context, who db.Actor, key pgtype.UUID, in c
 			return err
 		}
 		now := customerapi.CustomerMergeRefused{Code: errConfirm.Code, Message: errConfirm.Message,
-			File: &customerapi.ComparedCustomer{Name: one.Name, Phone: one.Phone},
-			Into: &customerapi.ComparedCustomer{Name: main.Name, Phone: main.Phone}}
+			File: &customerapi.ComparedCustomer{Name: one.Name, Phone: one.Phone, Bills: bills[0]},
+			Into: &customerapi.ComparedCustomer{Name: main.Name, Phone: main.Phone, Bills: bills[1]}}
 		// It is another one for the same two after they were merged and split, and when the main one is the other.
 		plain, err := json.Marshal([]any{now, one.ID, one.Version, main.ID, main.Version, steps})
 		if err != nil {

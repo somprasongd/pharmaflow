@@ -15,7 +15,9 @@ import (
 
 // ComparedCustomer defines model for ComparedCustomer.
 type ComparedCustomer struct {
-	Name string `json:"name"`
+	// Bills How many listCustomerBills gives this person. Null: they may see none
+	Bills *int64 `json:"bills"`
+	Name  string `json:"name"`
 
 	// Phone As in Customer
 	Phone *string `json:"phone"`

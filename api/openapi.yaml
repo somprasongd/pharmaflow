@@ -1914,7 +1914,8 @@ paths:
       summary: The numbers of the bills for one customer, the newest first. The trace says who looked
       description: >-
         Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop.
-        hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+        hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one.
+        Of files that were merged the bills of all are there, with the key of any of them
       parameters:
         - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: next of the answer before }
@@ -3546,6 +3547,7 @@ components:
       properties:
         hasFile: { type: boolean }
         bills: { type: array, items: { $ref: "#/components/schemas/CustomerBill" } }
+        mainKey: { type: string, format: uuid, description: "The file with this key was merged, and counts as the one with that key. Say so" }
         next: { type: string, description: As in BillPage }
     CustomerBill:
       type: object
@@ -6927,10 +6929,11 @@ components:
         into: { $ref: "#/components/schemas/ComparedCustomer" }
     ComparedCustomer:
       type: object
-      required: [name, phone]
+      required: [name, phone, bills]
       properties:
         name: { type: string }
         phone: { type: [string, "null"], description: As in Customer }
+        bills: { type: [integer, "null"], format: int64, description: "How many listCustomerBills gives this person. Null: they may see none" }
     CustomerSplit:
       type: object
       required: [mergeId]
