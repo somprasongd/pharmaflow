@@ -146,7 +146,7 @@ export function MergeProduct({ seen, ofBill, hints, finder, balanceOf, mayClassi
   const known = takeOff ? 'barcode_on_unit' : !main ? undefined : main.mergedInto ? 'main_merged' : main.cannotSellBecause.some((code) => !ofShop.includes(code)) ? 'main_cannot_be_sold' : hasNoRule(main) ? 'class_without_rule' : needsPharmacistTo(its, main) && !mayClassify ? 'pharmacist_only' : undefined
   const why = known ? { code: known } : refused
   const isDrugThen = !!main && !mayBeDrug(its) && main.details.kind === 'drug'
-  const isNoDrugThen = !!main?.details.kind && main.details.kind !== 'drug' && mayBeDrug(its)
+  const isNoDrugThen = !!main?.details.kind && main.details.kind !== 'drug' && (mayBeDrug(its) || !!its.fromTill?.isBarcodeOfDrug)
   const close = () => onCancel(isUnsure || refused?.code === 'is_main')
   /** As whysAgain in till_product.go: a bill that says something else of a drug waits for people. */
   const isSameClass = main?.details.kind === its.details.kind && main?.details.legalClass === its.details.legalClass

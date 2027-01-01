@@ -19,7 +19,7 @@ import { classWords, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-wo
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
 /** Lets somebody say which product of the shop it is that a line sold. The program hands it in: the products belong to another part. */
-export type SameAs = (asked: { billId: number; line: BillLine; /** The line as it is now. */ onReload: () => Promise<BillLine | undefined>; onDone: (text: string) => void; onCancel: (isUnsure: boolean) => void }) => ReactNode
+export type SameAs = (asked: { billId: number; line: BillLine; /** The line as it is now. */ onReload: () => Promise<BillLine | undefined>; onDone: (text: string) => void; onCancel: (isUnsure: boolean) => void; /** The server answered, so what it did with the line is known. */ onKnown: () => void }) => ReactNode
 /** What there is to do with what a device added. sameAs: not there for who may not. */
 export type OfProducts = { sameAs?: SameAs | undefined; onProduct?: ((id: number) => void) | undefined }
 
@@ -39,8 +39,9 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   })
   const [doing, setDoing] = useState<'return' | 'void'>()
   const [asking, setAsking] = useState<BillLine>()
-  /** What came of asking for a line, until the line itself says it. */
-  const [came, setCame] = useState<{ line: number; text: string }>()
+  if (asking && !sameAs) setAsking(undefined) // or it would open by itself once this person may again
+  /** What came of asking for each line, until the line itself says it. */
+  const [came, setCame] = useState<Record<number, { text: string; isUnsure?: boolean } | undefined>>({})
   const region = useRef<HTMLDivElement>(null)
   const opener = useRef<Element>(null)
   const mine = returns.untold?.filter(({ billId, billNo }) => (billNo && data?.bill.no ? billNo === data.bill.no : billId === id)) ?? []
@@ -50,11 +51,11 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   useEffect(() => { if (known) void reload() }, [known, reload])
   const isReady = !!giver && !!data && !!back.data && !back.error && !back.data.why && restOf(back.data).length > 0 && !!returns.untold && !mine.length
   const begin = (what: typeof doing) => { opener.current = document.activeElement; setDoing(what) }
-  const ended = (text?: string) => {
-    if (asking && text) { setCame({ line: asking.line, text }); void refetch() }
+  const ended = (text?: string, isUnsure = false) => {
+    if (asking && text) { setCame({ ...came, [asking.line]: { text, isUnsure } }); void refetch() }
     setAsking(undefined)
   }
-  const added = (line: BillLine) => line.check?.addedProduct && <Added its={line.check.addedProduct} came={came?.line === line.line ? came.text : undefined} onProduct={onProduct} onAsk={sameAs && (() => { setCame(undefined); setAsking(line) })} />
+  const added = (line: BillLine) => line.check?.addedProduct && <Added its={line.check.addedProduct} came={came[line.line]?.text} onProduct={onProduct} onAsk={sameAs && (() => { if (!came[line.line]?.isUnsure) setCame({ ...came, [line.line]: undefined }); setAsking(line) })} />
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[60rem]">
@@ -79,7 +80,8 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
           {isReady && <><Button variant="outline" onClick={() => begin('void')}>ยกเลิกทั้งบิล</Button><Button onClick={() => begin('return')}>คืนสินค้า</Button></>}
         </DialogFooter>
         {asking && data && code !== 'not_found' && sameAs?.({
-          billId: id, line: asking, onDone: ended, onCancel: (isUnsure) => ended(isUnsure ? 'ไม่ทราบว่ารวมแล้วหรือยัง กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง' : undefined),
+          billId: id, line: asking, onDone: ended, onCancel: (isUnsure) => ended(isUnsure ? 'ไม่ทราบว่ารวมแล้วหรือยัง กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง' : undefined, isUnsure),
+          onKnown: () => setCame((all) => ({ ...all, [asking.line]: undefined })),
           onReload: async () => { const now = await refetch(); return now.isSuccess ? now.data.lines.find(({ line }) => line === asking.line) : undefined },
         })}
         {doing && giver && data && back.data && <ReturnDialog billId={id} billNo={data.bill.no} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}

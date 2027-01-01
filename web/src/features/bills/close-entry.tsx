@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { BillQueueEntry } from '@/api/api.gen.schemas'
 import { closeBillQueueEntry } from '@/api/sale'
 import { inTime, resultOf } from '@/ui/answers'
@@ -8,6 +8,7 @@ import { formatDateTime } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
+import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { addedTo, countsOf, entryName, factsOf, hasRecorded, isOnlyReturns, keptWords, lineWords, mayHaveMoreReturns, returnsIn, wordsIn } from './queue-entry'
 import { partyWords } from './queue-words'
@@ -32,6 +33,9 @@ type Props = {
   onClose: (came?: Came) => void
   focusAfter: () => HTMLElement | null
 }
+
+/** Not while the entry is being closed: whoever left would not learn what came of it. */
+const OpenBill = ({ onClick }: { onClick: () => void }) => <div><Button variant="outline" size="sm" busy={useContext(Saving)} onClick={onClick}>เปิดบิลนี้</Button></div>
 
 /** Closes only what stands here when somebody presses. What came since is shown first, and never closed by itself. */
 export function CloseEntry({ entry, seesCosts, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
@@ -98,7 +102,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onBill, onFind, onOnlyO
       {isReturn && !isRecorded && <Notice kind="warn" title="ยังไม่ได้บันทึกเป็นใบคืน">ของยังไม่เข้า Stock และเงินที่จ่ายลูกค้าไปยังไม่อยู่ในยอดรอบขาย การปิดรายการไม่ทำให้เป็นใบคืน</Notice>}
       {shown.billId === null && !isReturn && <Notice kind="warn" title="ยังไม่เป็นบิล และยังไม่ตัด Stock">เซิร์ฟเวอร์เก็บของที่เครื่องส่งมาไว้ให้ดูเท่านั้น การปิดรายการไม่ทำให้เป็นบิล และไม่ตัด Stock ให้</Notice>}
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
-      {billId !== null && onBill && <div><Button variant="outline" size="sm" onClick={() => onBill(billId)}>เปิดบิลนี้</Button></div>}
+      {billId !== null && onBill && <OpenBill onClick={() => onBill(billId)} />}
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
       <Part title="เรื่องที่ต้องดู การปิดจะปิดทั้งหมดนี้">
         <ul className="flex flex-col gap-3">

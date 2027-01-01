@@ -69,7 +69,7 @@ const says = () => top()?.textContent ?? ''
 const button = (name: string) => [...top()?.querySelectorAll('button') ?? []].find((each) => each.textContent === name || each.getAttribute('aria-label') === name)
 const push = async (name: string) => { await click(button(name) ?? expect.fail(`no ${name} in ${says()}`)); await settle() }
 const [ask, merge] = ['เป็นสินค้าเดียวกับ…', 'รวมเป็นตัวเดียวกัน']
-const offered = (id: number) => `${products[id]!.details.tradeName}ชื่อเดียวกับสินค้าที่มีบาร์โค้ดนี้`
+const offered = (id: number, { tradeName, strengthText, baseUnit } = products[id]!.details, unitSaid = strengthText === null) => `${tradeName} ${strengthText ?? 'ความแรงไม่ทราบ'}${unitSaid ? ` · หน่วยฐาน ${baseUnit}` : ''}ชื่อเดียวกับสินค้าที่มีบาร์โค้ดนี้`
 const rows = () => [...document.querySelectorAll('[role=dialog] tbody tr')]
 async function open(path = '/sale/bills?bill=5') {
   history.replaceState(null, '', path)
@@ -128,6 +128,24 @@ test.each([
   expect([says().includes(words), not.test(says()), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
 })
 
+const same = (id: number, strengthText: string | null, baseUnit: string) => { products[id] = product(id, 'Made-up main', { strengthText, baseUnit }) }
+test('POS-03/S201 two of the same name are told apart before anybody chooses', async () => {
+  same(2, 'ใหญ่', 'ชิ้น'); same(3, 'เล็ก', 'ชิ้น'); same(4, 'เล็ก', 'ลัง'); same(5, null, 'ชิ้น')
+  await open()
+  await push(ask)
+  await until(async () => { await settle(); expect(button(offered(2))).toBeDefined() })
+  expect([...top()!.querySelectorAll('li button')].map((each) => each.textContent)).toEqual([offered(2), offered(3, undefined, true), offered(4, undefined, true), offered(5)])
+})
+test.each([[asDrug, {}], [{}, { isBarcodeOfDrug: true }], [{}, {}]])('POS-03/S203 a pharmacist who merges what is or may be a drug into what is none reads what it will be: %j %j', async (more, its) => {
+  me.rights.push('classify-drugs')
+  lines = [line(2, { ...free, ...its }, more)]
+  await pick()
+  await take(21)
+  const is = more === asDrug || 'isBarcodeOfDrug' in its
+  expect([says().includes('จะไม่นับเป็นยา'), says().includes('ตัวนี้จะขายไม่ได้จนกว่าเภสัชกรยืนยัน'), says().includes('อื่น ๆ · ไม่ใช่ยาอื่น')]).toEqual([is, is, !is])
+  expect(says().includes('ยังไม่ได้ยืนยันว่าไม่ใช่ยา')).toBe('isBarcodeOfDrug' in its)
+})
+
 test.each([true, false])('POS-03/S236 who may not classify drugs merges it into the drug, and reads that it waits once it is split: %s', async (isBarcodeOfDrug) => {
   lines = [line(2, { ...free, isBarcodeOfDrug })]
   await pick(3)
@@ -153,6 +171,7 @@ test('POS-03/S230 POS-03/S233 POS-03/S234 it says when another thing is made tha
   await push(ask)
   await until(async () => { await settle(); expect(button(offered(2))).toBeDefined() })
   await push(offered(2))
+  expect([says().includes('Made-up other เป็นของเดียวกับ'), says().includes('1 ลัง ของ Made-up other เท่ากับหน่วยใด'), says().includes('ลัง 700.00'), says().includes('Made-up till 2')]).toEqual([true, true, true, false])
   await take(21)
   await push(merge)
   expect([says().includes('ให้เภสัชกรที่มีเลขใบประกอบทำเพราะบาร์โค้ดสมมติ'), button(merge)]).toEqual([true, undefined])
@@ -221,6 +240,34 @@ test.each([['did', true, 'รวมเข้ากับ Made-up main หน่�
   expect([document.querySelectorAll('[role=dialog]').length, rows().map((row) => row.textContent.includes(words)), rows()[1]!.textContent.includes(ask)]).toEqual([1, [false, true, false], !isDone])
 })
 
+const unknown = () => rows().map((row) => row.textContent.includes('ไม่ทราบว่ารวมแล้วหรือยัง'))
+const askFor = async (row: number) => { await click([...rows()[row]!.querySelectorAll('button')].find((each) => each.textContent === ask)!); await settle() }
+test('POS-03/S207 that nobody knows stays while somebody looks again or asks for another line, until the server answers', async () => {
+  answer = async () => undefined
+  isTaken = false
+  lines.push(line(3, free))
+  await pick()
+  await take(22)
+  await push(merge)
+  await push('ปิด')
+  await askFor(1)
+  await push('ไม่รวม')
+  expect(unknown()).toEqual([false, true, false])
+  await askFor(2)
+  await push(offered(2))
+  await take(22)
+  await push(merge)
+  await push('ปิด')
+  expect(unknown()).toEqual([false, true, true])
+  refuse(409, 'main_not_ready', { shops: ['ร้านสมมติ'] })
+  await askFor(1)
+  await push(offered(2))
+  await take(22)
+  await push(merge)
+  await push('ไม่รวม')
+  expect(unknown()).toEqual([false, false, true])
+})
+
 test('POS-03/S207 what somebody else merged meanwhile is told, and is not merged again', async () => {
   refuse(409, 'merged')
   await pick()
@@ -237,6 +284,10 @@ test.each([['another person', { id: 2, rights: ['sell', 'refund', 'edit-products
   await act(async () => document.dispatchEvent(new Event('visibilitychange')))
   await settle()
   expect([button(merge), document.body.textContent.includes('ซึ่งจะใช้ขายต่อ'), sent, button(ask) === undefined]).toEqual([undefined, false, [], next.id === 1])
+  me = { id: next.id, rights: ['sell', 'refund', 'edit-products'] }
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  await settle()
+  expect([document.body.textContent.includes('ตัวนี้ จากหน้าขาย'), document.body.textContent.includes('เป็นของเดียวกับเลือก'), document.querySelectorAll('[role=dialog]').length <= 1]).toEqual([false, false, true])
 })
 
 test('POS-03/S209 the queue opens the bill and says which button there is', async () => {
@@ -244,6 +295,15 @@ test('POS-03/S209 the queue opens the bill and says which button there is', asyn
   await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'ดูรายการ')!)
   await settle()
   expect(says()).toContain(ask)
+  let come: (() => void) | undefined
+  const server = fetch
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => { if (path !== '/api/bill-queue/close') return server(path, init); await new Promise<void>((done) => { come = done }); return reply(503, { code: 'busy', message: 'ไม่ว่าง' }) })
+  await choose(top()!.querySelector('input')!, 'ดูแล้วสมมติ')
+  await push('ปิดรายการนี้')
+  await push('เปิดบิลนี้')
+  expect([come !== undefined, location.pathname]).toEqual([true, '/sale/bill-queue'])
+  come?.()
+  await settle()
   await push('เปิดบิลนี้')
   expect([location.pathname + location.search, button(ask) !== undefined]).toEqual(['/sale/bills?bill=5', true])
 })
