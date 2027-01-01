@@ -63,6 +63,7 @@ test('BUY-04/S48 BUY-04/S72 one button says how many and when to use it, and one
 test.each<[string, () => void]>([
   ['there is nothing to fill', () => { receipt!.toFill = undefined }],
   ['it cannot be loaded', () => { receipt = undefined }],
+  ['it is voided and what it could fill is still known', () => { receipt!.status = 'voided' }],
 ])('BUY-04/S76 without a button when %s', async (_, change) => {
   change()
   await open()
@@ -75,6 +76,14 @@ test('BUY-04/S76 somebody did it first: it says why, and the button goes though 
   receipt = undefined
   await push(fill)
   expect([main()!.includes('คำของเซิร์ฟเวอร์ nothing_to_fill'), button(fill), main()!.includes(unsure)]).toEqual([true, undefined, false])
+})
+
+test('BUY-04/S76 somebody voided the receipt before the press: it says so, and the button goes', async () => {
+  await open()
+  replies = [refusal('receipt_voided')]
+  receipt = { ...receipt!, status: 'voided' }
+  await push(fill)
+  expect([main()!.includes('คำของเซิร์ฟเวอร์ receipt_voided'), button(fill)]).toEqual([true, undefined])
 })
 
 test('BUY-04/S77 what is left for another time is said before the press, and the next press is another request', async () => {
