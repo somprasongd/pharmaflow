@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -102,6 +103,44 @@ type Merged struct {
 	IsNoDrug          bool // by itself, and nothing stops the sale
 	At                time.Time
 	By                int64
+}
+
+// KeepMerged is MergedInto for who counts in these, as KeepUnits: nobody splits them until the transaction ends. Call it after KeepUnits for the products themselves.
+func KeepMerged(ctx context.Context, tx *db.Tx, products []int64) ([]Merged, error) {
+	found, err := MergedInto(ctx, tx, products)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	ids := []int64{}
+	for _, m := range found {
+		ids = append(ids, m.Product)
+	}
+	if err := catalogdb.New(tx).KeepProducts(ctx, ids); err != nil {
+		return nil, err
+	}
+	now, err := MergedInto(ctx, tx, products) // somebody may just have split one, or merged one that is not locked
+	return slices.DeleteFunc(now, func(m Merged) bool { return !slices.Contains(ids, m.Product) }), err
+}
+
+// Counted is that a product counts, or counted, as another one.
+type Counted struct {
+	Product, Into int64
+	Factor        int32 // so many base units of Into are one of Product
+	Since         time.Time
+	Until         *time.Time // nil: it still does
+}
+
+// EverMergedInto gives what counts or counted as these products.
+func EverMergedInto(ctx context.Context, r db.Reader, products []int64) (all []Counted, err error) {
+	rows, err := catalogdb.New(r).ListMergedEver(ctx, products)
+	for _, m := range rows {
+		one := Counted{Product: m.ProductID, Into: m.IntoID, Factor: m.Factor, Since: m.CreatedAt.Time}
+		if m.UndoneAt.Valid {
+			one.Until = &m.UndoneAt.Time
+		}
+		all = append(all, one)
+	}
+	return all, err
 }
 
 // MergedInto gives what is merged into these products, the first that was merged first.

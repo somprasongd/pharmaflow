@@ -4200,7 +4200,7 @@ export const LotPart = {
 } as const;
 
 /**
- * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+ * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
  */
 export type BackorderWhy = typeof BackorderWhy[keyof typeof BackorderWhy];
 
@@ -4232,6 +4232,18 @@ export interface BackorderBill {
   billNo: string | null;
 }
 
+/**
+ * Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself
+ */
+export interface BackorderMain {
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  /** As much as the other qty, in this base unit */
+  qty: number;
+}
+
 export interface Backorder {
   id: number;
   productId: number;
@@ -4249,6 +4261,7 @@ export interface Backorder {
   boxExpiresOn: string | null;
   why: BackorderWhy;
   bill?: BackorderBill;
+  main?: BackorderMain;
 }
 
 export interface BackorderCount {
@@ -4285,7 +4298,7 @@ export interface BackorderLot {
   receivedOn: string | null;
   /** The Thai day on which it was recorded */
   recordedOn: string;
-  /** What can be sold of it now, in the base unit */
+  /** What can be sold of it now, in the base unit of the backorder. A lot with less than one of those is not there */
   qty: number;
   /** All of them. Empty: the program could take it by itself */
   unfit: LotUnfit[];
@@ -4384,8 +4397,9 @@ export interface BackorderFill {
   /** Where they would go: sellable, or quarantined when there is a heldBecause */
   undoesTo: LotPart;
   heldBecause?: UndoHeldWhy;
-  /** The product counts as another one now: when this is undone, nobody can choose another lot for it */
+  /** The product counts as another one now than the lot is of: when this is undone, it waits for a lot of that one */
   isMerged: boolean;
+  main?: BackorderMain;
   undone?: BackorderFillWasUndone;
 }
 

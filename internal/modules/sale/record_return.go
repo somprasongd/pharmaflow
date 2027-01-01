@@ -169,6 +169,9 @@ func (b returnable) lockSellable(ctx context.Context, tx *db.Tx, parts []part) e
 	for _, p := range parts {
 		if p.condition == saleapi.ReturnedSellable {
 			products = append(products, amount(b.lines[p.line].product)) // 0 is no product, so it may be a drug
+			if its := b.lines[p.line].ofLot(p.lot); its.Product != 0 {   // that line may have counted as this one
+				products = append(products, its.Product)
+			}
 		}
 	}
 	err := stock.LockSellAgain(ctx, tx, products)
@@ -326,7 +329,7 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 			without = append(without, p)
 			continue
 		}
-		m := stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
+		m := stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty * b.lines[p.line].ofLot(p.lot).Factor, Reason: "ลูกค้าคืนสินค้า"}
 		if p.condition == saleapi.ReturnedSellable {
 			m.To = stock.Sellable
 		}

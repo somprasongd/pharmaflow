@@ -39,8 +39,17 @@ type Late struct {
 
 // LateFor says what FillLate would fill now. Reading it locks nothing.
 func LateFor(ctx context.Context, r db.Reader, came Came) (out Late, err error) {
+	merged, err := catalog.MergedInto(ctx, r, came.Products)
+	if err != nil {
+		return out, err
+	}
+	return lateFor(ctx, r, came, merged)
+}
+
+// lateFor is LateFor with what counts as one of these products.
+func lateFor(ctx context.Context, r db.Reader, came Came, merged []catalog.Merged) (out Late, err error) {
 	q, shop := stockdb.New(r), r.Actor().Shop
-	waiting, err := q.WaitingFor(ctx, stockdb.WaitingForParams{Shop: shop, Products: came.Products})
+	waiting, err := waitingFor(ctx, r, came.Products, merged)
 	if err != nil || len(waiting) == 0 {
 		return out, err
 	}
@@ -59,7 +68,8 @@ func LateFor(ctx context.Context, r db.Reader, came Came) (out Late, err error) 
 	for _, b := range waiting {
 		lacks[b.ID] = b.Qty
 	}
-	share(waiting, lots, func(all []Unfit) bool { return len(all) == 1 && all[0] == UnfitCameAfter }, func(backorder, lot int64, qty int32) {
+	share(waiting, lots, func(all []Unfit) bool { return len(all) == 1 && all[0] == UnfitCameAfter }, func(b stockdb.WaitingForRow, lot int64, qty int32) {
+		backorder := b.ID
 		if isNext := backorder != given; isNext && out.Lines == lateAtOnce {
 			given = backorder
 			out.Later++
@@ -74,7 +84,7 @@ func LateFor(ctx context.Context, r db.Reader, came Came) (out Late, err error) 
 		if lacks[backorder] -= qty; lacks[backorder] == 0 {
 			out.Partly--
 		}
-		out.fills.Backorders, out.fills.Lots, out.fills.Quantities = append(out.fills.Backorders, backorder), append(out.fills.Lots, lot), append(out.fills.Quantities, qty)
+		out.fills.Backorders, out.fills.Lots, out.fills.Quantities, out.fills.Factors = append(out.fills.Backorders, backorder), append(out.fills.Lots, lot), append(out.fills.Quantities, qty), append(out.fills.Factors, b.Factor)
 	})
 	return out, nil
 }
@@ -109,7 +119,15 @@ func LateFilled(ctx context.Context, r db.Reader, key [16]byte, came Came) (out 
 	} else if undone.Lines > 0 {
 		return out, true, problem.New(problem.Conflict, "fill_undone", fmt.Sprintf("คำขอนี้บันทึกไปแล้ว แต่มีคนถอนออก %d รายการในภายหลัง ในนั้นตอนนี้ยังค้าง %d รายการ ไม่ได้ปิดซ้ำ", undone.Lines, undone.Waits))
 	}
-	n, err := q.FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: shop, Refs: refs, Others: came.Products, At: rows[len(rows)-1].CreatedAt})
+	merged, err := catalog.MergedInto(ctx, r, came.Products)
+	if err != nil {
+		return out, true, err
+	}
+	others := slices.Clone(came.Products)
+	for _, m := range merged {
+		others = append(others, m.Product)
+	}
+	n, err := q.FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: shop, Refs: refs, Others: others, At: rows[len(rows)-1].CreatedAt})
 	return Filled(n), true, err
 }
 
@@ -138,14 +156,15 @@ func (s *Service) FillLate(ctx context.Context, tx *db.Tx, key [16]byte, asked i
 	if _, err := catalog.KeepUnits(ctx, tx, came.Products); err != nil { // nobody merges one now
 		return out, err
 	}
-	if err := Lock(ctx, tx, came.Products); err != nil {
+	merged, err := LockToFill(ctx, tx, came.Products)
+	if err != nil {
 		return out, err
 	}
 	q := stockdb.New(tx)
 	if err := q.LockLots(ctx, stockdb.LockLotsParams{Shop: tx.Actor().Shop, Lots: came.Lots}); err != nil { // nobody changes a last day now
 		return out, err
 	}
-	late, err := LateFor(ctx, tx, came)
+	late, err := lateFor(ctx, tx, came, merged)
 	if err != nil {
 		return out, err
 	} else if late.Lines == 0 {
