@@ -243,6 +243,39 @@ func (e LabelPrintResult) Valid() bool {
 	}
 }
 
+// Defines values for LotUnfit.
+const (
+	BoxDayDiffers     LotUnfit = "box_day_differs"
+	ExpiredBeforeSale LotUnfit = "expired_before_sale"
+	LotDayUnknown     LotUnfit = "lot_day_unknown"
+	NamedLotWasHeld   LotUnfit = "named_lot_was_held"
+	NamedOtherLot     LotUnfit = "named_other_lot"
+	ReceivedAfterSale LotUnfit = "received_after_sale"
+	UndoneByHand      LotUnfit = "undone_by_hand"
+)
+
+// Valid indicates whether the value is a known member of the LotUnfit enum.
+func (e LotUnfit) Valid() bool {
+	switch e {
+	case BoxDayDiffers:
+		return true
+	case ExpiredBeforeSale:
+		return true
+	case LotDayUnknown:
+		return true
+	case NamedLotWasHeld:
+		return true
+	case NamedOtherLot:
+		return true
+	case ReceivedAfterSale:
+		return true
+	case UndoneByHand:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OfflineReturnResult.
 const (
 	ReturnKept    OfflineReturnResult = "kept"
@@ -1435,6 +1468,45 @@ type LabelPrints struct {
 	Prints []string `json:"prints"`
 }
 
+// LotChoice Nothing of it says what something cost or who bought it. What is known of the lot is as it is now
+type LotChoice struct {
+	// At When they chose it
+	At       time.Time `json:"at"`
+	BaseUnit string    `json:"baseUnit"`
+
+	// BoxExpiresOn As in Backorder
+	BoxExpiresOn *string `json:"boxExpiresOn"`
+	Id           int64   `json:"id"`
+
+	// LotNo Null: not known
+	LotNo *string `json:"lotNo"`
+
+	// ProductId What was sold. The name and the unit are of this one
+	ProductId int64 `json:"productId"`
+
+	// Qty In the base unit
+	Qty int32 `json:"qty"`
+
+	// ReceivedOn As in BackorderLot
+	ReceivedOn *string `json:"receivedOn"`
+
+	// RecordedOn As in BackorderLot
+	RecordedOn string    `json:"recordedOn"`
+	SoldAt     time.Time `json:"soldAt"`
+	StaffId    int64     `json:"staffId"`
+
+	// StaffName As in BackorderEnd
+	StaffName    *string `json:"staffName"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// UndoneQty How many of qty were taken out of the lot again, by somebody or as its receipt was voided. Less than qty when customers had brought back the others. 0: nobody did
+	UndoneQty int32 `json:"undoneQty"`
+
+	// Unfit What the program had against it then, which they accepted. At least one
+	Unfit []LotUnfit `json:"unfit"`
+}
+
 // LotInSet defines model for LotInSet.
 type LotInSet struct {
 	// ExpiresOn The last day on which it may be used, such as 2026-12-31
@@ -1508,6 +1580,9 @@ type LotMoveReturn struct {
 	// Reason As in BillReturn: not there without the right refund
 	Reason *string `json:"reason,omitempty"`
 }
+
+// LotUnfit Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+type LotUnfit string
 
 // MergeRefused defines model for MergeRefused.
 type MergeRefused struct {
@@ -1648,6 +1723,15 @@ type OwnerListItem struct {
 	Topic OwnerListTopic `json:"topic"`
 }
 
+// OwnerListLotChoices The lots that people chose in these days with fillBackorder or for a whole receipt, although the program had something against them, whatever was filtered. Who sees only their own bills gets only what they chose themselves. Not there when page was asked for
+type OwnerListLotChoices struct {
+	// Count All of them, also those that are not in latest
+	Count int64 `json:"count"`
+
+	// Latest Up to 50: first those with more in unfit than received_after_sale, and then the newest first
+	Latest []LotChoice `json:"latest"`
+}
+
 // OwnerListPage defines model for OwnerListPage.
 type OwnerListPage struct {
 	// Asked Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts
@@ -1659,6 +1743,9 @@ type OwnerListPage struct {
 	// From The first day that was looked at, such as 2026-12-31
 	From  string          `json:"from"`
 	Items []OwnerListItem `json:"items"`
+
+	// LotChoices The lots that people chose in these days with fillBackorder or for a whole receipt, although the program had something against them, whatever was filtered. Who sees only their own bills gets only what they chose themselves. Not there when page was asked for
+	LotChoices *OwnerListLotChoices `json:"lotChoices,omitempty"`
 
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`

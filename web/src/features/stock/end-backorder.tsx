@@ -22,8 +22,8 @@ function unansweredOf(client: QueryClient) {
   all.set(client, its)
   return its
 }
-/** The server looked for the key before it said one of these, so nothing was recorded with it before either. */
-const sure = ['backorder_filled', 'nothing_to_undo', 'asked_before', 'request_reused']
+/** The server looked for the key before it said one of these, so nothing was recorded with it before either. Of end_undone nothing is left of what was. */
+const sure = ['end_undone', 'backorder_filled', 'nothing_to_undo', 'asked_before', 'request_reused']
 /** The key is kept only on this page. */
 const lost = 'ถ้าล็อกจอหรือโหลดหน้าใหม่ไปแล้ว ดูที่ “เลิกค้างแล้ว” ว่าบันทึกแล้วหรือยัง'
 
@@ -102,7 +102,7 @@ export function EndBackorder({ its, staffId, focusAfter, onClose }: EndBackorder
     if (now !== undefined) setLeft(now)
     const of = (name: string) => problem.fields?.find(({ field }) => field === name)?.message
     setWrong({ qty: now && mine.qty > now ? `ค้างแค่ ${n(now)}` : of('qty'), reason: of('reason') })
-    setRefused(now === undefined || isUndo ? problem.message : `ตอนนี้ค้าง ${n(now)} อาจมีคนบอก Lot หรือเลิกค้างไปก่อน หรือลูกค้าคืนแล้ว`)
+    setRefused(now === undefined || isUndo ? problem.message : problem.code === 'end_undone' ? `การเลิกค้างนี้บันทึกไปแล้ว แต่มีคนย้อนในภายหลัง ตอนนี้ค้าง ${n(now)}${now ? ' เลิกใหม่ได้' : ''}` : `ตอนนี้ค้าง ${n(now)} อาจมีคนบอก Lot หรือเลิกค้างไปก่อน หรือลูกค้าคืนแล้ว`)
     setStop({})
   }
   function close() {
