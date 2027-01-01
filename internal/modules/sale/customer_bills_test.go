@@ -138,6 +138,7 @@ func TestBillsOfACustomer(t *testing.T) {
 	page, got := s.ofCustomer(t, till, patient, nil)
 	equal(t, "CUS-02/S3 CUS-02/S6 CUS-02/S7 it came later", got, "one:c three:b one:a true")
 	fields := map[string]any{}
+	*page.Bills[1].SoldAt, page.Bills[1].ListedAt = page.Bills[1].SoldAt.UTC(), page.Bills[1].ListedAt.UTC()
 	_ = json.Unmarshal([]byte(body(page.Bills[1])), &fields)
 	delete(fields, "billId")
 	equal(t, "CUS-02/S6 nothing of what was sold", body(fields), `{"listedAt":"2026-12-02T01:00:00Z","no":"b","shopId":3,"shopName":"three","soldAt":"2026-12-02T01:00:00Z","totalSatang":100}`)
