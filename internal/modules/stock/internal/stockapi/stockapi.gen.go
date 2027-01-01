@@ -245,6 +245,74 @@ type BackorderCount struct {
 	Why BackorderWhy `json:"why"`
 }
 
+// BackorderEnd Nothing of it says what something cost or who bought it
+type BackorderEnd struct {
+	At          time.Time `json:"at"`
+	BackorderId int64     `json:"backorderId"`
+	BaseUnit    string    `json:"baseUnit"`
+
+	// CanUndoQty What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back
+	CanUndoQty int32 `json:"canUndoQty"`
+	Id         int64 `json:"id"`
+	ProductId  int64 `json:"productId"`
+
+	// Qty In the base unit: what ended, or what waits again
+	Qty int32 `json:"qty"`
+
+	// Reason What somebody typed
+	Reason  string    `json:"reason"`
+	SoldAt  time.Time `json:"soldAt"`
+	StaffId int64     `json:"staffId"`
+
+	// StaffName Null: nobody with this number ever had a role in this shop
+	StaffName    *string `json:"staffName"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Undoes The id of the one that this took back. Not there: this says that no receipt will bring it in
+	Undoes *int64 `json:"undoes,omitempty"`
+}
+
+// BackorderEndPage defines model for BackorderEndPage.
+type BackorderEndPage struct {
+	Ends []BackorderEnd `json:"ends"`
+
+	// Next before of the page after this one. Not there: this was the last
+	Next *int64 `json:"next,omitempty"`
+}
+
+// BackorderEndRequest defines model for BackorderEndRequest.
+type BackorderEndRequest struct {
+	// Qty In the base unit, all that waits or less
+	Qty int32 `json:"qty"`
+
+	// Reason Why, up to 200 characters
+	Reason string `json:"reason"`
+
+	// StaffId Who asked for it, as in LotMoveRequest
+	StaffId int64 `json:"staffId"`
+}
+
+// BackorderEndUndo defines model for BackorderEndUndo.
+type BackorderEndUndo struct {
+	// Reason Why, up to 200 characters
+	Reason string `json:"reason"`
+
+	// StaffId Who asked for it, as in LotMoveRequest
+	StaffId int64 `json:"staffId"`
+}
+
+// BackorderEnded defines model for BackorderEnded.
+type BackorderEnded struct {
+	At time.Time `json:"at"`
+
+	// EndId Of this row, also when it took another one back
+	EndId int64 `json:"endId"`
+
+	// Qty What ended, or what waits again
+	Qty int32 `json:"qty"`
+}
+
 // BackorderFill defines model for BackorderFill.
 type BackorderFill struct {
 	BaseUnit string `json:"baseUnit"`
@@ -823,6 +891,18 @@ type UndoHeldWhy string
 // Id defines model for Id.
 type Id = int64
 
+// ListBackorderEndsParams defines parameters for ListBackorderEnds.
+type ListBackorderEndsParams struct {
+	// Before next of the answer before
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// UndoBackorderEndParams defines parameters for UndoBackorderEnd.
+type UndoBackorderEndParams struct {
+	// IdempotencyKey A new one for each time that somebody says so
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
 // ListBackorderFillsParams defines parameters for ListBackorderFills.
 type ListBackorderFillsParams struct {
 	// Q As in listBackorders
@@ -846,6 +926,12 @@ type ListBackordersParams struct {
 
 	// Page next of the answer before
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
+// EndBackorderParams defines parameters for EndBackorder.
+type EndBackorderParams struct {
+	// IdempotencyKey A new one for each time that somebody says so
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
 }
 
 // FillBackorderParams defines parameters for FillBackorder.
@@ -898,8 +984,14 @@ type ListEmptyLotsParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// UndoBackorderEndJSONRequestBody defines body for UndoBackorderEnd for application/json ContentType.
+type UndoBackorderEndJSONRequestBody = BackorderEndUndo
+
 // UndoBackorderFillJSONRequestBody defines body for UndoBackorderFill for application/json ContentType.
 type UndoBackorderFillJSONRequestBody = BackorderUndoRequest
+
+// EndBackorderJSONRequestBody defines body for EndBackorder for application/json ContentType.
+type EndBackorderJSONRequestBody = BackorderEndRequest
 
 // FillBackorderJSONRequestBody defines body for FillBackorder for application/json ContentType.
 type FillBackorderJSONRequestBody = BackorderFillRequest
@@ -912,6 +1004,12 @@ type MoveLotJSONRequestBody = LotMoveRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListBackorderEnds What people of this shop said that no receipt will bring in, and what they took back of that, the newest first
+	// (GET /api/backorder-ends)
+	ListBackorderEnds(c fiber.Ctx, params ListBackorderEndsParams) error
+	// UndoBackorderEnd Take back that no receipt will bring it in, so that it waits again
+	// (POST /api/backorder-ends/{id}/undo)
+	UndoBackorderEnd(c fiber.Ctx, id Id, params UndoBackorderEndParams) error
 	// ListBackorderFills What was sold before it was known from which lot, and has one now. No cost and no customer, for nobody
 	// (GET /api/backorder-fills)
 	ListBackorderFills(c fiber.Ctx, params ListBackorderFillsParams) error
@@ -921,6 +1019,9 @@ type ServerInterface interface {
 	// ListBackorders What this shop sold and nobody knows from which lot, with why. No cost and no customer, for nobody
 	// (GET /api/backorders)
 	ListBackorders(c fiber.Ctx, params ListBackordersParams) error
+	// EndBackorder Say that no receipt will bring in what was sold before it was here
+	// (POST /api/backorders/{id}/end)
+	EndBackorder(c fiber.Ctx, id Id, params EndBackorderParams) error
 	// FillBackorder Say from which lot goods came that were sold before it was here
 	// (POST /api/backorders/{id}/fill)
 	FillBackorder(c fiber.Ctx, id Id, params FillBackorderParams) error
@@ -964,6 +1065,96 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListBackorderEnds operation middleware
+func (siw *ServerInterfaceWrapper) ListBackorderEnds(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBackorderEndsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListBackorderEnds(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// UndoBackorderEnd operation middleware
+func (siw *ServerInterfaceWrapper) UndoBackorderEnd(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UndoBackorderEndParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.UndoBackorderEnd(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListBackorderFills operation middleware
 func (siw *ServerInterfaceWrapper) ListBackorderFills(c fiber.Ctx) error {
@@ -1100,6 +1291,59 @@ func (siw *ServerInterfaceWrapper) ListBackorders(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListBackorders(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// EndBackorder operation middleware
+func (siw *ServerInterfaceWrapper) EndBackorder(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndBackorderParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.EndBackorder(c, id, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1610,9 +1854,75 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/backorder-fills/:id/undo", wrapper.UndoBackorderFill)
 
+	router.Post(options.BaseURL+"/api/backorders/:id/end", wrapper.EndBackorder)
+
+	router.Get(options.BaseURL+"/api/backorder-ends", wrapper.ListBackorderEnds)
+
+	router.Post(options.BaseURL+"/api/backorder-ends/:id/undo", wrapper.UndoBackorderEnd)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ListBackorderEndsRequestObject struct {
+	Params ListBackorderEndsParams
+}
+
+type ListBackorderEndsResponseObject interface {
+	VisitListBackorderEndsResponse(ctx fiber.Ctx) error
+}
+
+type ListBackorderEnds200JSONResponse BackorderEndPage
+
+func (response ListBackorderEnds200JSONResponse) VisitListBackorderEndsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListBackorderEndsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListBackorderEndsdefaultJSONResponse) VisitListBackorderEndsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type UndoBackorderEndRequestObject struct {
+	Id     Id `json:"id"`
+	Params UndoBackorderEndParams
+	Body   *UndoBackorderEndJSONRequestBody
+}
+
+type UndoBackorderEndResponseObject interface {
+	VisitUndoBackorderEndResponse(ctx fiber.Ctx) error
+}
+
+type UndoBackorderEnd200JSONResponse BackorderEnded
+
+func (response UndoBackorderEnd200JSONResponse) VisitUndoBackorderEndResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type UndoBackorderEnddefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UndoBackorderEnddefaultJSONResponse) VisitUndoBackorderEndResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListBackorderFillsRequestObject struct {
 	Params ListBackorderFillsParams
@@ -1706,6 +2016,46 @@ type ListBackordersdefaultJSONResponse struct {
 }
 
 func (response ListBackordersdefaultJSONResponse) VisitListBackordersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type EndBackorderRequestObject struct {
+	Id     Id `json:"id"`
+	Params EndBackorderParams
+	Body   *EndBackorderJSONRequestBody
+}
+
+type EndBackorderResponseObject interface {
+	VisitEndBackorderResponse(ctx fiber.Ctx) error
+}
+
+type EndBackorder200JSONResponse BackorderEnded
+
+func (response EndBackorder200JSONResponse) VisitEndBackorderResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type EndBackorder409JSONResponse BackorderConflict
+
+func (response EndBackorder409JSONResponse) VisitEndBackorderResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type EndBackorderdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response EndBackorderdefaultJSONResponse) VisitEndBackorderResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2068,6 +2418,12 @@ func (response ListLotsdefaultJSONResponse) VisitListLotsResponse(ctx fiber.Ctx)
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListBackorderEnds What people of this shop said that no receipt will bring in, and what they took back of that, the newest first
+	// (GET /api/backorder-ends)
+	ListBackorderEnds(ctx context.Context, request ListBackorderEndsRequestObject) (ListBackorderEndsResponseObject, error)
+	// UndoBackorderEnd Take back that no receipt will bring it in, so that it waits again
+	// (POST /api/backorder-ends/{id}/undo)
+	UndoBackorderEnd(ctx context.Context, request UndoBackorderEndRequestObject) (UndoBackorderEndResponseObject, error)
 	// ListBackorderFills What was sold before it was known from which lot, and has one now. No cost and no customer, for nobody
 	// (GET /api/backorder-fills)
 	ListBackorderFills(ctx context.Context, request ListBackorderFillsRequestObject) (ListBackorderFillsResponseObject, error)
@@ -2077,6 +2433,9 @@ type StrictServerInterface interface {
 	// ListBackorders What this shop sold and nobody knows from which lot, with why. No cost and no customer, for nobody
 	// (GET /api/backorders)
 	ListBackorders(ctx context.Context, request ListBackordersRequestObject) (ListBackordersResponseObject, error)
+	// EndBackorder Say that no receipt will bring in what was sold before it was here
+	// (POST /api/backorders/{id}/end)
+	EndBackorder(ctx context.Context, request EndBackorderRequestObject) (EndBackorderResponseObject, error)
 	// FillBackorder Say from which lot goods came that were sold before it was here
 	// (POST /api/backorders/{id}/fill)
 	FillBackorder(ctx context.Context, request FillBackorderRequestObject) (FillBackorderResponseObject, error)
@@ -2132,6 +2491,75 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListBackorderEnds operation middleware
+func (sh *strictHandler) ListBackorderEnds(ctx fiber.Ctx, params ListBackorderEndsParams) error {
+	var request ListBackorderEndsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListBackorderEnds(ctx.Context(), request.(ListBackorderEndsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBackorderEnds")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListBackorderEndsResponseObject); ok {
+		if err := validResponse.VisitListBackorderEndsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UndoBackorderEnd operation middleware
+func (sh *strictHandler) UndoBackorderEnd(ctx fiber.Ctx, id Id, params UndoBackorderEndParams) error {
+	var request UndoBackorderEndRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body UndoBackorderEndJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.UndoBackorderEnd(ctx.Context(), request.(UndoBackorderEndRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UndoBackorderEnd")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UndoBackorderEndResponseObject); ok {
+		if err := validResponse.VisitUndoBackorderEndResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListBackorderFills operation middleware
 func (sh *strictHandler) ListBackorderFills(ctx fiber.Ctx, params ListBackorderFillsParams) error {
@@ -2221,6 +2649,48 @@ func (sh *strictHandler) ListBackorders(ctx fiber.Ctx, params ListBackordersPara
 		return err
 	} else if validResponse, ok := response.(ListBackordersResponseObject); ok {
 		if err := validResponse.VisitListBackordersResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// EndBackorder operation middleware
+func (sh *strictHandler) EndBackorder(ctx fiber.Ctx, id Id, params EndBackorderParams) error {
+	var request EndBackorderRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body EndBackorderJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.EndBackorder(ctx.Context(), request.(EndBackorderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EndBackorder")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(EndBackorderResponseObject); ok {
+		if err := validResponse.VisitEndBackorderResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

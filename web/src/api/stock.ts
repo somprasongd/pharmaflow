@@ -25,6 +25,10 @@ import type {
 
 import type {
   BackorderConflict,
+  BackorderEndPage,
+  BackorderEndRequest,
+  BackorderEndUndo,
+  BackorderEnded,
   BackorderFillPage,
   BackorderFillRequest,
   BackorderFillUndone,
@@ -36,6 +40,7 @@ import type {
   ExpiringLotPage,
   GetLotParams,
   HeldLotPage,
+  ListBackorderEndsParams,
   ListBackorderFillsParams,
   ListBackordersParams,
   ListEmptyLotsParams,
@@ -1880,4 +1885,347 @@ export const useUndoBackorderFill = <TError = BackorderConflict | ProblemRespons
         TContext
       > => {
       return useMutation(getUndoBackorderFillMutationOptions(options), queryClient);
+    }
+    export type endBackorderResponse200 = {
+  data: BackorderEnded
+  status: 200
+}
+
+export type endBackorderResponse409 = {
+  data: BackorderConflict
+  status: 409
+}
+
+export type endBackorderResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type endBackorderResponseSuccess = (endBackorderResponse200) & {
+  headers: Headers;
+};
+export type endBackorderResponseError = (endBackorderResponse409 | endBackorderResponseDefault) & {
+  headers: Headers;
+};
+
+export type endBackorderResponse = (endBackorderResponseSuccess | endBackorderResponseError)
+
+export const getEndBackorderUrl = (id: number,) => {
+
+
+
+
+  return `/api/backorders/${id}/end`
+}
+
+/**
+ * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer. 404 backorder_not_found also for one of another shop. 422 names the fields
+ * @summary Say that no receipt will bring in what was sold before it was here
+ */
+export const endBackorder = async (id: number,
+    backorderEndRequest: BackorderEndRequest, options?: RequestInit): Promise<endBackorderResponse> => {
+
+  const res = await fetch(getEndBackorderUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(backorderEndRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: endBackorderResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as endBackorderResponse
+}
+
+
+
+
+
+export const getEndBackorderMutationKey = () => ['endBackorder'] as const;
+
+export const getEndBackorderMutationOptions = <TError = BackorderConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endBackorder>>, TError,EndBackorderMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof endBackorder>>, TError,EndBackorderMutationVariables, TContext> => {
+
+const mutationKey = getEndBackorderMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof endBackorder>>, EndBackorderMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  endBackorder(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EndBackorderMutationResult = NonNullable<Awaited<ReturnType<typeof endBackorder>>>
+    export type EndBackorderMutationBody = BackorderEndRequest
+    export type EndBackorderMutationError = BackorderConflict | ProblemResponse
+    export type EndBackorderMutationVariables = {id: number;data: BackorderEndRequest}
+
+    /**
+ * All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer. 404 backorder_not_found also for one of another shop. 422 names the fields
+ * @summary Say that no receipt will bring in what was sold before it was here
+ */
+export const useEndBackorder = <TError = BackorderConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof endBackorder>>, TError,EndBackorderMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof endBackorder>>,
+        TError,
+        EndBackorderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEndBackorderMutationOptions(options), queryClient);
+    }
+    export type listBackorderEndsResponse200 = {
+  data: BackorderEndPage
+  status: 200
+}
+
+export type listBackorderEndsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listBackorderEndsResponseSuccess = (listBackorderEndsResponse200) & {
+  headers: Headers;
+};
+export type listBackorderEndsResponseError = (listBackorderEndsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listBackorderEndsResponse = (listBackorderEndsResponseSuccess | listBackorderEndsResponseError)
+
+export const getListBackorderEndsUrl = (params?: ListBackorderEndsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/backorder-ends?${stringifiedParams}` : `/api/backorder-ends`
+}
+
+/**
+ * @summary What people of this shop said that no receipt will bring in, and what they took back of that, the newest first
+ */
+export const listBackorderEnds = async (params?: ListBackorderEndsParams, options?: RequestInit): Promise<listBackorderEndsResponse> => {
+
+  const res = await fetch(getListBackorderEndsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listBackorderEndsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listBackorderEndsResponse
+}
+
+
+
+
+
+export const getListBackorderEndsQueryKey = (params?: ListBackorderEndsParams,) => {
+    const queryKey = [
+    `/api/backorder-ends`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listBackorderEnds>>, ProblemResponse>;
+    }
+
+
+export const getListBackorderEndsQueryOptions = <TData = Awaited<ReturnType<typeof listBackorderEnds>>, TError = ProblemResponse>(params?: ListBackorderEndsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListBackorderEndsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listBackorderEnds>>> = ({ signal }) => listBackorderEnds(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> }
+}
+
+export type ListBackorderEndsQueryResult = NonNullable<Awaited<ReturnType<typeof listBackorderEnds>>>
+export type ListBackorderEndsQueryError = ProblemResponse
+
+
+/** @summary What people of this shop said that no receipt will bring in, and what they took back of that, the newest first */
+export function useListBackorderEnds<TData = Awaited<ReturnType<typeof listBackorderEnds>>, TError = ProblemResponse>(
+ params: undefined |  ListBackorderEndsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBackorderEnds>>,
+          TError,
+          Awaited<ReturnType<typeof listBackorderEnds>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> }
+/** @summary What people of this shop said that no receipt will bring in, and what they took back of that, the newest first */
+export function useListBackorderEnds<TData = Awaited<ReturnType<typeof listBackorderEnds>>, TError = ProblemResponse>(
+ params?: ListBackorderEndsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBackorderEnds>>,
+          TError,
+          Awaited<ReturnType<typeof listBackorderEnds>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> }
+/** @summary What people of this shop said that no receipt will bring in, and what they took back of that, the newest first */
+export function useListBackorderEnds<TData = Awaited<ReturnType<typeof listBackorderEnds>>, TError = ProblemResponse>(
+ params?: ListBackorderEndsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> }
+/** @summary What people of this shop said that no receipt will bring in, and what they took back of that, the newest first */
+export function useListBackorderEnds<TData = Awaited<ReturnType<typeof listBackorderEnds>>, TError = ProblemResponse>(
+ params?: ListBackorderEndsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBackorderEnds>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> } {
+
+  const queryOptions = getListBackorderEndsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBackorderEnds>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type undoBackorderEndResponse200 = {
+  data: BackorderEnded
+  status: 200
+}
+
+export type undoBackorderEndResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type undoBackorderEndResponseSuccess = (undoBackorderEndResponse200) & {
+  headers: Headers;
+};
+export type undoBackorderEndResponseError = (undoBackorderEndResponseDefault) & {
+  headers: Headers;
+};
+
+export type undoBackorderEndResponse = (undoBackorderEndResponseSuccess | undoBackorderEndResponseError)
+
+export const getUndoBackorderEndUrl = (id: number,) => {
+
+
+
+
+  return `/api/backorder-ends/${id}/undo`
+}
+
+/**
+ * All of it at once, without what customers brought back since. Idempotency-Key as in endBackorder. 404 backorder_end_not_found also for one of another shop. 409, and nothing was recorded: nothing_to_undo: it was taken back before, or customers brought all of it back. request_reused and asked_before as in fillBackorder
+ * @summary Take back that no receipt will bring it in, so that it waits again
+ */
+export const undoBackorderEnd = async (id: number,
+    backorderEndUndo: BackorderEndUndo, options?: RequestInit): Promise<undoBackorderEndResponse> => {
+
+  const res = await fetch(getUndoBackorderEndUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(backorderEndUndo)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: undoBackorderEndResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as undoBackorderEndResponse
+}
+
+
+
+
+
+export const getUndoBackorderEndMutationKey = () => ['undoBackorderEnd'] as const;
+
+export const getUndoBackorderEndMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoBackorderEnd>>, TError,UndoBackorderEndMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof undoBackorderEnd>>, TError,UndoBackorderEndMutationVariables, TContext> => {
+
+const mutationKey = getUndoBackorderEndMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof undoBackorderEnd>>, UndoBackorderEndMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  undoBackorderEnd(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UndoBackorderEndMutationResult = NonNullable<Awaited<ReturnType<typeof undoBackorderEnd>>>
+    export type UndoBackorderEndMutationBody = BackorderEndUndo
+    export type UndoBackorderEndMutationError = ProblemResponse
+    export type UndoBackorderEndMutationVariables = {id: number;data: BackorderEndUndo}
+
+    /**
+ * All of it at once, without what customers brought back since. Idempotency-Key as in endBackorder. 404 backorder_end_not_found also for one of another shop. 409, and nothing was recorded: nothing_to_undo: it was taken back before, or customers brought all of it back. request_reused and asked_before as in fillBackorder
+ * @summary Take back that no receipt will bring it in, so that it waits again
+ */
+export const useUndoBackorderEnd = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoBackorderEnd>>, TError,UndoBackorderEndMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof undoBackorderEnd>>,
+        TError,
+        UndoBackorderEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUndoBackorderEndMutationOptions(options), queryClient);
     }

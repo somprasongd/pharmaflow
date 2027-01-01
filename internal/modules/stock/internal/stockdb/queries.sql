@@ -34,23 +34,24 @@ select b.id, b.ref, b.product_id, b.qty, b.why, b.claimed_lot, coalesce(b.box_ex
 from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) order by b.id;
 
 -- name: SoldLots :many
--- What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot, and dropped is what came back without one.
+-- What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot or ended without one, and dropped is what came back without one.
 -- Its last day is the first one that the seller said for any of the line, on the box or by a lot of that product here: nobody knows which of them came back. is_held: some of a lot that they said is kept apart now.
 select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped, false as is_held
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and (m.type = 'sale' or m.backorder_id is not null) group by m.ref, m.lot_id, l.exp_date having sum(m.qty_delta) <> 0 -- 0: all of it was undone
-union all select b.ref, 0, sum(o.qty)::integer, coalesce(min(least(b.box_expires_on, l.exp_date))::text, ''), stock.is_expired(min(least(b.box_expires_on, l.exp_date))), sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id), 0))::integer,
+union all select b.ref, 0, sum(o.qty + coalesce((select sum(case when d.undoes_id is not null then -d.qty else d.qty end) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and (d.kind <> 'returned' or d.undoes_id is not null)), 0))::integer,
+  coalesce(min(least(b.box_expires_on, l.exp_date))::text, ''), stock.is_expired(min(least(b.box_expires_on, l.exp_date))), sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and d.kind = 'returned'), 0))::integer,
   bool_or(exists (select from stock.stock_balance h where h.shop_id = l.shop_id and h.lot_id = l.id and h.status <> 'sellable' and h.qty > 0))
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot l on l.shop_id = b.shop_id and l.id = b.claimed_lot and l.product_id = b.product_id
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref order by 1, 2;
 
 -- name: FilledSince :many
--- What filled the backorders of these lines of bills, less what was taken back of that. known: how many of qty are of lots with a cost, and cost is of those, in satang. dropped: what came back without a lot.
+-- What filled the backorders of these lines of bills, less what was taken back of that. known: how many of qty are of lots with a cost, and cost is of those, in satang. dropped: what came back without a lot. What ended without one is in none of them, so nobody takes its cost for known.
 select b.ref, coalesce(sum(f.qty), 0)::integer as qty, coalesce(sum(f.known), 0)::integer as known, coalesce(trim_scale(sum(f.cost))::text, '0')::text as cost, coalesce(sum(d.qty), 0)::integer as dropped
 from stock.backorder b
   cross join lateral (select -sum(m.qty_delta) as qty, -sum(m.qty_delta) filter (where l.unit_cost is not null) as known, -sum(m.qty_delta * l.unit_cost) as cost
     from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id where m.shop_id = b.shop_id and m.backorder_id = b.id) f
-  cross join lateral (select sum(p.qty) as qty from stock.backorder_drop p where p.shop_id = b.shop_id and p.backorder_id = b.id) d
+  cross join lateral (select sum(p.qty) as qty from stock.backorder_drop p where p.shop_id = b.shop_id and p.backorder_id = b.id and p.kind = 'returned') d
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref;
 
 -- name: ReadBackorder :many
@@ -61,9 +62,12 @@ from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and 
 where b.shop_id = sqlc.arg(shop)::bigint and b.id = sqlc.arg(id);
 
 -- name: OpenBackorders :many
--- What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then.
-select b.id, b.ref, b.product_id, o.qty, coalesce(b.claimed_lot, 0)::bigint as claimed from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
-where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) and o.qty > 0 order by b.why <> 'short', b.id;
+-- What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then. After that what ended and did not come back, with the row that ended it, or 0.
+select b.id, b.ref, b.product_id, x.qty, coalesce(b.claimed_lot, 0)::bigint as claimed, coalesce(x.ended, 0)::bigint as ended from stock.backorder b cross join lateral (
+  select o.qty, null::bigint as ended from stock.backorder_left o where o.shop_id = b.shop_id and o.backorder_id = b.id
+  union all select e.qty - coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = e.shop_id and d.backorder_id = e.backorder_id and d.undoes_id = e.id), 0)::integer, e.id
+  from stock.backorder_drop e where e.shop_id = b.shop_id and e.backorder_id = b.id and e.kind in ('not_coming', 'counted')) x
+where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) and x.qty > 0 order by x.ended nulls first, b.why <> 'short', b.id;
 
 -- name: WaitingFor :many
 -- What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not, and undone_lots: those lots. An empty text: not known.
@@ -134,7 +138,7 @@ mine as (select m.backorder_id, max(m.id) as last from stock.stock_movement m wh
 then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, coalesce((select max(c.created_at) from came c), sqlc.narg(at)::timestamptz) as at)
 select count(*) filter (where x.open = 0 and x.is_mine) as closed, count(*) filter (where x.open > 0) as still_open, count(*) filter (where x.open > 0 and x.is_mine) as partly
 from (select (n.backorder_id is not null)::boolean as is_mine, b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id and m.id <= t.last), 0)
-    - coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= t.at), 0) as open
+    + coalesce((select sum(d.left_delta) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= t.at), 0) as open
   from stock.backorder b cross join then_ t left join mine n on n.backorder_id = b.id
   where b.shop_id = sqlc.arg(shop)::bigint and (b.product_id in (select c.product_id from came c) or b.product_id = any (sqlc.arg(others)::bigint[])) and (b.created_at <= t.at or n.backorder_id is not null)) x;
 
@@ -195,14 +199,33 @@ select l.product_id from stock.stock_movement m join stock.lot l on l.shop_id = 
 union select b.product_id from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]);
 
 -- name: DropBackorder :exec
-insert into stock.backorder_drop (backorder_id, qty, apart, ref, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(apart)::integer, sqlc.arg(ref), sqlc.narg(by));
+insert into stock.backorder_drop (backorder_id, qty, apart, ref, undoes_id, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(apart)::integer, sqlc.arg(ref)::text, nullif(sqlc.arg(ended)::bigint, 0), sqlc.narg(by));
+
+-- name: FindEnd :one
+select d.id, d.kind, d.backorder_id, d.qty, coalesce(d.undoes_id, 0)::bigint as undoes, coalesce(d.reason, '')::text as reason, d.created_at from stock.backorder_drop d where d.shop_id = sqlc.arg(shop)::bigint and d.event_id = sqlc.arg(event);
+
+-- name: AddEnd :one
+-- No row: this shop has another one with this event.
+insert into stock.backorder_drop (backorder_id, qty, kind, undoes_id, event_id, reason, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(kind), sqlc.narg(undoes), sqlc.arg(event), sqlc.arg(reason)::text, sqlc.narg(by))
+on conflict (shop_id, event_id) do nothing returning id, created_at;
+
+-- name: ListEnds :many
+-- What people ended of backorders and took back, the newest first. left: what would wait again if somebody took it back now. total: of all that the filters let through.
+select d.id, d.backorder_id, b.product_id, b.sold_at, d.qty, d.reason::text as reason, d.undoes_id, d.created_at, d.created_by::bigint as created_by, count(*) over () as total,
+  (case when d.kind = 'not_coming' then d.qty - coalesce((select sum(u.qty) from stock.backorder_drop u where u.shop_id = d.shop_id and u.backorder_id = d.backorder_id and u.undoes_id = d.id), 0) else 0 end)::integer as left
+from stock.backorder_drop d join stock.backorder b on b.shop_id = d.shop_id and b.id = d.backorder_id
+where d.shop_id = sqlc.arg(shop)::bigint and d.kind in ('not_coming', 'waits_again') and (sqlc.narg(id)::bigint is null or d.id = sqlc.narg(id)::bigint) and (sqlc.narg(before)::bigint is null or d.id < sqlc.narg(before)::bigint)
+  and (sqlc.narg(by)::bigint is null or d.created_by = sqlc.narg(by)::bigint) and d.created_at >= coalesce(sqlc.narg(since)::timestamptz, '-infinity') and d.created_at < coalesce(sqlc.narg(until)::timestamptz, 'infinity')
+order by d.id desc limit sqlc.arg(most)::integer;
 
 -- name: CameBackApart :many
 -- What ever came back without a lot of the products that these lines brought in, and may not be sold, the first in front. Not known is as not checked. Of a lot that is kept apart the stock counts it there already.
-select d.id, b.product_id, coalesce(d.apart, d.qty)::bigint as qty, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on, d.created_at
+-- No receipt brings in what somebody had ended, so that counts only once they took the end back, and from then on: what a receipt said before stays.
+select d.id, b.product_id, coalesce(d.apart, d.qty)::bigint as qty, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on, greatest(d.created_at, u.created_at)::timestamptz as created_at
 from stock.backorder b join stock.backorder_drop d on d.shop_id = b.shop_id and d.backorder_id = b.id
-where b.shop_id = sqlc.arg(shop)::bigint and coalesce(d.apart, d.qty) > 0 and b.why <> 'lot_held' and b.product_id in (select l.product_id from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
-  where m.shop_id = b.shop_id and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive') order by d.created_at, d.id;
+  left join stock.backorder_drop u on u.shop_id = d.shop_id and u.undoes_id = d.undoes_id and u.kind = 'waits_again'
+where b.shop_id = sqlc.arg(shop)::bigint and d.kind = 'returned' and (d.undoes_id is null or u.id is not null) and coalesce(d.apart, d.qty) > 0 and b.why <> 'lot_held' and b.product_id in (select l.product_id from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+  where m.shop_id = b.shop_id and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive') order by 5, d.id;
 
 -- name: LotsCameSince :many
 -- The lots of these products that came in since a time, the first in front. qty: for sale right after that, without what went to backorders and what was kept apart at once. voided: the movement that took it out again, or 0. Who moves a product waits for its lock, so what came later has a higher number.
