@@ -401,8 +401,8 @@ insert into sale.sale_check (sale_id, return_id, line_id, why, qty) select sqlc.
 from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i;
 
 -- name: ReturnedToLots :many
--- How many of each line of a bill came back into these lots.
-select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::bigint as qty from sale.sale_return_line t where t.shop_id = sqlc.arg(shop)::bigint and t.lot_id = any (sqlc.arg(lots)::bigint[]) group by t.line_id, t.lot_id;
+-- How many of each of these lines came back into these lots. Devices that had no server may have taken back more than a line ever had, so the sum is cut to what the column of a line holds.
+select t.line_id, t.lot_id::bigint as lot_id, least(sum(t.qty_base), 2147483647)::integer as qty from sale.sale_return_line t where t.shop_id = sqlc.arg(shop)::bigint and t.line_id = any (sqlc.arg(lines)::bigint[]) and t.lot_id = any (sqlc.arg(lots)::bigint[]) group by t.line_id, t.lot_id;
 
 -- name: ReturnedWithoutLot :many
 -- What came back of each line while its device had no server, and had no lot then, so it is in no line of a return.

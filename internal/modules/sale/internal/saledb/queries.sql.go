@@ -2978,23 +2978,24 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 }
 
 const returnedToLots = `-- name: ReturnedToLots :many
-select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::bigint as qty from sale.sale_return_line t where t.shop_id = $1::bigint and t.lot_id = any ($2::bigint[]) group by t.line_id, t.lot_id
+select t.line_id, t.lot_id::bigint as lot_id, least(sum(t.qty_base), 2147483647)::integer as qty from sale.sale_return_line t where t.shop_id = $1::bigint and t.line_id = any ($2::bigint[]) and t.lot_id = any ($3::bigint[]) group by t.line_id, t.lot_id
 `
 
 type ReturnedToLotsParams struct {
-	Shop int64
-	Lots []int64
+	Shop  int64
+	Lines []int64
+	Lots  []int64
 }
 
 type ReturnedToLotsRow struct {
 	LineID int64
 	LotID  int64
-	Qty    int64
+	Qty    int32
 }
 
-// How many of each line of a bill came back into these lots.
+// How many of each of these lines came back into these lots. Devices that had no server may have taken back more than a line ever had, so the sum is cut to what the column of a line holds.
 func (q *Queries) ReturnedToLots(ctx context.Context, arg ReturnedToLotsParams) ([]ReturnedToLotsRow, error) {
-	rows, err := q.db.Query(ctx, returnedToLots, arg.Shop, arg.Lots)
+	rows, err := q.db.Query(ctx, returnedToLots, arg.Shop, arg.Lines, arg.Lots)
 	if err != nil {
 		return nil, err
 	}

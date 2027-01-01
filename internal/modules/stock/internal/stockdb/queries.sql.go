@@ -1892,7 +1892,7 @@ func (q *Queries) SoldLots(ctx context.Context, arg SoldLotsParams) ([]SoldLotsR
 }
 
 const takenBySameLines = `-- name: TakenBySameLines :many
-select m.ref, m.lot_id, coalesce(m.backorder_id, 0)::bigint as backorder, coalesce(m.filled_by, '')::text as filled_by, (-sum(m.qty_delta))::bigint as qty
+select m.ref, m.lot_id, coalesce(m.backorder_id, 0)::bigint as backorder, coalesce(m.filled_by, '')::text as filled_by, (-sum(m.qty_delta))::integer as qty
 from stock.stock_movement m where m.shop_id = $1::bigint and m.lot_id = any ($2::bigint[]) and (m.type = 'sale' or m.backorder_id is not null)
   and exists (select from stock.stock_movement f where f.shop_id = m.shop_id and f.lot_id = m.lot_id and f.ref = m.ref and f.backorder_id is not null)
 group by m.ref, m.lot_id, m.backorder_id, m.filled_by having sum(m.qty_delta) <> 0 order by 1, 2, 3, 4
@@ -1908,7 +1908,7 @@ type TakenBySameLinesRow struct {
 	LotID     int64
 	Backorder int64
 	FilledBy  string
-	Qty       int64
+	Qty       int32
 }
 
 // What each line of a bill that filled a backorder from one of these lots took of that lot in all, less what was undone. Backorder 0: when the bill came.

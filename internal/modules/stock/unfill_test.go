@@ -13,12 +13,12 @@ import (
 const undone = "select concat_ws(' ', ref, lot_id, status, qty_delta, backorder_id, filled_by, reason, created_by) from stock.stock_movement where type = 'void' and backorder_id is not null order by id"
 
 // undoing is a stock for which back is what customers brought back.
-func undoing(t *testing.T) (s *Service, pool *pgxpool.Pool, back map[TookFrom]int64) {
+func undoing(t *testing.T) (s *Service, pool *pgxpool.Pool, back map[TookFrom]int32) {
 	t.Helper()
 	s, pool = setup(t)
-	back = map[TookFrom]int64{}
-	return s.Undoing(func(context.Context, db.Reader, []int64) (map[TookFrom]int64, error) {
-		all := map[TookFrom]int64{}
+	back = map[TookFrom]int32{}
+	return s.Undoing(func(context.Context, db.Reader, []string, []int64) (map[TookFrom]int32, error) {
+		all := map[TookFrom]int32{}
 		for of, n := range back {
 			all[of] = n
 		}
@@ -27,10 +27,10 @@ func undoing(t *testing.T) (s *Service, pool *pgxpool.Pool, back map[TookFrom]in
 }
 
 // brings is a customer who brings back some of a line that came from a lot.
-func (s *Service) brings(t *testing.T, back map[TookFrom]int64, document, line int, lot int64, to Status, qty int32) {
+func (s *Service) brings(t *testing.T, back map[TookFrom]int32, document, line int, lot int64, to Status, qty int32) {
 	t.Helper()
 	equal(t, "brought back", s.move(t, owner, Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", document), Type: Return, Lot: lot, To: to, Qty: qty, Reason: "สมมติ"}), "<nil>")
-	back[TookFrom{out(line, 1, 1).Ref, lot}] += int64(qty)
+	back[TookFrom{out(line, 1, 1).Ref, lot}] += qty
 }
 
 // voids says first what it would do, and then does it.

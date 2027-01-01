@@ -14,8 +14,8 @@ type TookFrom struct {
 	Lot int64
 }
 
-// CameBack gives how many customers brought back into these lots, whatever the caller of the request may see. What never came back has no entry.
-type CameBack func(ctx context.Context, r db.Reader, lots []int64) (map[TookFrom]int64, error)
+// CameBack gives how many of these lines of bills customers brought back into these lots, whatever the caller of the request may see. What never came back has no entry.
+type CameBack func(ctx context.Context, r db.Reader, refs []string, lots []int64) (map[TookFrom]int32, error)
 
 // unfill is some of a lot that goes back from a backorder, which waits for it again. by filled it, as Fill.By.
 type unfill struct {
@@ -33,7 +33,11 @@ func (s *Service) canUnfill(ctx context.Context, r db.Reader, lots []int64) (all
 	} else if s.back == nil {
 		return nil, errors.New("stock: nobody can say what customers brought back, see Undoing")
 	}
-	back, err := s.back(ctx, r, lots)
+	refs := []string{}
+	for _, row := range rows {
+		refs = append(refs, row.Ref)
+	}
+	back, err := s.back(ctx, r, refs, lots)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +45,7 @@ func (s *Service) canUnfill(ctx context.Context, r db.Reader, lots []int64) (all
 		of := TookFrom{row.Ref, row.LotID}
 		some := min(row.Qty, back[of])
 		if back[of] -= some; row.Backorder != 0 && row.Qty > some {
-			all = append(all, unfill{row.Backorder, row.LotID, row.FilledBy, int32(row.Qty - some)})
+			all = append(all, unfill{row.Backorder, row.LotID, row.FilledBy, row.Qty - some})
 		}
 	}
 	return all, nil

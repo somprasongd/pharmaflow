@@ -222,6 +222,22 @@ func TestReturnAfterTheReceiptIsVoided(t *testing.T) {
 	equal(t, "BUY-04/S63 a screen from before", s.gives(t, till, 2, 4, asks(1000, back(1, 2, 1, sellable))), "returned_too_many 1")
 }
 
+func TestMoreCameBackThanALineHolds(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 1, 9, nil, nil)
+	s.record(t, till, 1, bill(1, pieces(1, 3)))
+	s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, sellable)))
+	s.run(t, `alter table sale.sale_return_line disable trigger user;
+		insert into sale.sale_return_line (shop_id, return_id, line_id, lot_id, qty_base, condition, amount) select shop_id, return_id, line_id, lot_id, 2147483647, 'unchecked', 0 from sale.sale_return_line`)
+	if err := s.db.Read(t.Context(), till, func(ctx context.Context, r db.Reader) error {
+		got, err := CameBack(ctx, r, []string{refOf(1)}, []int64{1})
+		equal(t, "BUY-04/S26", body(got[stock.TookFrom{Ref: refOf(1), Lot: 1}]), "2147483647")
+		return err
+	}); err != nil {
+		t.Error("BUY-04/S26 ", err)
+	}
+}
+
 func TestReturnAtOnceWithVoiding(t *testing.T) {
 	online := func(s shop) string { return s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, sellable))) }
 	offline := func(s shop) string {

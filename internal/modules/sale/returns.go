@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"math/big"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
@@ -170,9 +172,17 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 }
 
 // CameBack is for the module of the stock (stock.CameBack), which undoes what filled a backorder. It is a number, so it does not matter who asks.
-func CameBack(ctx context.Context, r db.Reader, lots []int64) (map[stock.TookFrom]int64, error) {
-	rows, err := saledb.New(r).ReturnedToLots(ctx, saledb.ReturnedToLotsParams{Shop: r.Actor().Shop, Lots: lots})
-	all := map[stock.TookFrom]int64{}
+func CameBack(ctx context.Context, r db.Reader, refs []string, lots []int64) (map[stock.TookFrom]int32, error) {
+	lines := []int64{}
+	for _, ref := range refs {
+		line, err := strconv.ParseInt(strings.TrimPrefix(ref, refOfLine), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	rows, err := saledb.New(r).ReturnedToLots(ctx, saledb.ReturnedToLotsParams{Shop: r.Actor().Shop, Lines: lines, Lots: lots})
+	all := map[stock.TookFrom]int32{}
 	for _, row := range rows {
 		all[stock.TookFrom{Ref: refOf(row.LineID), Lot: row.LotID}] = row.Qty
 	}

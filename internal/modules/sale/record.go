@@ -237,7 +237,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 }
 
 // refOf is what the stock calls a line of a bill.
-func refOf(line int64) string { return fmt.Sprintf("sale.sale_line:%d", line) }
+func refOf(line int64) string { return fmt.Sprint(refOfLine, line) }
+
+const refOfLine = "sale.sale_line:"
 
 // again answers for an event that this shop has already, and keeps what came now when it is not the same bill.
 func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, others []int64, by proof) (Recorded, error) {

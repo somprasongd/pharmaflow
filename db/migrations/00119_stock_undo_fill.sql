@@ -6,12 +6,8 @@ alter table stock.stock_movement
   drop constraint stock_movement_fills,
   add constraint stock_movement_fills check ((backorder_id is null) = (filled_by is null) and (backorder_id is null or type = 'sale' or type = 'void' and qty_delta > 0 and status = 'sellable'));
 
--- What came back into a lot is read before its receipt is voided.
-create index sale_return_line_of_lot on sale.sale_return_line (shop_id, lot_id) where lot_id is not null;
-
 -- +goose Down
 -- Refused while something was undone: the version before would count it as filled.
-drop index sale.sale_return_line_of_lot;
 alter table stock.stock_movement
   drop constraint stock_movement_fills,
   add constraint stock_movement_fills check ((backorder_id is null) = (filled_by is null) and (backorder_id is null or type = 'sale'));

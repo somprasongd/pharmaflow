@@ -45,14 +45,14 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool) {
 }
 
 // cameBack goes by movements that name the line of the bill itself: there are no bills here.
-func cameBack(ctx context.Context, r db.Reader, lots []int64) (map[stock.TookFrom]int64, error) {
-	all := map[stock.TookFrom]int64{}
+func cameBack(ctx context.Context, r db.Reader, _ []string, lots []int64) (map[stock.TookFrom]int32, error) {
+	all := map[stock.TookFrom]int32{}
 	found, err := r.Query(ctx, "select ref, lot_id, qty_delta from stock.stock_movement where type = 'return' and lot_id = any ($1)", lots)
 	if err != nil {
 		return nil, err
 	}
 	var of stock.TookFrom
-	var n int64
+	var n int32
 	_, err = pgx.ForEachRow(found, []any{&of.Ref, &of.Lot, &n}, func() error { all[of] += n; return nil })
 	return all, err
 }
