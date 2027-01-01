@@ -36,7 +36,7 @@ const button = (name: string) => {
 async function everything() {
   await mount(<Samples />)
   const shown = onThePage()
-  for (const name of ['กล่องไม่มีช่องกรอก', 'กล่องต้องกรอกเหตุผล', 'กล่องมีตัวเลือก', 'กล่องคืนสินค้า', 'แผงด้านซ้าย']) {
+  for (const name of ['กล่องไม่มีช่องกรอก', 'กล่องต้องกรอกเหตุผล', 'กล่องมีตัวเลือก', 'กล่องคืนสินค้า', 'กล่องแก้ข้อมูล', 'แผงด้านซ้าย']) {
     await click(button(name))
     shown.push(...onThePage())
     await press('Escape')

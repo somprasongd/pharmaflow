@@ -97,6 +97,19 @@ func (s *Service) has(t *testing.T, who db.Actor, all ...customerapi.CustomerAdd
 	}
 }
 
+func changed(version int32, name string, phone ...string) customerapi.CustomerChange {
+	in := customerapi.CustomerChange{Version: version, Name: name}
+	if len(phone) > 0 {
+		in.Phone = &phone[0]
+	}
+	return in
+}
+
+func (s *Service) changes(t *testing.T, who db.Actor, n int, in customerapi.CustomerChange) string {
+	t.Helper()
+	return said(t, s.change(t.Context(), who, pgtype.UUID{Bytes: key(n), Valid: true}, in))
+}
+
 func (s *Service) finds(t *testing.T, who db.Actor, q string) string {
 	t.Helper()
 	found, err := s.find(t.Context(), who, q)
@@ -152,21 +165,29 @@ func TestFindCustomers(t *testing.T) {
 	s, owner := setup(t)
 	s.has(t, here, asked(1, "ลูกค้าสมมติ ข Madeup", phone), asked(2, "ลูกค้าสมมติ ก"), asked(3, "ลูกค้าสมมติ ค", "0100012345"))
 	for q, want := range map[string]string{
-		"สมมติ":       "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
-		"สม มติข":     "ลูกค้าสมมติ ข Madeup 0001",
-		"MADE ลูกค้า": "ลูกค้าสมมติ ข Madeup 0001",
-		"00-0001":     "ลูกค้าสมมติ ข Madeup 0001",
-		"๑๒๓๔":        "ลูกค้าสมมติ ค 2345",
-		"ไม่มีคนนี้":  "",
-		"%%":          "invalid q",
-		"สม%ติ":       "",
-		"ก":           "invalid q",
-		"ก ":          "invalid q",
-		"123":         "invalid q",
-		"1-2-3":       "invalid q",
-		"":            "invalid q",
-		"--":          "invalid q",
-		"+66 10 001":  "ลูกค้าสมมติ ค 2345",
+		"สมมติ":           "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
+		"สม มติข":         "ลูกค้าสมมติ ข Madeup 0001",
+		"MADE ลูกค้า":     "ลูกค้าสมมติ ข Madeup 0001",
+		"000-000-0001":    "ลูกค้าสมมติ ข Madeup 0001",
+		"00-01":           "ลูกค้าสมมติ ข Madeup 0001",
+		"๒๓๔๕":            "ลูกค้าสมมติ ค 2345",
+		"1234":            "", // not at its end
+		"00012345":        "invalid q",
+		"00-0001":         "invalid q",
+		"000000001":       "", // all but one of its digits
+		"ก า":             "invalid q",
+		"ก า ข":           "invalid q",
+		"ก สมมติ":         "ลูกค้าสมมติ ก -, ลูกค้าสมมติ ข Madeup 0001, ลูกค้าสมมติ ค 2345",
+		"ไม่มีคนนี้":      "",
+		"%%":              "invalid q",
+		"สม%ติ":           "",
+		"ก":               "invalid q",
+		"ก ":              "invalid q",
+		"123":             "invalid q",
+		"1-2-3":           "invalid q",
+		"":                "invalid q",
+		"--":              "invalid q",
+		"+66 10 001 2345": "ลูกค้าสมมติ ค 2345",
 	} {
 		equal(t, "CUS-01/S5 "+q, s.finds(t, here, q), want)
 	}
@@ -179,6 +200,29 @@ func TestFindCustomers(t *testing.T) {
 		found, err := s.find(t.Context(), here, "คนที่")
 		equal(t, "CUS-01/S5 no more than 20", fmt.Sprint(len(found.Customers), found.IsMore, err), fmt.Sprint(20, more, nil))
 	}
+}
+
+// The same as in web/src/features/customer/phone.test.ts.
+func TestOnePhone(t *testing.T) {
+	for typed, want := range map[string]string{
+		"080-000-0000": "0800000000", "+66 80 000 0000": "0800000000", "+66 (0)80 000 0000": "0800000000", "66800000000": "0800000000", "660800000000": "0800000000",
+		"0066 80 000 0000": "0800000000", "๘๐๐๐๐๐๐๐๐": "0800000000", "6620000000": "020000000", "006620000000": "020000000", "660000000": "0660000000",
+		"66100000000": "66100000000", "6680000000": "6680000000", "200000000": "200000000", "080000000": "080000000", "+1 200 000 0000": "12000000000", "+685 000000": "685000000",
+	} {
+		digits, isAbroad, ok := digitsOf(typed)
+		equal(t, "CUS-01/S23 "+typed, fmt.Sprintf("%s %t", phoneOf(digits, isAbroad), ok), want+" true")
+	}
+	s, owner := setup(t)
+	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", "66800000000"), asked(2, "ลูกค้าสมมติ ข", "+685 000000"))
+	for q, want := range map[string]string{
+		"0800000000": "ลูกค้าสมมติ ก 0000", "800000000": "ลูกค้าสมมติ ก 0000", "0066800000000": "ลูกค้าสมมติ ก 0000", "+66800000000": "ลูกค้าสมมติ ก 0000",
+		"+685000000": "ลูกค้าสมมติ ข 0000", "685000000": "ลูกค้าสมมติ ข 0000", "0685000000": "",
+	} {
+		equal(t, "CUS-01/S23 found by "+q, s.finds(t, here, q), want)
+	}
+	equal(t, "CUS-01/S23 as the file shows it", s.changes(t, here, 2, changed(1, "คนใหม่สมมติ", "685000000")), "")
+	equal(t, "CUS-01/S23 one of Thailand after all", s.changes(t, here, 2, changed(2, "คนใหม่สมมติ", "0685000000")), "")
+	equal(t, "CUS-01/S23 what it was", rows(t, owner, before+" desc"), "2 คนใหม่สมมติ 685000000 1, 2 ลูกค้าสมมติ ข 685000000 1")
 }
 
 func TestOfTheLegalEntity(t *testing.T) {
@@ -201,6 +245,9 @@ func TestOfTheLegalEntity(t *testing.T) {
 	change(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (2, 2, 'view-customers', false)")
 	for n, name := range map[int]string{1: "ลูกค้าสมมติ ก", 2: "ลูกค้าสมมติ ข"} {
 		equal(t, "CUS-01/S7 taken away after the request was let in, with a file and without", s.add(t.Context(), branch, asked(n, name)), org.ErrForbidden)
+		_, err := s.open(t.Context(), branch, pgtype.UUID{Bytes: key(n), Valid: true})
+		equal(t, "CUS-01/S7 nor opened", err, org.ErrForbidden)
+		equal(t, "CUS-01/S7 nor found", s.finds(t, branch, name), "forbidden")
 	}
 }
 
@@ -229,11 +276,76 @@ func TestOpenCustomer(t *testing.T) {
 	}
 }
 
+const before = `select concat_ws(' ', customer_id, name, coalesce(phone, '-'), created_by) from customer.customer_change order by id`
+
+func TestChangeCustomer(t *testing.T) {
+	s, owner := setup(t)
+	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", phone), asked(2, "ลูกค้าสมมติ ข", "0000000002"))
+	equal(t, "CUS-01/S16 by another branch, to a phone that another file has", s.changes(t, branch, 1, changed(1, " คนใหม่สมมติ ", "000-000-0002")), "")
+	equal(t, "CUS-01/S16 a phone that is not known any more", s.changes(t, here, 1, changed(2, "คนใหม่สมมติ")), "")
+	equal(t, "CUS-01/S16 found by what it is now", s.finds(t, here, "คนใหม่"), "คนใหม่สมมติ -")
+	equal(t, "CUS-01/S16 not by what it was", s.finds(t, here, "สมมติก"), "")
+	equal(t, "CUS-01/S16 nor by the phone", s.finds(t, here, phone), "")
+	one, err := s.open(t.Context(), here, pgtype.UUID{Bytes: key(1), Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := []string{}
+	for _, each := range one.Changes {
+		was = append(was, each.Name, *each.Phone, *each.ChangedBy)
+	}
+	equal(t, "CUS-01/S16 what it was, the last one first", was, []string{"คนใหม่สมมติ", "0000000002", "สมมติ เจ้าของ", "ลูกค้าสมมติ ก", phone, "สมมติ ผู้ช่วย"})
+	equal(t, "CUS-01/S16 the file", fmt.Sprint(one.Name, one.Phone == nil, one.Version, one.HasOlderChanges, time.Since(one.Changes[0].ChangedAt) < time.Hour), fmt.Sprint("คนใหม่สมมติ", true, 3, false, true))
+	equal(t, "CUS-01/S16 the rules of adding", s.changes(t, here, 1, changed(3, "000-000-0001", "12")), "invalid name phone")
+
+	equal(t, "CUS-01/S17 from what was there before", s.changes(t, here, 1, changed(2, "คนใหม่สมมติ", phone)), "changed")
+	for _, in := range []customerapi.CustomerChange{changed(3, "คนใหม่สมมติ"), changed(2, "คนใหม่สมมติ", " - ")} { // nothing differs, and sent again
+		equal(t, "CUS-01/S17 as it is already", s.changes(t, here, 1, in), "")
+	}
+	equal(t, "CUS-01/S17 no more than two changes", rows(t, owner, before), "1 ลูกค้าสมมติ ก 0000000001 2, 1 คนใหม่สมมติ 0000000002 1")
+	equal(t, "CUS-01/S18 which fields, and no values", rows(t, owner, `select concat_ws(' ', entity, staff_id, coalesce(before, after)::text, array_to_string(other_columns, '+')) from platform.audit_log where action = 'customer.changed' order by id`),
+		"customer.customer 2 name+name_key+phone, customer.customer 1 phone")
+	if Sentences[customerChanged] == "" {
+		t.Error("CUS-01/S18 no sentence")
+	}
+
+	change(t, owner, `insert into customer.customer_change (legal_entity_id, customer_id, name) select 1, 2, 'สมมติ ' || n from generate_series(1, 51) n`)
+	two, err := s.open(t.Context(), here, pgtype.UUID{Bytes: key(2), Valid: true})
+	equal(t, "CUS-01/S16 the last 50, by nobody that is known", fmt.Sprint(len(two.Changes), two.HasOlderChanges, two.Changes[0].Name, two.Changes[0].ChangedBy == nil, err), fmt.Sprint(50, true, "สมมติ 51", true, nil))
+}
+
+func TestChangeAtOnce(t *testing.T) {
+	s, owner := setup(t)
+	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", phone))
+	err := dbtest.Meanwhile(t, owner, "update customer.customer set name = 'คนแรกสมมติ', version = version + 1", func() error {
+		return s.change(t.Context(), here, pgtype.UUID{Bytes: key(1), Valid: true}, changed(1, "คนหลังสมมติ", phone))
+	})
+	equal(t, "CUS-01/S17 the one who came after", said(t, err), "changed")
+	equal(t, "CUS-01/S17 the first one stays", s.finds(t, here, phone), "คนแรกสมมติ 0001")
+	equal(t, "CUS-01/S17", rows(t, owner, "select name from customer.customer_change"), "ลูกค้าสมมติ ก")
+}
+
+func TestWhoMayChange(t *testing.T) {
+	s, owner := setup(t)
+	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", phone))
+	for n := range 2 { // 1 has a file, and 2 has none
+		for _, in := range []customerapi.CustomerChange{changed(1, "คนใหม่สมมติ"), changed(9, "คนใหม่สมมติ"), changed(1, "ลูกค้าสมมติ ก", phone)} {
+			equal(t, "CUS-01/S19 another legal entity, with a file and without", s.changes(t, others, n+1, in), "customer_not_found")
+		}
+	}
+	change(t, owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (2, 2, 'view-customers', false)")
+	for n := range 2 {
+		equal(t, "CUS-01/S19 taken away after the request was let in, with a file and without", s.changes(t, branch, n+1, changed(9, "คนใหม่สมมติ")), "forbidden")
+	}
+	equal(t, "CUS-01/S19 nothing changed", rows(t, owner, files)+rows(t, owner, before), "1 ลูกค้าสมมติ ก 0000000001 1 1 1 1 1")
+}
+
 func TestServerOnlyAdds(t *testing.T) {
 	s, owner := setup(t)
 	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", phone))
 	for _, sql := range []string{
-		"update customer.customer set name = 'x'", "delete from customer.customer", "update customer.customer_access set revoked_at = now()", "delete from customer.customer_access",
+		"update customer.customer set key = gen_random_uuid()", "update customer.customer set created_by = 2", "delete from customer.customer", "update customer.customer_access set revoked_at = now()", "delete from customer.customer_access",
+		"insert into customer.customer_change (legal_entity_id, customer_id, name) values (1, 1, 'x')", "update customer.customer_change set name = 'x'", "delete from customer.customer_change",
 		"insert into customer.customer_access (legal_entity_id, customer_id, owner_entity_id) values (2, 1, 1)",
 	} {
 		err := dbtest.Write(t, s.db, here, func(ctx context.Context, tx *db.Tx) error {
@@ -244,7 +356,7 @@ func TestServerOnlyAdds(t *testing.T) {
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "42501") {
-			t.Errorf("CUS-01/S9 %s: %v", sql, err)
+			t.Errorf("CUS-01/S9 CUS-01/S18 %s: %v", sql, err)
 		}
 	}
 	if err := dbtest.Exec(t, owner, "insert into customer.customer_access (legal_entity_id, customer_id, owner_entity_id) values (2, 1, 1)"); db.Violated(err) != "customer_access_of_owner" {
