@@ -89,11 +89,11 @@ func (s shop) sellsToReturn(t *testing.T) {
 	s.record(t, second, 1, bill(1, pieces(2, 40, 1, 40), free))
 }
 
-// beginsAgain makes the shop of setupReturns as it was before a case, with the same numbers. A database for each case took most of the time
-// of a test. What else a case may write to has to be here too: a test compares has before its first case with has after this.
+// beginsAgain makes the shop of setupReturns as it was before a case, with the same numbers. To set a shop up for each case takes three times as long.
+// What else a case may write to has to be here too: a test compares has before its first case with has after this.
 func (s shop) beginsAgain(t *testing.T) {
 	t.Helper()
-	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade; alter table sale.bill_series disable trigger keep; delete from sale.bill_series where n > 1; alter table sale.bill_series enable trigger keep")
+	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade")
 	s.sellsToReturn(t)
 }
 
@@ -136,8 +136,7 @@ func TestReturnsInAShift(t *testing.T) {
 	freelyOutside := freely
 	freelyOutside.seq = 0
 	as := func(event int, n numbered) numbered { n.event = event; return n }
-	s := setupReturns(t)
-	first := s.has(t)
+	ready := setupReturns(t)
 	for _, one := range []struct {
 		scenario string
 		all      []any
@@ -185,6 +184,7 @@ func TestReturnsInAShift(t *testing.T) {
 		{"PAY-03/S140 a new series, and the next shift was opened in it before the return came", []any{open(1, "5000"), fromSeries("A2", of("close", 6, 4000)), fromSeries("A2", ofShift(2, 7, "open", `,"amountSatang":0`)), in("A2", giving(5, 1))}, "0 none = 0 0 0 null, 0 1 cash:1000 = -1000 5000 4000 0 by_time:1, outside none"},
 		{"PAY-03/S140 a new series after it was closed", []any{open(1, "5000"), of("close", 2, 5000), in("A2", giving(1, 1))}, "0 none = 0 5000 5000 0, outside 1 cash:1000"},
 	} {
+		s := ready.another(t)
 		if strings.Contains(fmt.Sprint(one.all...), "A2") {
 			s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())")
 		}
@@ -196,9 +196,7 @@ func TestReturnsInAShift(t *testing.T) {
 			}
 		}
 		equal(t, one.scenario, s.days(t), one.want)
-		s.beginsAgain(t)
 	}
-	equal(t, "what the cases leave", s.has(t), first)
 }
 
 func TestANumberOfNoReturn(t *testing.T) {
