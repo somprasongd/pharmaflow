@@ -34,7 +34,8 @@ const (
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerChanged: "แก้ชื่อหรือเบอร์ของลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า"}
+var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerChanged: "แก้ชื่อหรือเบอร์ของลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า",
+	customerMerged: "รวมแฟ้มลูกค้าซ้ำ", customerSplit: "แยกแฟ้มลูกค้าที่รวมไว้"}
 
 const (
 	longestName  = 200 // letters. The database has the same limits
@@ -158,7 +159,7 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 			return err
 		}
 		q := customerdb.New(tx)
-		if err := q.LockCustomer(ctx, key); err != nil {
+		if err := q.LockCustomers(ctx, []pgtype.UUID{key}); err != nil {
 			return err
 		}
 		now, err := q.ReadCustomer(ctx, key)
@@ -173,6 +174,8 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 			return errNoCustomer
 		case err != nil:
 			return err
+		case now.IntoKey.Valid: // the form shows this file, and not the one that it counts as
+			return mergedInto{errMerged, now.IntoKey.Bytes}
 		case isLike(now, name, phone): // also sent again, because the first answer was lost
 			return nil
 		case in.Version != now.Version:
@@ -219,7 +222,11 @@ func (s *Service) find(ctx context.Context, who db.Actor, typed string) (out cus
 		if row.Phone != nil {
 			*row.Phone = (*row.Phone)[len(*row.Phone)-endOfPhone:]
 		}
-		out.Customers = append(out.Customers, customerapi.CustomerInList{Key: row.Key.Bytes, Name: row.Name, PhoneEnd: row.Phone})
+		one := customerapi.CustomerInList{Key: row.Key.Bytes, Name: row.Name, PhoneEnd: row.Phone}
+		if row.FoundMerged {
+			one.FoundAs = &row.FoundName
+		}
+		out.Customers = append(out.Customers, one)
 	}
 	return out, nil
 }
@@ -230,15 +237,16 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
 			return err
 		}
-		row, err := customerdb.New(tx).ReadCustomer(ctx, key)
+		row, isMerged, err := readMain(ctx, tx, key)
 		if db.NoRow(err) {
 			return errNoCustomer
 		} else if err != nil {
 			return err
 		}
-		if out, err = fileOf(ctx, tx, key, row); err != nil {
+		if out, err = fileOf(ctx, tx, row); err != nil {
 			return err
 		}
+		out.IsMerged = isMerged
 		return audit.Event(ctx, tx, customerOpened, "", audit.Row{Table: "customer.customer", ID: row.ID})
 	})
 	if err != nil {
@@ -274,9 +282,13 @@ func ForDevice(ctx context.Context, r db.Reader, came []Came, since time.Time, m
 	return customerdb.New(r).CustomersForDevice(ctx, ask)
 }
 
-// fileOf is the file with what was in it before, and the names of who added and changed it.
-func fileOf(ctx context.Context, r db.Reader, key pgtype.UUID, row customerdb.ReadCustomerRow) (out customerapi.Customer, err error) {
+// fileOf is the file with what was in it before, those that were merged into it, and the names of who did that.
+func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (out customerapi.Customer, err error) {
 	before, err := customerdb.New(r).ReadChanges(ctx, customerdb.ReadChangesParams{ID: row.ID, Most: onFile + 1})
+	if err != nil {
+		return out, err
+	}
+	merged, err := customerdb.New(r).ListMerged(ctx, row.ID)
 	if err != nil {
 		return out, err
 	}
@@ -287,7 +299,7 @@ func fileOf(ctx context.Context, r db.Reader, key pgtype.UUID, row customerdb.Re
 		}
 		return names[staff]
 	}
-	out = customerapi.Customer{Key: key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy),
+	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy),
 		Changes: []customerapi.CustomerBefore{}, HasOlderChanges: len(before) > onFile}
 	for _, one := range before[:min(len(before), onFile)] {
 		was := customerapi.CustomerBefore{Name: one.Name, Phone: one.Phone, ChangedAt: one.CreatedAt.Time}
@@ -295,6 +307,9 @@ func fileOf(ctx context.Context, r db.Reader, key pgtype.UUID, row customerdb.Re
 			was.ChangedBy = nameOf(*one.CreatedBy)
 		}
 		out.Changes = append(out.Changes, was)
+	}
+	for _, m := range merged {
+		out.Merged = append(out.Merged, customerapi.MergedCustomer{MergeId: m.ID, Key: m.Key.Bytes, Name: m.Name, Phone: m.Phone, MergedAt: m.CreatedAt.Time, MergedBy: nameOf(m.CreatedBy), MainChanged: m.MainChanged})
 	}
 	return out, err
 }
