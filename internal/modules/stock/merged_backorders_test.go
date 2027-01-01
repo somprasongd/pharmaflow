@@ -258,3 +258,22 @@ func TestMergedAtOnce(t *testing.T) {
 	// 1 of line 2 and 20 of line 4 waited: 8 came back, and the receipts brought 8. What nobody needs stays in a lot.
 	equal(t, "BUY-04/S54 each once", rows(t, pool, "select sum(qty)::text from stock.backorder_left")+"|"+has(t, pool), "5|")
 }
+
+// The receipt does not wait for a merge that is not done, with the locks of one: it is as if it came before.
+func TestReceiptWhileSomebodyMerges(t *testing.T) {
+	s, pool, _ := twoUnits(t)
+	s.soldOn(t, "2026-03-10", out(1, 2, 3))
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := tx.Exec(t.Context(), "select from catalog.product where id = 1 for share; select from catalog.product where id = 2 for no key update; "+fmt.Sprintf(intoUnit, 10)); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BUY-04/S54 while somebody merges", s.confirms(t, on(in(1, 1, 30, nil), "2026-03-01"))+"|"+rows(t, pool, waits), "0 closed 0 partly|1 3")
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BUY-04/S54 merged, and the next one fills", s.confirms(t, on(in(2, 1, 30, nil), "2026-03-01"))+"|"+rows(t, pool, waits)+"|"+has(t, pool), "1 closed 0 partly||1 sellable 30")
+}
