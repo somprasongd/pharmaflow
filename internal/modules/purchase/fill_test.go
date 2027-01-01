@@ -65,7 +65,7 @@ func TestConfirmFillsWhatWasSoldBefore(t *testing.T) {
 	equal(t, "BUY-04/S23 nothing of this product waits", confirm(s.accepted(t, billOf(productTwo(3, 900)))), "<nil> false none")
 
 	run(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 1, 2, 4, 1, 1)")
-	equal(t, "BUY-04/S21 what counts as the product now", confirm(s.accepted(t, billOf(productTwo(3, 900))))+"|"+rows(t, pool, waits), "<nil> false 0 closed, 2 open, 0 partly|2 6, 3 1")
+	equal(t, "BUY-04/S21 what counts as the product now", confirm(s.accepted(t, billOf(productTwo(3, 900))))+"|"+rows(t, pool, waits), "<nil> false 0 closed, 2 open, 1 partly|2 3, 3 1")
 }
 
 func TestFillOnlyWhatIsNotKeptApart(t *testing.T) {
@@ -123,6 +123,21 @@ func TestCorrectWhatWasSoldBefore(t *testing.T) {
 	})
 	equal(t, "BUY-04/S62 all of it, and no more", before(done.SoldBefore)+"|"+rows(t, pool, inShop)+"|"+rows(t, pool, waits), "2 closed, 0 open, 0 partly|3 sellable 3|")
 	equal(t, "BUY-04/S64 the first still says what it did", before(s.receipt(t, id).SoldBefore), "2 closed, 0 open, 0 partly")
+}
+
+func TestReceiptOfAMainProductFillsWhatIsMerged(t *testing.T) {
+	s, pool := checking(t)
+	s.sold(t, 1, 2, 3)
+	run(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 2, 1, 2, 10, 1)")
+	id := s.came(t, till, billOf(boxes(2, 2000)))
+	equal(t, "BUY-04/S49 a box for one", before(s.receipt(t, id).SoldBefore)+"|"+rows(t, pool, waits)+"|"+rows(t, pool, inShop), "0 closed, 1 open, 1 partly|1 1|")
+	next, done := s.again(t, id, func(l []purchaseapi.GoodsReceiptLine) []purchaseapi.GoodsReceiptLine {
+		l[0].Qty = new(int32(4))
+		return l
+	})
+	equal(t, "BUY-04/S52 corrected", before(done.SoldBefore)+"|"+rows(t, pool, waits)+"|"+rows(t, pool, inShop), "1 closed, 0 open, 0 partly||2 sellable 10")
+	run(t, pool, "update catalog.product_merge set undone_at = now(), undone_by = 1")
+	equal(t, "BUY-04/S52 void after the two are split", s.preview(t, next)+s.voids(t, till.Actor, next, why)+"|"+rows(t, pool, waits)+"|"+rows(t, pool, inShop), "true|1 3|")
 }
 
 func TestVoidAtOnceWithAnotherReceipt(t *testing.T) {

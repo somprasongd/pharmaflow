@@ -14,14 +14,14 @@ type TookFrom struct {
 	Lot int64
 }
 
-// CameBack gives how many of these lines of bills customers brought back into these lots, whatever the caller of the request may see. What never came back has no entry.
+// CameBack gives how many of these lines of bills, in the base unit of the line, customers brought back into these lots, whatever the caller of the request may see. What never came back has no entry.
 type CameBack func(ctx context.Context, r db.Reader, refs []string, lots []int64) (map[TookFrom]int32, error)
 
 // unfill is some of a lot that goes back from a backorder, which waits for it again. by filled it, as Fill.By.
 type unfill struct {
 	backorder, lot int64
 	by             string
-	qty            int32
+	qty, factor    int32 // qty of what waits, and so many of the lot are one of those
 }
 
 // canUnfill is all of these lots that filled a backorder and that no customer brought back since: what came back is in the lot already. Of a line that
@@ -45,7 +45,7 @@ func (s *Service) canUnfill(ctx context.Context, r db.Reader, lots []int64) (all
 		of := TookFrom{row.Ref, row.LotID}
 		some := min(row.Qty, back[of])
 		if back[of] -= some; row.Backorder != 0 && row.Qty > some {
-			all = append(all, unfill{row.Backorder, row.LotID, row.FilledBy, row.Qty - some})
+			all = append(all, unfill{row.Backorder, row.LotID, row.FilledBy, row.Qty - some, row.Factor})
 		}
 	}
 	return all, nil
@@ -58,7 +58,7 @@ func (s *Service) unfill(ctx context.Context, tx *db.Tx, all []unfill, reason st
 	}
 	in := stockdb.UndoFillsParams{Shop: tx.Actor().Shop, Reason: reason, By: by(tx)}
 	for _, u := range all {
-		in.Lots, in.Backorders, in.FilledBy, in.Quantities = append(in.Lots, u.lot), append(in.Backorders, u.backorder), append(in.FilledBy, u.by), append(in.Quantities, u.qty)
+		in.Lots, in.Backorders, in.FilledBy, in.Quantities, in.Factors = append(in.Lots, u.lot), append(in.Backorders, u.backorder), append(in.FilledBy, u.by), append(in.Quantities, u.qty), append(in.Factors, u.factor)
 	}
 	return stockdb.New(tx).UndoFills(ctx, in)
 }

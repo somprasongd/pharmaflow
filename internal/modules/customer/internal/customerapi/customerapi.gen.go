@@ -13,6 +13,30 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for CustomerFromTillResult.
+const (
+	CustomerFailed  CustomerFromTillResult = "failed"
+	CustomerKept    CustomerFromTillResult = "ok"
+	CustomerOther   CustomerFromTillResult = "other"
+	CustomerRefused CustomerFromTillResult = "refused"
+)
+
+// Valid indicates whether the value is a known member of the CustomerFromTillResult enum.
+func (e CustomerFromTillResult) Valid() bool {
+	switch e {
+	case CustomerFailed:
+		return true
+	case CustomerKept:
+		return true
+	case CustomerOther:
+		return true
+	case CustomerRefused:
+		return true
+	default:
+		return false
+	}
+}
+
 // ComparedCustomer defines model for ComparedCustomer.
 type ComparedCustomer struct {
 	// Bills How many listCustomerBills gives this person. Null: they may see none
@@ -32,6 +56,9 @@ type Customer struct {
 
 	// AddedBy The name of who added it. Null: not known
 	AddedBy *string `json:"addedBy"`
+
+	// AddedBySaid Instead of addedBy: the name of who added it, as only a till says
+	AddedBySaid *string `json:"addedBySaid,omitempty"`
 
 	// Changes The last 50, the newest first
 	Changes []CustomerBefore `json:"changes"`
@@ -89,6 +116,9 @@ type CustomerChange struct {
 	// Version Of Customer
 	Version int32 `json:"version"`
 }
+
+// CustomerFromTillResult ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing. refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+type CustomerFromTillResult string
 
 // CustomerInList defines model for CustomerInList.
 type CustomerInList struct {
@@ -154,6 +184,17 @@ type CustomersFound struct {
 
 	// IsMore true: there are more than these. Ask for more letters
 	IsMore bool `json:"isMore"`
+}
+
+// CustomersFromTill defines model for CustomersFromTill.
+type CustomersFromTill struct {
+	// Customers Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. Somebody who is not of this shop, or a time that is none, is kept as not known
+	Customers []string `json:"customers"`
+}
+
+// CustomersFromTillResults defines model for CustomersFromTillResults.
+type CustomersFromTillResults struct {
+	Results []CustomerFromTillResult `json:"results"`
 }
 
 // FieldProblem defines model for FieldProblem.
@@ -266,6 +307,9 @@ type Problem struct {
 // AddCustomerJSONRequestBody defines body for AddCustomer for application/json ContentType.
 type AddCustomerJSONRequestBody = CustomerAdd
 
+// AddCustomersFromTillJSONRequestBody defines body for AddCustomersFromTill for application/json ContentType.
+type AddCustomersFromTillJSONRequestBody = CustomersFromTill
+
 // FindCustomersJSONRequestBody defines body for FindCustomers for application/json ContentType.
 type FindCustomersJSONRequestBody = CustomerSearch
 
@@ -283,6 +327,9 @@ type ServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
 	// (POST /api/customers)
 	AddCustomer(c fiber.Ctx) error
+	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
+	// (POST /api/customers/from-till)
+	AddCustomersFromTill(c fiber.Ctx) error
 	// FindCustomers Up to 20 customers of the legal entity, by name. It changes nothing, and is a POST so that no name or phone is in an address
 	// (POST /api/customers/search)
 	FindCustomers(c fiber.Ctx) error
@@ -314,6 +361,24 @@ func (siw *ServerInterfaceWrapper) AddCustomer(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.AddCustomer(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AddCustomersFromTill operation middleware
+func (siw *ServerInterfaceWrapper) AddCustomersFromTill(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AddCustomersFromTill(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -486,6 +551,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/customers", wrapper.AddCustomer)
 
+	router.Post(options.BaseURL+"/api/customers/from-till", wrapper.AddCustomersFromTill)
+
 	router.Post(options.BaseURL+"/api/customers/search", wrapper.FindCustomers)
 
 	router.Get(options.BaseURL+"/api/customers/:key", wrapper.OpenCustomer)
@@ -522,6 +589,35 @@ type AddCustomerdefaultJSONResponse struct {
 }
 
 func (response AddCustomerdefaultJSONResponse) VisitAddCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AddCustomersFromTillRequestObject struct {
+	Body *AddCustomersFromTillJSONRequestBody
+}
+
+type AddCustomersFromTillResponseObject interface {
+	VisitAddCustomersFromTillResponse(ctx fiber.Ctx) error
+}
+
+type AddCustomersFromTill200JSONResponse CustomersFromTillResults
+
+func (response AddCustomersFromTill200JSONResponse) VisitAddCustomersFromTillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type AddCustomersFromTilldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddCustomersFromTilldefaultJSONResponse) VisitAddCustomersFromTillResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -696,6 +792,9 @@ type StrictServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
 	// (POST /api/customers)
 	AddCustomer(ctx context.Context, request AddCustomerRequestObject) (AddCustomerResponseObject, error)
+	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
+	// (POST /api/customers/from-till)
+	AddCustomersFromTill(ctx context.Context, request AddCustomersFromTillRequestObject) (AddCustomersFromTillResponseObject, error)
 	// FindCustomers Up to 20 customers of the legal entity, by name. It changes nothing, and is a POST so that no name or phone is in an address
 	// (POST /api/customers/search)
 	FindCustomers(ctx context.Context, request FindCustomersRequestObject) (FindCustomersResponseObject, error)
@@ -765,6 +864,45 @@ func (sh *strictHandler) AddCustomer(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(AddCustomerResponseObject); ok {
 		if err := validResponse.VisitAddCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddCustomersFromTill operation middleware
+func (sh *strictHandler) AddCustomersFromTill(ctx fiber.Ctx) error {
+	var request AddCustomersFromTillRequestObject
+
+	var body AddCustomersFromTillJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AddCustomersFromTill(ctx.Context(), request.(AddCustomersFromTillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddCustomersFromTill")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddCustomersFromTillResponseObject); ok {
+		if err := validResponse.VisitAddCustomersFromTillResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

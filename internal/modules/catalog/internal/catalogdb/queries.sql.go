@@ -1216,6 +1216,45 @@ func (q *Queries) ListLabelKeys(ctx context.Context, shop int64) ([]ListLabelKey
 	return items, nil
 }
 
+const listMergedEver = `-- name: ListMergedEver :many
+select m.product_id, m.into_id, m.factor, m.created_at, m.undone_at from catalog.product_merge m where m.into_id = any ($1::bigint[]) order by m.id
+`
+
+type ListMergedEverRow struct {
+	ProductID int64
+	IntoID    int64
+	Factor    int32
+	CreatedAt pgtype.Timestamptz
+	UndoneAt  pgtype.Timestamptz
+}
+
+// What counts or counted as one of these products. undone_at is null while it does.
+func (q *Queries) ListMergedEver(ctx context.Context, products []int64) ([]ListMergedEverRow, error) {
+	rows, err := q.db.Query(ctx, listMergedEver, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMergedEverRow
+	for rows.Next() {
+		var i ListMergedEverRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.IntoID,
+			&i.Factor,
+			&i.CreatedAt,
+			&i.UndoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMergedForDevice = `-- name: ListMergedForDevice :many
 select m.product_id, m.into_id, m.into_unit_id, m.factor, u.id as base_unit, t.till_id
 from catalog.product_merge m join catalog.product_unit u on u.product_id = m.product_id and u.is_base

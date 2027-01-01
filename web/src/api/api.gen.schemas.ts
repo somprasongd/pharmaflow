@@ -4200,7 +4200,7 @@ export const LotPart = {
 } as const;
 
 /**
- * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+ * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now, and nothing of that one is here. All that follows is of the lots of that one then. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
  */
 export type BackorderWhy = typeof BackorderWhy[keyof typeof BackorderWhy];
 
@@ -4232,6 +4232,18 @@ export interface BackorderBill {
   billNo: string | null;
 }
 
+/**
+ * Of a backorder: what its product counts as now. Of what was filled: what the lot is of. Not there: the product itself
+ */
+export interface BackorderMain {
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  /** As much as the other qty, in this base unit */
+  qty: number;
+}
+
 export interface Backorder {
   id: number;
   productId: number;
@@ -4249,6 +4261,7 @@ export interface Backorder {
   boxExpiresOn: string | null;
   why: BackorderWhy;
   bill?: BackorderBill;
+  main?: BackorderMain;
 }
 
 export interface BackorderCount {
@@ -4285,7 +4298,7 @@ export interface BackorderLot {
   receivedOn: string | null;
   /** The Thai day on which it was recorded */
   recordedOn: string;
-  /** What can be sold of it now, in the base unit */
+  /** What can be sold of it now, in the base unit of the backorder. A lot with less than one of those is not there */
   qty: number;
   /** All of them. Empty: the program could take it by itself */
   unfit: LotUnfit[];
@@ -4384,8 +4397,9 @@ export interface BackorderFill {
   /** Where they would go: sellable, or quarantined when there is a heldBecause */
   undoesTo: LotPart;
   heldBecause?: UndoHeldWhy;
-  /** The product counts as another one now: when this is undone, nobody can choose another lot for it */
+  /** The product counts as another one now than the lot is of: when this is undone, it waits for a lot of that one */
   isMerged: boolean;
+  main?: BackorderMain;
   undone?: BackorderFillWasUndone;
 }
 
@@ -5638,6 +5652,31 @@ export interface CustomerAdd {
   phone: string | null;
 }
 
+export interface CustomersFromTill {
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. Somebody who is not of this shop, or a time that is none, is kept as not known
+     * @maxItems 50
+     */
+  customers: string[];
+}
+
+/**
+ * ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing. refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+ */
+export type CustomerFromTillResult = typeof CustomerFromTillResult[keyof typeof CustomerFromTillResult];
+
+
+export const CustomerFromTillResult = {
+  CustomerKept: 'ok',
+  CustomerOther: 'other',
+  CustomerRefused: 'refused',
+  CustomerFailed: 'failed',
+} as const;
+
+export interface CustomersFromTillResults {
+  results: CustomerFromTillResult[];
+}
+
 export interface CustomerSearch {
   /** Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits */
   q: string;
@@ -5721,6 +5760,8 @@ export interface Customer {
      * @nullable
      */
   addedBy: string | null;
+  /** Instead of addedBy: the name of who added it, as only a till says */
+  addedBySaid?: string;
   /** For CustomerChange */
   version: number;
   /** The last 50, the newest first */

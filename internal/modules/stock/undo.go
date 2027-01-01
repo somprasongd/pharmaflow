@@ -57,7 +57,7 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 		}
 		products, lots, lines, people, refs := []int64{}, []int64{}, []int64{}, []int64{}, []string{}
 		for _, f := range rows {
-			products, lots, refs = append(products, f.ProductID), append(lots, f.LotID), append(refs, f.Ref)
+			products, lots, refs = append(products, f.ProductID, f.LotProduct), append(lots, f.LotID), append(refs, f.Ref)
 			if line := receiptLine(f.FilledBy); line > 0 {
 				lines = append(lines, line)
 			}
@@ -95,10 +95,6 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 		if err != nil {
 			return err
 		}
-		isMerged := map[int64]bool{}
-		for _, u := range units {
-			isMerged[u.Product] = u.Main != nil
-		}
 		name := func(id *int64) *string {
 			if id == nil {
 				return nil
@@ -111,8 +107,9 @@ func (s *Service) fills(ctx context.Context, who db.Actor, p stockapi.ListBackor
 				return fmt.Errorf("stock: nobody knows product %d of backorder %d", f.ProductID, f.BackorderID)
 			}
 			to, because := undoesTo(f, same)
+			main, _ := mainOf(f.ProductID, units)
 			one := stockapi.BackorderFill{Id: f.ID, ProductId: f.ProductID, TradeName: product.TradeName, StrengthText: product.Strength, BaseUnit: product.BaseUnit, Qty: f.Qty, LotNo: known(f.LotNo), ExpiresOn: known(f.Expires), IsExpired: f.IsExpired,
-				SoldAt: f.SoldAt.Time, FilledAt: f.CreatedAt.Time, UndoesTo: to, HeldBecause: because, IsMerged: isMerged[f.ProductID]}
+				SoldAt: f.SoldAt.Time, FilledAt: f.CreatedAt.Time, UndoesTo: to, HeldBecause: because, IsMerged: main != f.ProductID && main != f.LotProduct, Main: asMain(f.ProductID, f.LotProduct, shelf, f.Qty, f.Factor)}
 			if u := undoable(can, f); len(u) > 0 {
 				one.CanUndo = u[0].qty
 			}
@@ -186,7 +183,7 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 			return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่ถอน ไม่เกิน 200 ตัวอักษร"})
 		}
 		lots := []int64{found[0].LotID}
-		if err := Lock(ctx, tx, []int64{found[0].ProductID}); err != nil {
+		if err := Lock(ctx, tx, []int64{found[0].ProductID, found[0].LotProduct}); err != nil {
 			return err
 		}
 		reused := refuses("request_reused", "คำขอนี้ซ้ำกับการถอนอื่น ยังไม่ได้บันทึก โหลดหน้าใหม่แล้วลองอีกครั้ง")
@@ -240,7 +237,7 @@ func (s *Service) undoFill(ctx context.Context, who db.Actor, id int64, event [1
 		if err := s.unfill(ctx, tx, can, "มีคนถอนการปิดค้าง"); err != nil || because == nil {
 			return err
 		}
-		_, err = s.keepMove(ctx, tx, stockdb.AddLotMoveParams{Lot: lots[0], Event: key, FromStatus: string(Sellable), ToStatus: string(to), Qty: in.Qty, Reason: *reason})
+		_, err = s.keepMove(ctx, tx, stockdb.AddLotMoveParams{Lot: lots[0], Event: key, FromStatus: string(Sellable), ToStatus: string(to), Qty: in.Qty * found[0].Factor, Reason: *reason})
 		return err
 	})
 	return out, err

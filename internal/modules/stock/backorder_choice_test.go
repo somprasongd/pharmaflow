@@ -90,7 +90,7 @@ func TestLotsToChoose(t *testing.T) {
 	}
 	equal(t, "BUY-04/S41 of another shop", s.toChoose(t, branch, 1)+s.chooses(t, branch, 1, 1, 7, 1), "problem: backorder_not_foundbackorder_not_found")
 	run(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 1, 2, 2, 1, 1)")
-	equal(t, "BUY-04/S36 merged", s.toChoose(t, owner, 1)+"|"+s.chooses(t, owner, 1, 1, 1, 1), "1 merged 3|backorder_merged")
+	equal(t, "BUY-04/S36 merged", s.toChoose(t, owner, 1)+"|"+s.chooses(t, owner, 1, 1, 1, 1), "1 lot_day_unknown 3, 6 - - false 2026-03-01 9 [lot_day_unknown]|lot_not_found") // of what it counts as now
 	equal(t, "nothing was filled", rows(t, pool, waits)+rows(t, pool, "select id::text from stock.backorder_fill"), "1 3, 2 2")
 }
 

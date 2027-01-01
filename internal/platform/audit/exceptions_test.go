@@ -472,6 +472,8 @@ var hidden = map[string]string{
 	"customer.customer_merge.undone_by":        "a number: who said that they are two after all. As undone_at",
 	"customer.customer.created_shop_id":        "a number. The row keeps it, and the server may not change it",
 	"customer.customer.device_id":              "the entry has the device",
+	"customer.customer.said_by":                "a number of staff, as a till says. The row keeps it, and the server may not change it. The action says that it came from a till",
+	"customer.customer.said_at":                "as said_by",
 	"customer.customer_access.customer_id":     "a number. The row keeps it, and the server may not change it",
 	"customer.customer_access.owner_entity_id": "as customer_id",
 	"customer.customer_access.granted_at":      "when. The row keeps it, and the server may not change it",

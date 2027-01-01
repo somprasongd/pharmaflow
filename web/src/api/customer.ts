@@ -33,6 +33,8 @@ import type {
   CustomerSearch,
   CustomerSplit,
   CustomersFound,
+  CustomersFromTill,
+  CustomersFromTillResults,
   ProblemResponse
 } from './api.gen.schemas';
 
@@ -183,6 +185,107 @@ export const useAddCustomer = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getAddCustomerMutationOptions(options), queryClient);
+    }
+    export type addCustomersFromTillResponse200 = {
+  data: CustomersFromTillResults
+  status: 200
+}
+
+export type addCustomersFromTillResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type addCustomersFromTillResponseSuccess = (addCustomersFromTillResponse200) & {
+  headers: Headers;
+};
+export type addCustomersFromTillResponseError = (addCustomersFromTillResponseDefault) & {
+  headers: Headers;
+};
+
+export type addCustomersFromTillResponse = (addCustomersFromTillResponseSuccess | addCustomersFromTillResponseError)
+
+export const getAddCustomersFromTillUrl = () => {
+
+
+
+
+  return `/api/customers/from-till`
+}
+
+/**
+ * The device keeps each one first, and works without the server. Any order, and sent again each gets the same answer. Who added one is kept as what the device says. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in.
+ * @summary Give the server the customers that somebody added on this device, also when it is locked
+ */
+export const addCustomersFromTill = async (customersFromTill: CustomersFromTill, options?: RequestInit): Promise<addCustomersFromTillResponse> => {
+
+  const res = await fetch(getAddCustomersFromTillUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(customersFromTill)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: addCustomersFromTillResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as addCustomersFromTillResponse
+}
+
+
+
+
+
+export const getAddCustomersFromTillMutationKey = () => ['addCustomersFromTill'] as const;
+
+export const getAddCustomersFromTillMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCustomersFromTill>>, TError,AddCustomersFromTillMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof addCustomersFromTill>>, TError,AddCustomersFromTillMutationVariables, TContext> => {
+
+const mutationKey = getAddCustomersFromTillMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addCustomersFromTill>>, AddCustomersFromTillMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addCustomersFromTill(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddCustomersFromTillMutationResult = NonNullable<Awaited<ReturnType<typeof addCustomersFromTill>>>
+    export type AddCustomersFromTillMutationBody = CustomersFromTill
+    export type AddCustomersFromTillMutationError = ProblemResponse
+    export type AddCustomersFromTillMutationVariables = {data: CustomersFromTill}
+
+    /**
+ * The device keeps each one first, and works without the server. Any order, and sent again each gets the same answer. Who added one is kept as what the device says. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in.
+ * @summary Give the server the customers that somebody added on this device, also when it is locked
+ */
+export const useAddCustomersFromTill = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCustomersFromTill>>, TError,AddCustomersFromTillMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addCustomersFromTill>>,
+        TError,
+        AddCustomersFromTillMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddCustomersFromTillMutationOptions(options), queryClient);
     }
     export type findCustomersResponse200 = {
   data: CustomersFound
