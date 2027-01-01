@@ -13,6 +13,7 @@ import { limitGate } from './limit'
 import { costGate, discountGate, toldOf } from './money'
 import { namesGate } from './names'
 import { notBuiltGates } from './not-built'
+import { fileGates } from './on-file'
 import { patientGates } from './patient'
 import { isPharmacistHere, mayDo, pharmacistGates } from './pharmacist'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -48,7 +49,9 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...interactionGates(bill, facts), ...patientGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...warfarinGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
+  const ofDrugs = [...drugGates(bill, facts), ...interactionGates(bill, facts), ...patientGates(bill, facts)]
+  const ofWarfarin = warfarinGate(bill, facts)
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...ofDrugs, ...fileGates(bill, facts, [...ofDrugs, ...ofWarfarin]), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...ofWarfarin, ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, facts, priced, taken, findings) }
