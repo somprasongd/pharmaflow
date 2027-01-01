@@ -80,7 +80,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }:
           <p>ของที่คนขายยืนยันว่ากล่องในมือยังไม่หมดอายุก็อยู่ในนี้ ตอนขายในระบบมีของไม่พอ และมีล็อตหมดอายุหรือล็อตที่ข้อมูลผิด โปรแกรมไม่รู้วันบนกล่องจริง</p>
           <p>สินค้าที่เพิ่มระหว่างขายก็อยู่ในนี้ ขึ้นครั้งเดียวในบิลแรกที่มาถึงเซิร์ฟเวอร์ ชื่อและราคาที่ตั้งเป็นตามที่คนขายพิมพ์</p>
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
-          <p>ยกเว้นเรื่อง "ขายต่อทั้งที่ถูกกั้น" ซึ่งโปรแกรมกั้นไว้เพราะเรื่องยา แล้วมีคนใส่ PIN ยืนยันให้ขายต่อ หน้านี้ไม่บอกว่ากั้นเพราะอะไรหรือยาตัวใด เพราะเป็นข้อมูลสุขภาพของลูกค้า ให้ถามคนที่ยืนยัน · ยาที่ถูกกั้นอาจถูกเอาออกก่อนรับเงินแล้วก็ได้</p>
+          <p>ยกเว้นเรื่อง "ขายต่อทั้งที่ถูกกั้น" ซึ่งโปรแกรมกั้นไว้เพราะเรื่องยา แล้วมีคนใส่ PIN ยืนยันให้ขายต่อ หน้านี้ไม่บอกว่ากั้นเพราะอะไรหรือยาตัวใด เพราะเป็นข้อมูลสุขภาพของลูกค้า · คนที่มีสิทธิ์ดูข้อมูลสุขภาพเปิดดูเหตุผลได้ในบิลนั้น ถ้ามีบันทึกไว้ นอกนั้นให้ถามคนที่ยืนยัน · ยาที่ถูกกั้นอาจถูกเอาออกก่อนรับเงินแล้วก็ได้</p>
           <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
         </div>
         <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-3">
@@ -93,7 +93,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }:
         </div>
         <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
     </Page>
   )

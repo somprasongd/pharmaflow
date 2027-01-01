@@ -49,6 +49,7 @@ var untraced = map[string]string{
 
 	"sale.label_print: insert update delete":         "the row itself says who, which device and when. The database refuses every later change (LBL-04/S10)",
 	"sale.label_printed: insert update delete":       "a part of sale.label_print, which says who and when. The database refuses every later change (LBL-04/S10)",
+	"sale.sale_reason: insert update delete":         "the row itself says which device and when, and the bill who approved. The database refuses every later change (BIL-01/S268)",
 	"sale.label_print_person: insert update":         "a part of sale.label_print, which says who and when. The database refuses every change of it, and a removal leaves an entry (LBL-04/S11)",
 	"sale.sale_return_line: insert update delete":    "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
 	"sale.sale_return_payment: insert update delete": "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",

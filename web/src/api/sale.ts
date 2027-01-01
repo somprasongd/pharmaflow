@@ -39,6 +39,7 @@ import type {
   BillSeries,
   BillSeriesAsked,
   DrugSet,
+  GateReasons,
   GetDrugSetParams,
   GetKeptLabelsParams,
   KeptSet,
@@ -1014,6 +1015,146 @@ export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels
   const queryOptions = getGetBillLabelsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getGateReasonsResponse200 = {
+  data: GateReasons
+  status: 200
+}
+
+export type getGateReasonsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getGateReasonsResponseSuccess = (getGateReasonsResponse200) & {
+  headers: Headers;
+};
+export type getGateReasonsResponseError = (getGateReasonsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getGateReasonsResponse = (getGateReasonsResponseSuccess | getGateReasonsResponseError)
+
+export const getGetGateReasonsUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/gate-reasons`
+}
+
+/**
+ * Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said
+ * @summary Why a pharmacist went past a gate about the health of the patient in one bill
+ */
+export const getGateReasons = async (id: number, options?: RequestInit): Promise<getGateReasonsResponse> => {
+
+  const res = await fetch(getGetGateReasonsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getGateReasonsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getGateReasonsResponse
+}
+
+
+
+
+
+export const getGetGateReasonsQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/bills/${id}/gate-reasons`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getGateReasons>>, ProblemResponse>;
+    }
+
+
+export const getGetGateReasonsQueryOptions = <TData = Awaited<ReturnType<typeof getGateReasons>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGateReasonsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGateReasons>>> = ({ signal }) => getGateReasons(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> }
+}
+
+export type GetGateReasonsQueryResult = NonNullable<Awaited<ReturnType<typeof getGateReasons>>>
+export type GetGateReasonsQueryError = ProblemResponse
+
+
+/**
+ * Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said
+ * @summary Why a pharmacist went past a gate about the health of the patient in one bill
+ */
+export function useGetGateReasons<TData = Awaited<ReturnType<typeof getGateReasons>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGateReasons>>,
+          TError,
+          Awaited<ReturnType<typeof getGateReasons>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> }
+/**
+ * Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said
+ * @summary Why a pharmacist went past a gate about the health of the patient in one bill
+ */
+export function useGetGateReasons<TData = Awaited<ReturnType<typeof getGateReasons>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGateReasons>>,
+          TError,
+          Awaited<ReturnType<typeof getGateReasons>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> }
+/**
+ * Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said
+ * @summary Why a pharmacist went past a gate about the health of the patient in one bill
+ */
+export function useGetGateReasons<TData = Awaited<ReturnType<typeof getGateReasons>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> }
+/**
+ * Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said
+ * @summary Why a pharmacist went past a gate about the health of the patient in one bill
+ */
+export function useGetGateReasons<TData = Awaited<ReturnType<typeof getGateReasons>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGateReasons>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> } {
+
+  const queryOptions = getGetGateReasonsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

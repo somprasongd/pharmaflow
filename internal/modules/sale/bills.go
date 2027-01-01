@@ -243,22 +243,26 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			}
 			out.Costs, out.CostParts = &all, &parts
 		}
-		out.Lines, out.Asked, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons)
+		var isPast bool
+		if out.Lines, out.Asked, isPast, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons); err != nil {
+			return err
+		}
+		out.HasGateReasons, err = hasReasons(ctx, r, id, isPast)
 		return err
 	})
 	return out, err
 }
 
 // linesOf reads the lines of a bill that this device sent. reasons: why people look at it. Nil: whoever asks does not see the queue.
-func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
+func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, isPast bool, err error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	taken, err := q.BillLots(ctx, saledb.BillLotsParams{Shop: shop, Sale: bill})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	ids := make([]int64, len(taken))
 	for i, t := range taken {
@@ -337,7 +341,7 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 		lot, line := lots[t.LotID], &all[t.Position-1]
 		line.Lots = append(line.Lots, saleapi.BillLot{LotId: t.LotID, LotNo: lot.LotNo, ExpiresOn: lot.Expires, IsCorrected: lot.IsCorrected, Qty: t.QtyBase})
 	}
-	return all, asked, err
+	return all, asked, said.isPastHealth(), err
 }
 
 // daysOf gives the first and the last day to look at, each as when it begins in Thailand.

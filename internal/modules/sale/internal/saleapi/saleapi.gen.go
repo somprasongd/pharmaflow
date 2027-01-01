@@ -502,9 +502,12 @@ type BillDetails struct {
 	CostParts *[]BillCostPart `json:"costParts,omitempty"`
 
 	// Costs Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. What it lacked when it was sold counts with the lot that filled it since. Not there without the right to see costs
-	Costs    *[]*string    `json:"costs,omitempty"`
-	Lines    []BillLine    `json:"lines"`
-	Payments []BillPayment `json:"payments"`
+	Costs *[]*string `json:"costs,omitempty"`
+
+	// HasGateReasons Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did
+	HasGateReasons *bool         `json:"hasGateReasons,omitempty"`
+	Lines          []BillLine    `json:"lines"`
+	Payments       []BillPayment `json:"payments"`
 
 	// Reasons All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
 	Reasons *[]BillQueueReason `json:"reasons,omitempty"`
@@ -1166,6 +1169,30 @@ type FieldProblem struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// GateReason defines model for GateReason.
+type GateReason struct {
+	// Code One of the reasons that are ready. Null: it was typed, or could not be read
+	Code *string `json:"code"`
+
+	// Gates 6: an allergy. 7: drugs that must not be taken together, or one that this patient must not take. Empty: it could not be read
+	Gates []int32 `json:"gates"`
+
+	// IsLate true: it came after the bill, with something else that has the same event
+	IsLate bool `json:"isLate"`
+
+	// StaffId Who approved, as the bill says. Null: not known
+	StaffId   *int64  `json:"staffId"`
+	StaffName *string `json:"staffName"`
+
+	// Text As somebody typed it. Null with code null: something came, and could not be read
+	Text *string `json:"text"`
+}
+
+// GateReasons defines model for GateReasons.
+type GateReasons struct {
+	Reasons []GateReason `json:"reasons"`
 }
 
 // IngredientInSet defines model for IngredientInSet.
@@ -2359,6 +2386,9 @@ type ServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(c fiber.Ctx, id int64) error
+	// GetGateReasons Why a pharmacist went past a gate about the health of the patient in one bill
+	// (GET /api/bills/{id}/gate-reasons)
+	GetGateReasons(c fiber.Ctx, id Id) error
 	// GetBillLabels The labels that were printed for one bill, as they were
 	// (GET /api/bills/{id}/labels)
 	GetBillLabels(c fiber.Ctx, id Id) error
@@ -2641,6 +2671,35 @@ func (siw *ServerInterfaceWrapper) GetBill(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBill(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetGateReasons operation middleware
+func (siw *ServerInterfaceWrapper) GetGateReasons(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetGateReasons(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3197,6 +3256,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id/labels", wrapper.GetBillLabels)
 
+	router.Get(options.BaseURL+"/api/bills/:id/gate-reasons", wrapper.GetGateReasons)
+
 	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
 
 	router.Post(options.BaseURL+"/api/offline-returns", wrapper.SendOfflineReturns)
@@ -3397,6 +3458,35 @@ type GetBilldefaultJSONResponse struct {
 }
 
 func (response GetBilldefaultJSONResponse) VisitGetBillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetGateReasonsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetGateReasonsResponseObject interface {
+	VisitGetGateReasonsResponse(ctx fiber.Ctx) error
+}
+
+type GetGateReasons200JSONResponse GateReasons
+
+func (response GetGateReasons200JSONResponse) VisitGetGateReasonsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetGateReasonsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetGateReasonsdefaultJSONResponse) VisitGetGateReasonsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3879,6 +3969,9 @@ type StrictServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
+	// GetGateReasons Why a pharmacist went past a gate about the health of the patient in one bill
+	// (GET /api/bills/{id}/gate-reasons)
+	GetGateReasons(ctx context.Context, request GetGateReasonsRequestObject) (GetGateReasonsResponseObject, error)
 	// GetBillLabels The labels that were printed for one bill, as they were
 	// (GET /api/bills/{id}/labels)
 	GetBillLabels(ctx context.Context, request GetBillLabelsRequestObject) (GetBillLabelsResponseObject, error)
@@ -4125,6 +4218,33 @@ func (sh *strictHandler) GetBill(ctx fiber.Ctx, id int64) error {
 		return err
 	} else if validResponse, ok := response.(GetBillResponseObject); ok {
 		if err := validResponse.VisitGetBillResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetGateReasons operation middleware
+func (sh *strictHandler) GetGateReasons(ctx fiber.Ctx, id Id) error {
+	var request GetGateReasonsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetGateReasons(ctx.Context(), request.(GetGateReasonsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGateReasons")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetGateReasonsResponseObject); ok {
+		if err := validResponse.VisitGetGateReasonsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
