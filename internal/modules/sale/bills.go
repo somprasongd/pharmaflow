@@ -268,10 +268,10 @@ func waitsForLots(ctx context.Context, r db.Reader, q *saledb.Queries, id int64)
 	for i, line := range lines {
 		refs[i] = refOf(line)
 	}
-	sold, err := stock.SoldBy(ctx, r, refs)
+	all, err := stock.StillWaits(ctx, r, refs)
 	waits := false
-	for _, one := range sold {
-		waits = waits || one.Lacks.Qty > 0
+	for _, one := range all {
+		waits = waits || one.IsOpen()
 	}
 	return &waits, err
 }

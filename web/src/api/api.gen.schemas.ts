@@ -768,6 +768,45 @@ export interface OwnerListShifts {
   latest: OwnerListShift[];
 }
 
+/**
+ * Nothing of it says what something cost or who bought it
+ */
+export interface BackorderEnd {
+  id: number;
+  backorderId: number;
+  /** The id of the one that this took back. Not there: this says that no receipt will bring it in */
+  undoes?: number;
+  at: string;
+  staffId: number;
+  /**
+     * Null: nobody with this number ever had a role in this shop
+     * @nullable
+     */
+  staffName: string | null;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  soldAt: string;
+  /** In the base unit: what ended, or what waits again */
+  qty: number;
+  /** What somebody typed */
+  reason: string;
+  /** What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back */
+  canUndoQty: number;
+}
+
+/**
+ * What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+ */
+export interface OwnerListEnds {
+  /** All of them, also those that are not in latest */
+  count: number;
+  /** Up to 50, the newest first */
+  latest: BackorderEnd[];
+}
+
 export interface OwnerListPage {
   items: OwnerListItem[];
   /** Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven */
@@ -781,6 +820,7 @@ export interface OwnerListPage {
   /** Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts */
   asked?: OwnerListAsked[];
   shifts?: OwnerListShifts;
+  backorderEnds?: OwnerListEnds;
 }
 
 /**
@@ -999,7 +1039,7 @@ export interface BillDetails {
   payments: BillPayment[];
   /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
-  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder */
   waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
@@ -1075,7 +1115,7 @@ export interface BillReturnable {
      * @nullable
      */
   netSatang: number | null;
-  /** What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below */
+  /** What has no lot, because it was sold before the goods came in, and did not come back, whether it still waits for one or endBackorder ended that. It is the lot 0 below */
   lacksQty: number;
   /**
      * What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
@@ -4268,6 +4308,36 @@ export interface BackorderConflict {
   heldBecause?: UndoHeldWhy;
 }
 
+export interface BackorderEndRequest {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+  /** In the base unit, all that waits or less */
+  qty: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface BackorderEndUndo {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface BackorderEnded {
+  /** Of this row, also when it took another one back */
+  endId: number;
+  at: string;
+  /** What ended, or what waits again */
+  qty: number;
+}
+
+export interface BackorderEndPage {
+  ends: BackorderEnd[];
+  /** before of the page after this one. Not there: this was the last */
+  next?: number;
+}
+
 export interface LotMoveRequest {
   /** Who asked for it, as in BillReturnRequest: the history never names who only sent it again */
   staffId: number;
@@ -6192,6 +6262,11 @@ export type ListBackorderFillsParams = {
    * @maxLength 100
    */
   q?: string;
+  /** next of the answer before */
+  before?: number;
+};
+
+export type ListBackorderEndsParams = {
   /** next of the answer before */
   before?: number;
 };

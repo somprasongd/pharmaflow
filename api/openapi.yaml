@@ -1890,6 +1890,76 @@ paths:
               schema: { $ref: "#/components/schemas/Customer" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/backorders/{id}/end:
+    post:
+      tags: [stock]
+      operationId: endBackorder
+      x-permission: adjust-stock
+      summary: Say that no receipt will bring in what was sold before it was here
+      description: >-
+        All of qty or nothing. No lot moves, and nobody will know what those cost. Send the same Idempotency-Key again when no answer came: that gives the same answer. 404 backorder_not_found also for one of another shop. 422 names the fields
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each time that somebody says so }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BackorderEndRequest" }
+      responses:
+        "200":
+          description: It is recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderEnded" }
+        "409":
+          description: "Nothing was recorded. backorder_filled: less than qty still waits, see available. request_reused and asked_before as in fillBackorder"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/backorder-ends:
+    get:
+      tags: [stock]
+      operationId: listBackorderEnds
+      x-permission: adjust-stock
+      summary: What people of this shop said that no receipt will bring in, and what they took back of that, the newest first
+      parameters:
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderEndPage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/backorder-ends/{id}/undo:
+    post:
+      tags: [stock]
+      operationId: undoBackorderEnd
+      x-permission: adjust-stock
+      summary: Take back that no receipt will bring it in, so that it waits again
+      description: >-
+        All of it at once, without what customers brought back since. Idempotency-Key as in endBackorder. 404 backorder_end_not_found also for one of another shop.
+        409, and nothing was recorded: nothing_to_undo: it was taken back before, or customers brought all of it back. request_reused and asked_before as in fillBackorder
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each time that somebody says so }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BackorderEndUndo" }
+      responses:
+        "200":
+          description: It is recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackorderEnded" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -2656,7 +2726,7 @@ paths:
       description: >-
         Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill
         comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none.
-        It has nothing about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
+        On the first page it also has what people said that no receipt will bring in, and why: that is what somebody typed, so it may name a person. Nothing else is about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
       parameters:
         - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills, but a bill is there when it was sold or when it came to the server from from to to" }
         - { name: to, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills" }
@@ -3379,6 +3449,7 @@ components:
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
         asked: { type: array, items: { $ref: "#/components/schemas/OwnerListAsked" }, description: "Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts" }
         shifts: { $ref: "#/components/schemas/OwnerListShifts" }
+        backorderEnds: { $ref: "#/components/schemas/OwnerListEnds" }
     OwnerListAsked:
       type: object
       description: "How many bills with a drug or a herbal one person sold, as the products are now, and of how many the history of who takes it was not asked for. Those that are in no other count were asked everything"
@@ -3397,6 +3468,13 @@ components:
       properties:
         count: { type: integer, format: int64, description: "All of them, also those that are not in latest" }
         latest: { type: array, items: { $ref: "#/components/schemas/OwnerListShift" }, description: "Up to 50, what came last first" }
+    OwnerListEnds:
+      type: object
+      description: "What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for"
+      required: [count, latest]
+      properties:
+        count: { type: integer, format: int64, description: "All of them, also those that are not in latest" }
+        latest: { type: array, items: { $ref: "#/components/schemas/BackorderEnd" }, description: "Up to 50, the newest first" }
     OwnerListShift:
       type: object
       required: [id, deviceId, deviceName, openedAt, receivedAt, staffId, staffName, isCounted]
@@ -3482,7 +3560,7 @@ components:
         costParts: { type: array, items: { $ref: "#/components/schemas/BillCostPart" }, description: "What to say about each of costs. There when costs is" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
         reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
-        waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back" }
+        waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
         hasGateReasons: { type: boolean, description: "Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did" }
     GateReasons:
@@ -3603,7 +3681,7 @@ components:
         why: { type: [string, "null"], description: "Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing" }
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
-        lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below" }
+        lacksQty: { type: integer, format: int32, description: "What has no lot, because it was sold before the goods came in, and did not come back, whether it still waits for one or endBackorder ended that. It is the lot 0 below" }
         returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
         lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back" }
     BillReturnableLot:
@@ -5788,6 +5866,51 @@ components:
         unfit: { type: array, items: { $ref: "#/components/schemas/LotUnfit" }, description: "Of unfit_other: what the lot has now" }
         undoesTo: { $ref: "#/components/schemas/LotPart", description: "Of undo_other, when something can be undone: where it would go now" }
         heldBecause: { $ref: "#/components/schemas/UndoHeldWhy" }
+    BackorderEndRequest:
+      type: object
+      required: [staffId, qty, reason]
+      properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
+        qty: { type: integer, format: int32, description: "In the base unit, all that waits or less" }
+        reason: { type: string, description: "Why, up to 200 characters" }
+    BackorderEndUndo:
+      type: object
+      required: [staffId, reason]
+      properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in LotMoveRequest" }
+        reason: { type: string, description: "Why, up to 200 characters" }
+    BackorderEnded:
+      type: object
+      required: [endId, at, qty]
+      properties:
+        endId: { type: integer, format: int64, description: "Of this row, also when it took another one back" }
+        at: { type: string, format: date-time }
+        qty: { type: integer, format: int32, description: "What ended, or what waits again" }
+    BackorderEndPage:
+      type: object
+      required: [ends]
+      properties:
+        ends: { type: array, items: { $ref: "#/components/schemas/BackorderEnd" } }
+        next: { type: integer, format: int64, description: "before of the page after this one. Not there: this was the last" }
+    BackorderEnd:
+      type: object
+      description: "Nothing of it says what something cost or who bought it"
+      required: [id, backorderId, at, staffId, staffName, productId, tradeName, strengthText, baseUnit, soldAt, qty, reason, canUndoQty]
+      properties:
+        id: { type: integer, format: int64 }
+        backorderId: { type: integer, format: int64 }
+        undoes: { type: integer, format: int64, description: "The id of the one that this took back. Not there: this says that no receipt will bring it in" }
+        at: { type: string, format: date-time }
+        staffId: { type: integer, format: int64 }
+        staffName: { type: [string, "null"], description: "Null: nobody with this number ever had a role in this shop" }
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        baseUnit: { type: string }
+        soldAt: { type: string, format: date-time }
+        qty: { type: integer, format: int32, description: "In the base unit: what ended, or what waits again" }
+        reason: { type: string, description: What somebody typed }
+        canUndoQty: { type: integer, format: int32, description: "What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back" }
     LotMoveRequest:
       type: object
       required: [staffId, from, to, qty, reason]
