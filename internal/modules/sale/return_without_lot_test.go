@@ -100,15 +100,9 @@ func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
 	s.receive(t, 1, 2, 1, nil, nil)
 	s.receive(t, 2, 1, 9, nil, nil)
 	s.receive(t, 3, 2, 1, new("2099-12-31"), nil)
-	picks := func(l Line, lots ...int64) Line {
-		for _, lot := range lots {
-			l.Picked = append(l.Picked, Picked{lot, l.Qty / int32(len(lots))})
-		}
-		return l
-	}
-	onBox, later := soaps(2, 1000), picks(soaps(2, 1000), 2) // lot 2 is of another product
+	onBox, later := pieces(2, 2), pieces(2, 2, 2, 2) // lot 2 is of another product
 	onBox.OnBox, later.OnBox = new("2026-01-31"), new("2099-01-31")
-	for i, l := range []Line{picks(soaps(4, 1000), 1), picks(soaps(4, 1000), 1, 3), onBox, later} {
+	for i, l := range []Line{pieces(2, 4, 1, 4), pieces(2, 4, 1, 2, 3, 2), onBox, later} {
 		s.record(t, till, byte(i+1), bill(i+1, l))
 	}
 	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id in (1, 2)")
@@ -126,6 +120,37 @@ func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
 	}
 	equal(t, "BIL-03/S131 who looks at it, and nothing moved", s.rows(t, "select concat_ws(' ', sale_id, why, qty) from sale.sale_check where why in ('return_held', 'return_no_lot') order by sale_id, why")+"|"+s.rows(t, waiting)+"|"+s.rows(t, "select count(*)::text from stock.stock_movement where type = 'return'"),
 		"3 return_held 1, 3 return_no_lot 1, 4 return_no_lot 1|1:2, 2:1, 3:1, 4:0, 5:0|0")
+}
+
+func TestTheLotThatTheSellerNamedIsKeptApart(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 2, nil, nil)
+	s.receive(t, 2, 1, 2, nil, nil)
+	n := 0
+	hold := func(from, to string) {
+		n++
+		for lot := range 2 {
+			s.run(t, fmt.Sprintf("select set_config('pf.staff_id', '1', true); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, %[1]d, '%[2]s', -1, 'adjust', 'stock.made_up:%[4]d', 'x'), (1, %[1]d, '%[3]s', 1, 'adjust', 'stock.made_up:%[4]d', 'x')", lot+1, from, to, n))
+		}
+	}
+	hold("sellable", "quarantined")
+	for i, l := range []Line{pieces(2, 4, 1, 4), pieces(2, 4, 2, 4), pieces(2, 4)} { // lot 2 is of another product
+		s.record(t, till, byte(i+1), bill(i+1, l))
+	}
+	held := func() (all []bool) {
+		for i := range 3 {
+			lots := s.returnsOf(t, int64(i+1)).Lines[0].Lots
+			all = append(all, lots[len(lots)-1].IsHeld)
+		}
+		return all
+	}
+	equal(t, "BUY-04/S71 named, of another product, not named", fmt.Sprint(held()), "[true false false]")
+	equal(t, "BUY-04/S71 it stops nothing, and the stock knows how many may not be sold", s.gives(t, till, 1, 1, asks(2000, without(1, 1, sellable), without(1, 1, unchecked)))+" "+s.gives(t, till, 2, 2, asks(2000, without(1, 2, unsellable)))+" "+s.gives(t, till, 3, 3, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, "select concat_ws(' ', qty, apart) from stock.backorder_drop order by id"),
+		"RF-RX-2569-12-A-000001-1 2000 RF-RX-2569-12-A-000002-1 2000 RF-RX-2569-12-A-000003-1 1000 2 1, 2 2, 1 0")
+	hold("quarantined", "to_destroy")
+	equal(t, "BUY-04/S71 it waits to be destroyed", fmt.Sprint(held()[:1]), "[true]")
+	hold("to_destroy", "sellable")
+	equal(t, "BUY-04/S71 for sale again", fmt.Sprint(held()[:1]), "[false]")
 }
 
 func TestWithoutALotAtOnce(t *testing.T) {
@@ -173,7 +198,7 @@ func (s shop) voided(t *testing.T, line int) string {
 }
 
 func TestReturnAfterTheReceiptIsVoided(t *testing.T) {
-	s := withClosers(t)
+	s := setup(t)
 	s.record(t, till, 1, bill(1, pieces(1, 5)))
 	s.receive(t, 1, 1, 9, nil, nil)
 	equal(t, "filled, and one came back", s.fills(t, 1, 1, 1, 4)+" "+s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, unsellable))), "ok RF-RX-2569-12-A-000001-1 1000")
@@ -186,7 +211,7 @@ func TestReturnAfterTheReceiptIsVoided(t *testing.T) {
 	equal(t, "BUY-04/S63 of that lot no more", s.gives(t, till, 1, 2, asks(1000, back(1, 1, 1, sellable))), "returned_too_many 1")
 	one := took(1, 1, fields{"lines": lines(back(1, 0, 1, unchecked))})
 	equal(t, "BUY-04/S64 from a device that was offline", s.brings(t, 1, "", one)+" "+s.rows(t, waiting), "ok 1:3")
-	equal(t, "BUY-04/S64 all that is left", s.gives(t, till, 1, 3, asks(3000, without(1, 3, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-2 3000 1:0")
+	equal(t, "BUY-04/S64 all that is left", s.gives(t, till, 1, 3, asks(3000, without(1, 3, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-3 3000 1:0")
 
 	s.record(t, till, 2, bill(2, pieces(1, 2)))
 	s.receive(t, 2, 1, 9, nil, nil)
@@ -210,7 +235,7 @@ func TestReturnAtOnceWithVoiding(t *testing.T) {
 		"offline": {offline, []string{"ok 1:2"}}, // it is recorded either way, without a lot when that has gone
 	} {
 		for _, isVoidFirst := range []bool{true, false} {
-			s := withClosers(t)
+			s := setup(t)
 			s.record(t, till, 1, bill(1, pieces(1, 3)))
 			s.receive(t, 1, 1, 9, nil, nil)
 			equal(t, "filled", s.fills(t, 1, 1, 1, 3), "ok")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -584,10 +585,18 @@ func (r receipt) soldBefore(ctx context.Context, from db.Reader) (*purchaseapi.G
 		others = append(others, m.Product)
 	}
 	n, err := stock.FilledAtReceipt(ctx, from, r.refs(), others)
-	if err != nil || n == (stock.Filled{}) {
+	if err != nil {
 		return nil, err
 	}
-	return &purchaseapi.GoodsReceiptSoldBefore{Closed: n.Closed, StillOpen: n.StillOpen, Partly: n.Partly}, nil
+	apart, err := stock.ApartBefore(ctx, from, r.refs())
+	if err != nil || n == (stock.Filled{}) && len(apart) == 0 {
+		return nil, err
+	}
+	out := &purchaseapi.GoodsReceiptSoldBefore{Closed: n.Closed, StillOpen: n.StillOpen, Partly: n.Partly}
+	for _, product := range slices.Sorted(maps.Keys(apart)) {
+		out.ToKeepApart = append(out.ToKeepApart, purchaseapi.GoodsReceiptToKeepApart{ProductId: product, Qty: apart[product]})
+	}
+	return out, nil
 }
 
 // goodsOf is what a line brings in. Everything about it has to be known, as missing says.

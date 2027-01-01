@@ -533,6 +533,9 @@ type GoodsReceiptSoldBefore struct {
 
 	// StillOpen Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale
 	StillOpen int64 `json:"stillOpen"`
+
+	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it, of those whose goods came in by the day of the sale. Not there: nothing
+	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 
 // GoodsReceiptStalePrice When the person has seen what is now, send the price again with what unitPrices says about unitNow, or without this one
@@ -585,6 +588,14 @@ type GoodsReceiptState struct {
 
 // GoodsReceiptStatus voided: it was confirmed, and does not hold any more. Its goods are out of stock again
 type GoodsReceiptStatus string
+
+// GoodsReceiptToKeepApart defines model for GoodsReceiptToKeepApart.
+type GoodsReceiptToKeepApart struct {
+	ProductId int64 `json:"productId"`
+
+	// Qty In the base unit
+	Qty int64 `json:"qty"`
+}
 
 // GoodsReceiptUnit defines model for GoodsReceiptUnit.
 type GoodsReceiptUnit struct {

@@ -3,6 +3,7 @@ package purchase
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -153,7 +154,7 @@ func TestFillAtOnce(t *testing.T) {
 	}
 	back := func(line int, qty int32) func() string {
 		return func() string {
-			var missing int32
+			var missing int64
 			err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) (err error) {
 				missing, err = s.stock.TakeBack(ctx, tx, "sale.made_up:7", nil, []stock.Unfilled{{Ref: fmt.Sprintf("sale.made_up:%d", line), Qty: qty}})
 				return err
@@ -200,4 +201,67 @@ func TestFillFailsHalfWay(t *testing.T) {
 	was = state(pool)
 	got := s.voids(t, till.Actor, id, why)
 	equal(t, "BUY-04/S63 the database fails after it was undone", fmt.Sprint(strings.Contains(got, "made up"), " ", state(pool)), "true "+was)
+}
+
+func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
+	s, pool := checking(t)
+	back := func(document, line int, qty, apart int32) {
+		t.Helper()
+		if err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) error {
+			_, err := s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.made_up:%d", document), nil, []stock.Unfilled{{Ref: fmt.Sprintf("sale.made_up:%d", line), Qty: qty, Apart: apart}})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comes := func(d purchaseapi.GoodsReceiptDetails) (int64, string) {
+		t.Helper()
+		id := s.accepted(t, d)
+		done, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, toMove(done.SoldBefore)
+	}
+	s.sold(t, 1, 1, 9)
+	s.sold(t, 2, 2, 4)
+	run(t, pool, "update stock.backorder set box_expires_on = '2099-01-31'") // so no receipt fills it, and each can be cancelled
+	back(3, 1, 4, 3)
+	back(4, 1, 1, 1)
+	back(5, 2, 4, 0)
+	later := billOf(tablets(1, 100))
+	later.ReceivedOn = new("2026-02-01")
+	_, says := comes(later)
+	equal(t, "BUY-04/S70 what came in after the sale was not sold then", says, "[]")
+	first, says := comes(billOf(tablets(2, 200), productTwo(1, 100), tablets(3, 300)))
+	equal(t, "BUY-04/S70 of all returns, and none of what may be sold", says, "[{1 4}]")
+	back(6, 1, 1, 1)
+	second, says := comes(billOf(tablets(5, 500)))
+	equal(t, "BUY-04/S70 the next says only what came back since", says, "[{1 1}]")
+	equal(t, "BUY-04/S70 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
+	third, says := comes(billOf(tablets(5, 500)))
+	equal(t, "BUY-04/S70 the next says it", says, "[{1 1}]")
+	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2") // as one from before 00118
+	_, says = comes(billOf(tablets(5, 500), productTwo(1, 100)))
+	equal(t, "BUY-04/S70 then nothing", says, "[]")
+	equal(t, "BUY-04/S70 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")
+}
+
+func TestReceiptAfterMoreCameBackThanOneNumberHolds(t *testing.T) {
+	s, pool := checking(t)
+	s.sold(t, 1, 1, math.MaxInt32)
+	s.sold(t, 2, 1, math.MaxInt32)
+	run(t, pool, "insert into stock.backorder_drop (shop_id, backorder_id, qty, apart, ref) select shop_id, id, qty, qty, 'sale.made_up:3' from stock.backorder")
+	done, err := s.confirmReceipt(t.Context(), till.Actor, s.accepted(t, billOf(tablets(1, 100))), purchaseapi.GoodsReceiptConfirm{Version: 1})
+	if err != nil {
+		t.Fatal("BUY-04/S70 BUY-04/S23 ", err)
+	}
+	equal(t, "BUY-04/S70 of two returns", toMove(done.SoldBefore), "[{1 4294967294}]")
+}
+
+func toMove(of *purchaseapi.GoodsReceiptSoldBefore) string {
+	if of == nil {
+		return "[]"
+	}
+	return fmt.Sprint(of.ToKeepApart)
 }

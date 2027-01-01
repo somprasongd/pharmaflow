@@ -27,6 +27,7 @@ type SoldLot struct {
 	Qty       int32
 	Expires   *string // the last day, as it is now. nil: not known
 	IsExpired bool    // now, by the Thai day. A day that nobody knows is not over
+	IsHeld    bool    // of Lacks: some of a lot that the seller named is kept apart now
 }
 
 // SoldBy gives that for each of these lines of bills. One that took nothing and lacks nothing has no entry.
@@ -35,7 +36,7 @@ func SoldBy(ctx context.Context, r db.Reader, refs []string) (map[string]Sold, e
 	all := map[string]Sold{}
 	for _, row := range rows {
 		one := all[row.Ref]
-		if is := (SoldLot{row.LotID, row.Qty, known(row.Expires), row.IsExpired}); is.Lot == 0 {
+		if is := (SoldLot{row.LotID, row.Qty, known(row.Expires), row.IsExpired, row.IsHeld}); is.Lot == 0 {
 			one.Lacks, one.Dropped = is, row.Dropped
 		} else {
 			one.Lots = append(one.Lots, is)
@@ -102,13 +103,14 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 
 // Unfilled is goods that came back of a line of a bill and never had a lot, so none moves.
 type Unfilled struct {
-	Ref string // the line of the bill, such as sale.sale_line:17
-	Qty int32
+	Ref   string // the line of the bill, such as sale.sale_line:17
+	Qty   int32
+	Apart int32 // of Qty: nobody has checked it, or it may not be sold
 }
 
 // TakeBack is Move for a return, which document names, such as sale.sale_return:17. Of the unfilled goods nothing waits for a lot any more. missing: so many of them
 // did not wait, as somebody filled them at the same moment. All that is locked is locked at once, so that two returns never wait for each other.
-func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int32, err error) {
+func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int64, err error) {
 	if len(unfilled) == 0 {
 		return 0, s.Move(ctx, tx, movements)
 	}
@@ -143,13 +145,14 @@ func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, move
 	for _, u := range unfilled {
 		for _, b := range waits {
 			if some := min(u.Qty, b.Qty); b.Ref == u.Ref && some > 0 {
-				if err := q.DropBackorder(ctx, stockdb.DropBackorderParams{Backorder: b.ID, Qty: some, Ref: document, By: by(tx)}); err != nil {
+				apart := min(some, u.Apart)
+				if err := q.DropBackorder(ctx, stockdb.DropBackorderParams{Backorder: b.ID, Qty: some, Apart: apart, Ref: document, By: by(tx)}); err != nil {
 					return 0, err
 				}
-				u.Qty -= some
+				u.Qty, u.Apart = u.Qty-some, u.Apart-apart
 			}
 		}
-		missing += u.Qty
+		missing += int64(u.Qty)
 	}
 	return missing, s.Move(ctx, tx, movements)
 }

@@ -79,6 +79,17 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 	return q.AddFills(ctx, fills)
 }
 
+// ApartBefore is how many of each product customers brought back without a lot before these lines of a document brought it in, and nobody may sell. The document counts them as for sale.
+// Only the first document since then has them, of those whose goods were here by the day of the sale: what came later was not sold then.
+func ApartBefore(ctx context.Context, r db.Reader, refs []string) (map[int64]int64, error) {
+	rows, err := stockdb.New(r).ApartBefore(ctx, stockdb.ApartBeforeParams{Shop: r.Actor().Shop, Refs: refs})
+	all := map[int64]int64{}
+	for _, row := range rows {
+		all[row.ProductID] = row.Qty
+	}
+	return all, err
+}
+
 // Filled counts what was sold before some goods came in, right after they did.
 type Filled struct {
 	Closed, StillOpen int64

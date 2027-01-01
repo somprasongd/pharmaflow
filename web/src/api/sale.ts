@@ -27,6 +27,7 @@ import type {
   AcknowledgeShiftBody,
   BillDetails,
   BillLabels,
+  BillLineMerge,
   BillPage,
   BillQueueClose,
   BillQueueClosing,
@@ -46,11 +47,13 @@ import type {
   ListBillsParams,
   ListForOwnerParams,
   ListShiftsParams,
+  MergeRefused,
   MergedProducts,
   OfflineReturnResults,
   OfflineReturns,
   OwnerListPage,
   ProblemResponse,
+  ProductMerged,
   SaleSet,
   SaleSetChanges,
   ShiftDetails,
@@ -520,7 +523,119 @@ export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError =
 
 
 
-export type getBillReturnsResponse200 = {
+export type mergeBillLineResponse200 = {
+  data: ProductMerged
+  status: 200
+}
+
+export type mergeBillLineResponse409 = {
+  data: MergeRefused
+  status: 409
+}
+
+export type mergeBillLineResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type mergeBillLineResponseSuccess = (mergeBillLineResponse200) & {
+  headers: Headers;
+};
+export type mergeBillLineResponseError = (mergeBillLineResponse409 | mergeBillLineResponseDefault) & {
+  headers: Headers;
+};
+
+export type mergeBillLineResponse = (mergeBillLineResponseSuccess | mergeBillLineResponseError)
+
+export const getMergeBillLineUrl = (id: number,
+    line: number,) => {
+
+
+
+
+  return `/api/bills/${id}/lines/${line}/merge`
+}
+
+/**
+ * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. Also pharmacist_only when that barcode is of another product than the main one, which is a drug or may be one. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
+ * @summary Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+ * @param line From 1, one with addedProduct
+ */
+export const mergeBillLine = async (id: number,
+    line: number,
+    billLineMerge: BillLineMerge, options?: RequestInit): Promise<mergeBillLineResponse> => {
+
+  const res = await fetch(getMergeBillLineUrl(id,line),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billLineMerge)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: mergeBillLineResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as mergeBillLineResponse
+}
+
+
+
+
+
+export const getMergeBillLineMutationKey = () => ['mergeBillLine'] as const;
+
+export const getMergeBillLineMutationOptions = <TError = MergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeBillLine>>, TError,MergeBillLineMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof mergeBillLine>>, TError,MergeBillLineMutationVariables, TContext> => {
+
+const mutationKey = getMergeBillLineMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mergeBillLine>>, MergeBillLineMutationVariables> = (props) => {
+          const {id,line,data} = props ?? {};
+
+          return  mergeBillLine(id,line,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MergeBillLineMutationResult = NonNullable<Awaited<ReturnType<typeof mergeBillLine>>>
+    export type MergeBillLineMutationBody = BillLineMerge
+    export type MergeBillLineMutationError = MergeRefused | ProblemResponse
+    export type MergeBillLineMutationVariables = {id: number;
+/** From 1, one with addedProduct */
+line: number;data: BillLineMerge}
+
+    /**
+ * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. Also pharmacist_only when that barcode is of another product than the main one, which is a drug or may be one. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
+ * @summary Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+ */
+export const useMergeBillLine = <TError = MergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeBillLine>>, TError,MergeBillLineMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof mergeBillLine>>,
+        TError,
+        MergeBillLineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMergeBillLineMutationOptions(options), queryClient);
+    }
+    export type getBillReturnsResponse200 = {
   data: BillReturns
   status: 200
 }

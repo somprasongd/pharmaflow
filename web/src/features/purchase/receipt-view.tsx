@@ -99,6 +99,12 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
       {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
       {status === 'voided' && soldBefore && soldBefore.closed + soldBefore.partly > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(soldBefore.closed + soldBefore.partly)} · ตอนยกเลิกใบ กลับไปค้าง {lines(voided?.waitAgain ?? 0)}</p>}
+      {status === 'confirmed' && !!soldBefore?.toKeepApart?.length && (
+        <Notice kind="warn" title={`ของที่ลูกค้าคืนก่อนรับเข้า ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
+          <ul className="list-disc pl-5 wrap-anywhere">{soldBefore.toKeepApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {qty.toLocaleString('en-US')} {details.lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
+          <p>ตอนคืนไม่ทราบล็อต และยังไม่ตรวจหรือขายต่อไม่ได้ แต่ใบนี้นับเป็นของขายได้ · ให้กักที่หน้า Lot และวันหมดอายุ ถ้ายังไม่ได้ทำ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
+        </Notice>
+      )}
       {status === 'confirmed' && !!unkept?.length && (
         <Notice kind="warn" title={`กักต่อไม่ได้ ${unkept.length} รายการ`}>
           <p>เคยแยกไว้ในใบก่อนแก้ แต่ใบนี้มีสินค้านั้นไม่พอ หรือไม่มีบรรทัดที่อาจเป็น Lot นั้น</p>
@@ -122,7 +128,7 @@ const lines = (n: number) => `${n.toLocaleString('en-US')} รายการ`
 /** What this receipt did for goods that were sold before they came in, as it was then. */
 function SoldBefore({ of: { closed, stillOpen, partly } }: { of: GoodsReceiptSoldBefore }) {
   const took = `ตอนรับเข้า ตัดของที่ขายไปก่อนแล้ว ${lines(closed)} ยอดในสต็อกจึงน้อยกว่าที่รับ`
-  if (stillOpen === 0) return <p>{took}</p>
+  if (stillOpen === 0) return closed > 0 && <p>{took}</p>
   return (
     <Notice kind="unknown" title={`ตอนรับเข้า ของที่ขายไปก่อนยังค้าง ${lines(stillOpen)}`}>
       <p>ของในใบไม่พอ หรือบอกไม่ได้แน่ว่าของที่ขายไปมาจากใบนี้{partly > 0 && ` · ในนี้ตัดจากใบนี้ได้บางส่วน ${lines(partly)}`}</p>

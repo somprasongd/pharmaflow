@@ -102,17 +102,9 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 // addProduct makes one, or nothing when another product has its barcode: nobody but people can say that it is the same. why: what is wrong with who said
 // its class. That is told until a pharmacist has confirmed the product, once.
 func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b Bill, p NewProduct, now time.Time, others []int64, by proof) (made catalog.AddedFromTill, why string, err error) {
-	in := catalog.FromTill{ID: id.Bytes, Name: *text(&p.Name), Unit: *text(&p.Unit), Satang: amount(p.Satang), Barcode: text(p.Barcode), By: p.By}
-	if slices.Contains(others, amount(p.By)) {
-		in.By = nil
-	}
-	in.At = pastOf(p.At, now)
+	in := p.asSaid(id, now, func(who int64) bool { return !slices.Contains(others, who) })
 	failed, err := tx.Try(ctx, func() (err error) {
 		if p.Drug != nil {
-			in.Drug = &catalog.TillDrug{Class: *text(&p.Drug.Class), By: p.Drug.By, At: pastOf(p.Drug.At, now)}
-			if slices.Contains(others, amount(p.Drug.By)) {
-				in.Drug.By = nil
-			}
 			if why, err = whoClassed(ctx, tx, b, p, in, by); err != nil {
 				return err
 			}
@@ -130,6 +122,21 @@ func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b B
 		why = ""
 	}
 	return made, why, err
+}
+
+// asSaid is p for the catalog, as of now. isHere: whether a number is still of the person that the bill means.
+func (p NewProduct) asSaid(id pgtype.UUID, now time.Time, isHere func(int64) bool) catalog.FromTill {
+	by := func(who *int64) *int64 {
+		if who == nil || !isHere(*who) {
+			return nil
+		}
+		return who
+	}
+	in := catalog.FromTill{ID: id.Bytes, Name: *text(&p.Name), Unit: *text(&p.Unit), Satang: amount(p.Satang), Barcode: text(p.Barcode), By: by(p.By), At: pastOf(p.At, now)}
+	if p.Drug != nil {
+		in.Drug = &catalog.TillDrug{Class: *text(&p.Drug.Class), By: by(p.Drug.By), At: pastOf(p.Drug.At, now)}
+	}
+	return in
 }
 
 // pastOf reads a time of a device. Nil: it cannot be read, or is still to come.

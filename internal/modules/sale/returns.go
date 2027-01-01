@@ -170,9 +170,9 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 }
 
 // CameBack is for the module of the stock (stock.CameBack), which undoes what filled a backorder. It is a number, so it does not matter who asks.
-func CameBack(ctx context.Context, r db.Reader, lots []int64) (map[stock.TookFrom]int32, error) {
+func CameBack(ctx context.Context, r db.Reader, lots []int64) (map[stock.TookFrom]int64, error) {
 	rows, err := saledb.New(r).ReturnedToLots(ctx, saledb.ReturnedToLotsParams{Shop: r.Actor().Shop, Lots: lots})
-	all := map[stock.TookFrom]int32{}
+	all := map[stock.TookFrom]int64{}
 	for _, row := range rows {
 		all[stock.TookFrom{Ref: refOf(row.LineID), Lot: row.LotID}] = row.Qty
 	}
@@ -349,7 +349,7 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		}
 		for k, lot := range l.lots {
 			is := lots[lot.Lot]
-			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: lot.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back}
+			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: lot.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back, IsHeld: lot.IsHeld}
 		}
 	}
 	return all, err

@@ -414,6 +414,31 @@ type BarcodeInSet struct {
 	IsConfirmed bool `json:"isConfirmed"`
 }
 
+// BarcodePlace Where the barcode is. Not there when the problem is another one
+type BarcodePlace struct {
+	ProductId int64  `json:"productId"`
+	TradeName string `json:"tradeName"`
+	Unit      string `json:"unit"`
+}
+
+// BillAddedProduct Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
+type BillAddedProduct struct {
+	// CanMerge mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product
+	CanMerge bool `json:"canMerge"`
+
+	// MakesOther What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+	MakesOther *BillMadeProduct `json:"makesOther,omitempty"`
+
+	// MergedInto What productId counts as. Not there: as itself
+	MergedInto *BillMainProduct `json:"mergedInto,omitempty"`
+
+	// NextWhys Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it
+	NextWhys []string `json:"nextWhys"`
+
+	// ProductId The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it
+	ProductId *int64 `json:"productId,omitempty"`
+}
+
 // BillCheck Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
 type BillCheck struct {
 	// IsWaiting People have to look at it. getBill says why
@@ -527,6 +552,9 @@ type BillLine struct {
 
 // BillLineCheck As the server made it. Not there: as in BillCheck
 type BillLineCheck struct {
+	// AddedProduct Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
+	AddedProduct *BillAddedProduct `json:"addedProduct,omitempty"`
+
 	// HasBarcode The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode
 	HasBarcode *string `json:"hasBarcode,omitempty"`
 
@@ -537,6 +565,18 @@ type BillLineCheck struct {
 	LegalClassNow        *string `json:"legalClassNow,omitempty"`
 	ServerDiscountSatang *int64  `json:"serverDiscountSatang"`
 	ServerTotalSatang    *int64  `json:"serverTotalSatang"`
+}
+
+// BillLineMerge Only which product it is. What was sold the server reads in the bill
+type BillLineMerge struct {
+	// IntoId The main product
+	IntoId int64 `json:"intoId"`
+
+	// IntoVersion Of the main product, as this person saw it
+	IntoVersion int32 `json:"intoVersion"`
+
+	// UnitId The unit of the main product that is as much as one that the device sold. A person chooses it
+	UnitId int64 `json:"unitId"`
 }
 
 // BillLot defines model for BillLot.
@@ -553,6 +593,25 @@ type BillLot struct {
 
 	// Qty In the base unit
 	Qty int32 `json:"qty"`
+}
+
+// BillMadeProduct What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+type BillMadeProduct struct {
+	// PriceSatang For one of the unit
+	PriceSatang int64  `json:"priceSatang"`
+	TradeName   string `json:"tradeName"`
+	UnitName    string `json:"unitName"`
+}
+
+// BillMainProduct What productId counts as. Not there: as itself
+type BillMainProduct struct {
+	// Factor How many of the base unit are in that
+	Factor    int32  `json:"factor"`
+	ProductId int64  `json:"productId"`
+	TradeName string `json:"tradeName"`
+
+	// UnitName One that the device sold is as much as one of this unit
+	UnitName string `json:"unitName"`
 }
 
 // BillPage defines model for BillPage.
@@ -881,6 +940,9 @@ type BillReturnableLot struct {
 
 	// IsExpired That day is over, so it cannot be sold again. False also when the day is not known
 	IsExpired bool `json:"isExpired"`
+
+	// IsHeld true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing
+	IsHeld bool `json:"isHeld,omitempty"`
 
 	// LeftQty What can still come back
 	LeftQty int32 `json:"leftQty"`
@@ -1275,6 +1337,24 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// MergeRefused defines model for MergeRefused.
+type MergeRefused struct {
+	// At Where the barcode is. Not there when the problem is another one
+	At *BarcodePlace `json:"at,omitempty"`
+
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// IsElsewhere true: also a shop that the person may not enter
+	IsElsewhere bool `json:"isElsewhere,omitempty"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+
+	// Shops The names of the shops that sell this product but not that unit of the main one, or have no retail price for it. Only those that the person may enter
+	Shops []string `json:"shops,omitempty"`
+}
+
 // MergedProduct defines model for MergedProduct.
 type MergedProduct struct {
 	// BillsWithMainSinceMerge All bills of this shop with the main product that came since the merge, whichever of the two the seller chose
@@ -1655,6 +1735,12 @@ type ProductInSet struct {
 
 	// Units Also those that are retired. The base unit first
 	Units []UnitInSet `json:"units"`
+}
+
+// ProductMerged defines model for ProductMerged.
+type ProductMerged struct {
+	// IsNowDrug true: nothing said that it is a drug, and it counts as one now. Say so
+	IsNowDrug bool `json:"isNowDrug"`
 }
 
 // ReplacedInSet defines model for ReplacedInSet.
@@ -2166,6 +2252,9 @@ type CloseBillQueueEntryJSONRequestBody = BillQueueClose
 // GetBillSeriesJSONRequestBody defines body for GetBillSeries for application/json ContentType.
 type GetBillSeriesJSONRequestBody = BillSeriesAsked
 
+// MergeBillLineJSONRequestBody defines body for MergeBillLine for application/json ContentType.
+type MergeBillLineJSONRequestBody = BillLineMerge
+
 // ReturnGoodsJSONRequestBody defines body for ReturnGoods for application/json ContentType.
 type ReturnGoodsJSONRequestBody = BillReturnRequest
 
@@ -2204,6 +2293,9 @@ type ServerInterface interface {
 	// GetBillLabels The labels that were printed for one bill, as they were
 	// (GET /api/bills/{id}/labels)
 	GetBillLabels(c fiber.Ctx, id Id) error
+	// MergeBillLine Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+	// (POST /api/bills/{id}/lines/{line}/merge)
+	MergeBillLine(c fiber.Ctx, id Id, line int32) error
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(c fiber.Ctx, id Id) error
@@ -2472,6 +2564,43 @@ func (siw *ServerInterfaceWrapper) GetBillLabels(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBillLabels(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// MergeBillLine operation middleware
+func (siw *ServerInterfaceWrapper) MergeBillLine(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// ------------- Path parameter "line" -------------
+	var line int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "line", c.Params("line"), &line, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter line: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.MergeBillLine(c, id, line)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2954,6 +3083,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id", wrapper.GetBill)
 
+	router.Post(options.BaseURL+"/api/bills/:id/lines/:line/merge", wrapper.MergeBillLine)
+
 	router.Get(options.BaseURL+"/api/bills/:id/returns", wrapper.GetBillReturns)
 
 	router.Post(options.BaseURL+"/api/bills/:id/returns", wrapper.ReturnGoods)
@@ -3158,6 +3289,46 @@ type GetBillLabelsdefaultJSONResponse struct {
 }
 
 func (response GetBillLabelsdefaultJSONResponse) VisitGetBillLabelsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type MergeBillLineRequestObject struct {
+	Id   Id    `json:"id"`
+	Line int32 `json:"line"`
+	Body *MergeBillLineJSONRequestBody
+}
+
+type MergeBillLineResponseObject interface {
+	VisitMergeBillLineResponse(ctx fiber.Ctx) error
+}
+
+type MergeBillLine200JSONResponse ProductMerged
+
+func (response MergeBillLine200JSONResponse) VisitMergeBillLineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type MergeBillLine409JSONResponse MergeRefused
+
+func (response MergeBillLine409JSONResponse) VisitMergeBillLineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type MergeBillLinedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MergeBillLinedefaultJSONResponse) VisitMergeBillLineResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3571,6 +3742,9 @@ type StrictServerInterface interface {
 	// GetBillLabels The labels that were printed for one bill, as they were
 	// (GET /api/bills/{id}/labels)
 	GetBillLabels(ctx context.Context, request GetBillLabelsRequestObject) (GetBillLabelsResponseObject, error)
+	// MergeBillLine Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+	// (POST /api/bills/{id}/lines/{line}/merge)
+	MergeBillLine(ctx context.Context, request MergeBillLineRequestObject) (MergeBillLineResponseObject, error)
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
@@ -3811,6 +3985,48 @@ func (sh *strictHandler) GetBillLabels(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(GetBillLabelsResponseObject); ok {
 		if err := validResponse.VisitGetBillLabelsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// MergeBillLine operation middleware
+func (sh *strictHandler) MergeBillLine(ctx fiber.Ctx, id Id, line int32) error {
+	var request MergeBillLineRequestObject
+
+	request.Id = id
+	request.Line = line
+
+	var body MergeBillLineJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.MergeBillLine(ctx.Context(), request.(MergeBillLineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MergeBillLine")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(MergeBillLineResponseObject); ok {
+		if err := validResponse.VisitMergeBillLineResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -402,7 +402,7 @@ from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i;
 
 -- name: ReturnedToLots :many
 -- How many of each line of a bill came back into these lots.
-select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::integer as qty from sale.sale_return_line t where t.shop_id = sqlc.arg(shop)::bigint and t.lot_id = any (sqlc.arg(lots)::bigint[]) group by t.line_id, t.lot_id;
+select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::bigint as qty from sale.sale_return_line t where t.shop_id = sqlc.arg(shop)::bigint and t.lot_id = any (sqlc.arg(lots)::bigint[]) group by t.line_id, t.lot_id;
 
 -- name: ReturnedWithoutLot :many
 -- What came back of each line while its device had no server, and had no lot then, so it is in no line of a return.

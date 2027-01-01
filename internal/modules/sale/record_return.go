@@ -298,7 +298,7 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 }
 
 // addReturn writes a return of b and moves its goods. without: what is in no line of the return, as it has no lot. each is what each of the parts comes to, or nil when nobody knows. missing: as stock.TakeBack. errReused: this shop has a return with this event.
-func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int32, err error) {
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int64, err error) {
 	q := saledb.New(tx)
 	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
 	added, err = q.AddReturn(ctx, row)
@@ -336,7 +336,9 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 		one := stock.Unfilled{Ref: refOf(l.id)}
 		for _, p := range without {
 			if p.line == i {
-				one.Qty += p.qty
+				if one.Qty += p.qty; p.condition != saleapi.ReturnedSellable {
+					one.Apart += p.qty
+				}
 			}
 		}
 		if one.Qty > 0 {

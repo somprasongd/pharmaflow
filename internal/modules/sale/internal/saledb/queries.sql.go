@@ -2978,7 +2978,7 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 }
 
 const returnedToLots = `-- name: ReturnedToLots :many
-select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::integer as qty from sale.sale_return_line t where t.shop_id = $1::bigint and t.lot_id = any ($2::bigint[]) group by t.line_id, t.lot_id
+select t.line_id, t.lot_id::bigint as lot_id, sum(t.qty_base)::bigint as qty from sale.sale_return_line t where t.shop_id = $1::bigint and t.lot_id = any ($2::bigint[]) group by t.line_id, t.lot_id
 `
 
 type ReturnedToLotsParams struct {
@@ -2989,7 +2989,7 @@ type ReturnedToLotsParams struct {
 type ReturnedToLotsRow struct {
 	LineID int64
 	LotID  int64
-	Qty    int32
+	Qty    int64
 }
 
 // How many of each line of a bill came back into these lots.

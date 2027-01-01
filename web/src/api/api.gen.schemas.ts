@@ -790,6 +790,42 @@ export const BillDetailsAsked = {
 } as const;
 
 /**
+ * What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+ */
+export interface BillMadeProduct {
+  tradeName: string;
+  unitName: string;
+  /** For one of the unit */
+  priceSatang: number;
+}
+
+/**
+ * What productId counts as. Not there: as itself
+ */
+export interface BillMainProduct {
+  productId: number;
+  tradeName: string;
+  /** One that the device sold is as much as one of this unit */
+  unitName: string;
+  /** How many of the base unit are in that */
+  factor: number;
+}
+
+/**
+ * Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
+ */
+export interface BillAddedProduct {
+  /** mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product */
+  canMerge: boolean;
+  /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
+  productId?: number;
+  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
+  nextWhys: string[];
+  makesOther?: BillMadeProduct;
+  mergedInto?: BillMainProduct;
+}
+
+/**
  * As the server made it. Not there: as in BillCheck
  */
 export interface BillLineCheck {
@@ -803,6 +839,7 @@ export interface BillLineCheck {
   kindNow?: string;
   /** The same of its legal class. Not there also when it is no drug */
   legalClassNow?: string;
+  addedProduct?: BillAddedProduct;
 }
 
 /**
@@ -957,6 +994,8 @@ export interface BillReturnableLot {
   expiresOn: string | null;
   /** That day is over, so it cannot be sold again. False also when the day is not known */
   isExpired: boolean;
+  /** true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing */
+  isHeld?: boolean;
   soldQty: number;
   returnedQty: number;
   /** What can still come back */
@@ -2988,6 +3027,8 @@ export interface ProductFromTill {
   saidBy: string | null;
   /** true: another shop of the group added it, so both are null here though that shop knows them */
   isElsewhere?: boolean;
+  /** true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one */
+  isBarcodeOfDrug?: boolean;
   classSaid?: ClassSaid;
 }
 
@@ -3162,6 +3203,18 @@ export interface ProductMerge {
   /** Of the main product */
   intoVersion: number;
   /** The unit of the main product that is as much as one base unit of this one. A person chooses it */
+  unitId: number;
+}
+
+/**
+ * Only which product it is. What was sold the server reads in the bill
+ */
+export interface BillLineMerge {
+  /** The main product */
+  intoId: number;
+  /** Of the main product, as this person saw it */
+  intoVersion: number;
+  /** The unit of the main product that is as much as one that the device sold. A person chooses it */
   unitId: number;
 }
 
@@ -4833,6 +4886,12 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+export interface GoodsReceiptToKeepApart {
+  productId: number;
+  /** In the base unit */
+  qty: number;
+}
+
 /**
  * What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
  */
@@ -4843,6 +4902,8 @@ export interface GoodsReceiptSoldBefore {
   stillOpen: number;
   /** Of stillOpen: some of it was taken from this receipt */
   partly: number;
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it, of those whose goods came in by the day of the sale. Not there: nothing */
+  toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
 export interface GoodsReceiptUnkept {

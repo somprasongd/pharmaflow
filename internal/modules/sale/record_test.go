@@ -58,7 +58,7 @@ func (s shop) isUsedBy(t *testing.T, staff int64) {
 
 // serving is the service of a server with this database. This module may not call drugref, and nothing of its service is needed to look for names.
 func serving(at *db.DB) *Service {
-	return New(at, stock.New(at), catalog.New(at, nil, stock.HasMoved))
+	return New(at, stock.New(at), catalog.New(at, nil, stock.HasMoved).Merging(stock.HadLot))
 }
 
 func setup(t *testing.T) shop {
