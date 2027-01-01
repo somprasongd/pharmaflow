@@ -1,6 +1,7 @@
 import type { Table } from 'dexie'
 import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
+import { customerStore } from './customer-store'
 import { drugStore } from './drug-store'
 import { dropSeals, eventsOf } from './event'
 import { labelStore } from './label-store'
@@ -49,6 +50,8 @@ export function saleStore({ db, inOne, watch }: Store) {
   const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added, db.table('printed')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
   const clearOthers = async (set: SetInfo, noteLost: NoteLost) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), dropReasons(isOther(set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
+  /** Not in mine: whatever is wrong with these keeps no price and no bill from being kept. Each time after the rest was kept or cleared it takes them away when they are not of this device. */
+  const customers = customerStore({ db, inOne })
   const bills = db.table<KeptBill, string>('bills')
   /** Why somebody went past a gate, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
   const dropReasons = (goes: (row: Here) => boolean) => bills.where('state').anyOf('waiting', 'stuck', 'again').filter((b) => !!b.reasons && goes(b)).modify((b) => { delete b.reasons })
@@ -70,6 +73,7 @@ export function saleStore({ db, inOne, watch }: Store) {
     const lost = { n: 0 }
     const did = await inOne('rw', tables, () => act((goes) => countLost(goes, lost)))
     if (lost.n && did.is === 'saved') try { localStorage.setItem(lostLabels, `${lost.n + (Number(localStorage.getItem(lostLabels)) || 0)}`); dispatchEvent(new Event(lostLabels)) } catch { /* Then nobody is told. */ }
+    if (did.is === 'saved') await customers.tidy()
     return did
   }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
@@ -104,6 +108,8 @@ export function saleStore({ db, inOne, watch }: Store) {
     drugs: drugStore({ db, inOne }),
     /** The same of the labels. No page holds these. */
     labels: labelStore({ db, inOne }),
+    /** The same of the customers. No page holds these either. */
+    customers,
     belongTo,
 
     /** Before the server is asked. */

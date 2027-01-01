@@ -1,7 +1,8 @@
 import type { DrugSet, Problem } from '@/api/api.gen.schemas'
 import { getGetLabelSetUrl } from '@/api/label'
-import { getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl } from '@/api/sale'
+import { getGetCustomerSetUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl } from '@/api/sale'
 import { askServer, json } from './ask'
+import { spacing, type SavedCustomers } from './customer-store'
 import type { SavedDrugs } from './drug-store'
 import { forgetter, owed, readMark } from './forget'
 import type { SavedLabels } from './label-store'
@@ -12,7 +13,7 @@ import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
 
 // Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on). After each
-// set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on). Last come the labels, when they are due (from S370 on).
+// set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on). Then come the labels, when they are due (from S370 on), and last the customers (test/scenarios/CUS-02.md, from S24 on).
 
 export const every = 5 * 60_000
 /** It asks for only what changed. All of it is some 10 MB in a shop with 5,000 products, and 1 MB on the line, so that is for when there is
@@ -47,6 +48,8 @@ export interface Held {
   drugPull?: SavedDrugs | NoData
   /** The same for the labels, which nobody holds (label-store.ts). */
   labelPull?: SavedLabels | NoData
+  /** The same for the customers (customer-store.ts). */
+  customerPull?: SavedCustomers | NoData
   /** Whether the browser promised not to delete it when the disk is nearly full. Null: not known yet. */
   isLasting: boolean | null
 }
@@ -203,6 +206,26 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     say({ labelPull: saved })
   }
 
+  /** When something last came of asking for the customers, whatever it was. */
+  let customersAt = -Infinity
+  /** The customers, when they are due and the server gave the set to sell with just now. */
+  async function pullCustomers(isAgain = false): Promise<void> {
+    if (held.pull?.is !== 'saved' || held.drugPull?.is === 'signed_out') return
+    const asked = await store.customers.asking()
+    // Another tab may have got them since this one could not.
+    if (!asked) return held.customerPull && held.customerPull.is !== 'saved' ? say({ customerPull: { is: 'saved' } }) : undefined
+    if ('is' in asked) return say({ customerPull: asked })
+    if (!isAgain && asked.version !== null && Math.abs(Date.now() - customersAt) < spacing) return
+    const answer = await askAfter(getGetCustomerSetUrl(asked.version === null ? undefined : { have: asked.version }))
+    if (!answer) return
+    customersAt = Date.now()
+    if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
+    if (answer.status !== 200) return say({ customerPull: noData(answer.status) })
+    const saved = await store.customers.take(answer.data, asked)
+    if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullCustomers(true)
+    say({ customerPull: saved })
+  }
+
   let waiting: AbortController | undefined
   let [isGoing, isWanted, askedAt] = [false, false, -Infinity]
   let soon: ReturnType<typeof setTimeout> | undefined
@@ -216,7 +239,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     soon = undefined
     if (isGoing) return
     isGoing = true
-    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs(); if (!isWanted) await pullLabels() } } finally { isGoing = false }
+    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs(); if (!isWanted) await pullLabels(); if (!isWanted) await pullCustomers() } } finally { isGoing = false }
   }
 
   function back() {

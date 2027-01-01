@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { isWhole } from './phone'
+import { isWhole } from '@/local/phone'
 
 type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
 type Message = { kind: 'block' | 'unknown'; title: string; text: string | undefined }

@@ -41,6 +41,55 @@ func (q *Queries) AddCustomer(ctx context.Context, arg AddCustomerParams) (int64
 	return customer_id, err
 }
 
+const customersForDevice = `-- name: CustomersForDevice :many
+select c.key, c.name, c.phone from customer.customer c
+left join (select unnest($1::uuid[]) as key, unnest($2::timestamptz[]) as at) b on b.key = c.key
+cross join lateral (select case when c.created_shop_id = $3::bigint and c.created_at >= $4::timestamptz then c.created_at end as at) a
+where b.at is not null or a.at is not null
+order by greatest(a.at, b.at) desc, c.id desc limit $5::integer
+`
+
+type CustomersForDeviceParams struct {
+	Keys  []pgtype.UUID
+	Times []pgtype.Timestamptz
+	Shop  int64
+	Since pgtype.Timestamptz
+	Most  int32
+}
+
+type CustomersForDeviceRow struct {
+	Key   pgtype.UUID
+	Name  string
+	Phone *string
+}
+
+// Those of keys, of which each was last in this shop at the same place of times, and who was added in this shop since then. Who was here last comes first.
+func (q *Queries) CustomersForDevice(ctx context.Context, arg CustomersForDeviceParams) ([]CustomersForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, customersForDevice,
+		arg.Keys,
+		arg.Times,
+		arg.Shop,
+		arg.Since,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CustomersForDeviceRow
+	for rows.Next() {
+		var i CustomersForDeviceRow
+		if err := rows.Scan(&i.Key, &i.Name, &i.Phone); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findCustomers = `-- name: FindCustomers :many
 select c.key, c.name, c.phone from customer.customer c
 where case when cardinality($1::text[]) > 0 then c.phone = any ($1::text[])

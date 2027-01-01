@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { CustomerInList } from '@/api/api.gen.schemas'
 import { findCustomers } from '@/api/customer'
-import { inTime, loaded, plainText, problemOf } from '@/ui/answers'
+import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
 import { Empty } from '@/ui/empty'
@@ -14,11 +14,9 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { AddCustomer } from './add-customer'
 import { CustomerDialog } from './customer-dialog'
-import { canSearch, isPhone, isUnfinished } from './phone'
+import { isEnough, isUnfinished } from '@/local/phone'
 
 const found = ['customers', 'found']
-/** As find in internal/modules/customer/customer.go. Only to ask nothing that the server refuses. */
-const isEnough = (q: string) => (isPhone(q) ? canSearch(q) : plainText(q).split(' ').some((word) => [...word].length >= 2))
 
 /** What is searched is never in the address: it is the name or the phone of a person. */
 export function CustomersPage({ title }: { title: string }) {

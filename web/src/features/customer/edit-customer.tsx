@@ -3,7 +3,7 @@ import { changeCustomer, findCustomers } from '@/api/customer'
 import { inTime, plainText, resultOf } from '@/ui/answers'
 import { EditForm, type Doubt } from '@/ui/edit-form'
 import { TextField } from '@/ui/form-fields'
-import { isWhole, phoneOf } from './phone'
+import { isWhole, phoneOf } from '@/local/phone'
 
 const names = { name: 'ชื่อ', phone: 'เบอร์' }
 type Typed = Record<keyof typeof names, string>

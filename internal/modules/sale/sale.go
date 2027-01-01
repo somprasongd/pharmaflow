@@ -16,10 +16,11 @@ type Service struct {
 	stock    *stock.Service
 	products *catalog.Service
 	sets     turns
+	lists    turns // of customers
 }
 
 func New(at *db.DB, s *stock.Service, products *catalog.Service) *Service {
-	return &Service{db: at, stock: s, products: products, sets: turns{wait: 10 * time.Second}}
+	return &Service{db: at, stock: s, products: products, sets: turns{wait: 10 * time.Second}, lists: turns{wait: 10 * time.Second}}
 }
 
 // Bill is all that a device says about one. The database keeps it as it is, right or wrong, under these names for ever: a

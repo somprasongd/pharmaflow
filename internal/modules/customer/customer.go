@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -37,6 +38,7 @@ var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้
 
 const (
 	longestName  = 200 // letters. The database has the same limits
+	longestPhone = 100 // as it is typed
 	onList       = 20
 	onFile       = 50 // changes
 	leastLetters = 2  // of one word
@@ -77,7 +79,7 @@ func digitsOf(typed string) (digits string, isAbroad, ok bool) {
 }
 
 // phoneOf is how a phone is kept, so that one phone of Thailand is always the same digits. What it cannot tell stays as it was typed.
-// phoneOf in web/src/features/customer/phone.ts is the same.
+// phoneOf in web/src/local/phone.ts is the same.
 func phoneOf(digits string, isAbroad bool) string {
 	if isAbroad {
 		return digits
@@ -100,7 +102,7 @@ func clean(typedName string, typedPhone *string) (name string, phone *string, er
 	} else if _, _, isPhone := digitsOf(*kept); isPhone {
 		wrong = append(wrong, problem.Field{Name: "name", Message: "ใส่ชื่อ ไม่ใช่เบอร์ เบอร์อยู่อีกช่อง"})
 	}
-	phone, ok = org.Detail(typedPhone, 100)
+	phone, ok = org.Detail(typedPhone, longestPhone)
 	if phone != nil {
 		digits, isAbroad, isPhone := digitsOf(*phone)
 		*phone = phoneOf(digits, isAbroad)
@@ -161,7 +163,8 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 		}
 		now, err := q.ReadCustomer(ctx, key)
 		if err == nil && phone != nil && now.Phone != nil {
-			if digits, _, _ := digitsOf(*in.Phone); digits == *now.Phone {
+			typed, _ := org.Detail(in.Phone, longestPhone)
+			if digits, _, _ := digitsOf(*typed); digits == *now.Phone {
 				phone = now.Phone // as the file shows it: one of another country has no plus there
 			}
 		}
@@ -251,6 +254,24 @@ func NumberOf(ctx context.Context, r db.Reader, key pgtype.UUID) (int64, error) 
 		return 0, nil
 	}
 	return row.ID, err
+}
+
+// InShort is who a customer is: what a till keeps to find one without the server. Nothing about health may be added here (docs/design/06 section 2).
+type InShort = customerdb.CustomersForDeviceRow
+
+// Came is when a customer was last in the shop.
+type Came struct {
+	Key pgtype.UUID
+	At  pgtype.Timestamptz
+}
+
+// ForDevice gives those of came that have a file here, and who was added in the shop of r since then. When there are more than most, those who were here last.
+func ForDevice(ctx context.Context, r db.Reader, came []Came, since time.Time, most int32) ([]InShort, error) {
+	ask := customerdb.CustomersForDeviceParams{Shop: r.Actor().Shop, Keys: make([]pgtype.UUID, len(came)), Times: make([]pgtype.Timestamptz, len(came)), Since: pgtype.Timestamptz{Time: since, Valid: true}, Most: most}
+	for i, one := range came {
+		ask.Keys[i], ask.Times[i] = one.Key, one.At
+	}
+	return customerdb.New(r).CustomersForDevice(ctx, ask)
 }
 
 // fileOf is the file with what was in it before, and the names of who added and changed it.

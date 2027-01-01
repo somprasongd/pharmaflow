@@ -706,3 +706,8 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.id in (select c.sale_id from sale
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
   and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
 order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
+
+-- name: CustomersSince :many
+-- Who took or bought something in this shop since then, and when last.
+select c.customer_key, max(s.listed_at)::timestamptz as last_at from sale.sale s join sale.sale_customer c on c.shop_id = s.shop_id and c.sale_id = s.id
+where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz group by c.customer_key;

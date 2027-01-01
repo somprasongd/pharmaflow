@@ -2980,6 +2980,27 @@ paths:
               schema: { $ref: "#/components/schemas/DrugSet" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/sale-set/customers:
+    get:
+      tags: [sale]
+      operationId: getCustomerSet
+      x-permission: device
+      x-tells-revoked: true
+      summary: The customers that this device can find without the server, for whoever may ask for the set to sell with
+      description: >-
+        Only who bought something in this shop or was added in it within 12 months, and of each only who they are: nothing about health, and no bill. The device shows
+        them only to who may see customers, and forgets them 30 days after the server last answered here. 401 device_revoked: the device has to forget
+        what it kept. 429 sale_set_busy: this device is asking already.
+      parameters:
+        - { name: have, in: query, schema: { type: string }, description: "The version that the device keeps. With the same one there are no customers in the answer, and with any other text there are" }
+      responses:
+        "200":
+          description: The version of now, and the customers unless the device has it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerSet" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/sale-set/labels:
     get:
       tags: [label]
@@ -3247,6 +3268,25 @@ components:
         products: { type: array, items: { $ref: "#/components/schemas/ProductInSet" }, description: "Those that are new or not the same any more" }
         lots: { type: array, items: { $ref: "#/components/schemas/LotInSet" }, description: "All lots of those products, also when only the product changed" }
         goneProducts: { type: array, items: { type: integer, format: int64 }, description: "What the device has and the set does not" }
+    CustomerSet:
+      type: object
+      required: [shopId, deviceId, version, serverTime, customers]
+      properties:
+        shopId: { type: integer, format: int64 }
+        deviceId: { type: integer, format: int64 }
+        version: { type: string, description: "Another one whenever anything in customers is another, and never otherwise" }
+        serverTime: { type: string, format: date-time }
+        customers:
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/CustomerInSet" }
+          description: "All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none"
+    CustomerInSet:
+      type: object
+      required: [key, name, phone]
+      properties:
+        key: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: [string, "null"], description: "Only digits. Null: not known" }
     DrugSet:
       type: object
       required: [shopId, deviceId, version, centralVersion, data]
