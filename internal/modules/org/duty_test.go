@@ -125,6 +125,120 @@ func TestDutyOfADevice(t *testing.T) {
 	}
 }
 
+// bothOf is the text of one PIN that approves what and puts somebody on duty, that a device sends as number seq of series A.
+func bothOf(t *testing.T, key orgapi.PinKey, device, staff, seq int64, when time.Time, pin, what string) string {
+	t.Helper()
+	public, err := sealKEM.NewPublicKey(key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, fields := SealedFor{Kind: SealDutyApprove, Device: device, Event: eventOf(seq), Seq: &seq, Content: digest(what)}, map[string]any{}
+	if err := json.Unmarshal([]byte(unlocked(t, key, device, staff, seq, pin)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["kind"], fields["at"], fields["contentHash"], fields["sealedPin"] = f.Kind, when.Format(time.RFC3339), f.Content, sealed(t, public, f, pin)
+	text, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+func TestOnePINForADutyAndABill(t *testing.T) {
+	s, owner, at, token := pharmacy(t)
+	key, till, now := offline(t, s, at[1]).Key, device(t, s, token), time.Now()
+	exec(t, owner, `insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, created_by, created_at) select 1, staff, 'in_charge', org.today() - 5, 1, now() - interval '1 day' from unnest(array[2, 9]) staff`)
+	one := func(staff, seq int64, pin string) string {
+		return bothOf(t, key, till.Device, staff, seq, now.Add(-time.Hour), pin, made)
+	}
+	ofBill := func(seqs ...int64) string {
+		events := []string{}
+		for _, seq := range seqs {
+			events = append(events, eventOf(seq))
+		}
+		return strings.ReplaceAll(approvals(t, s, at[1], till.Device, events...), now.Add(-time.Hour).UTC().Format(" 15:04"), "")
+	}
+	onNow := func(staff int64) (is DutyState) {
+		t.Helper()
+		if err := dbtest.Read(t, s.db, at[1], func(ctx context.Context, r db.Reader) error {
+			all, err := DutiesAt(ctx, r, Use{At: now}, func(int64, string, int64) (bool, error) { return true, nil })
+			is = all.Of(staff)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	sent := []string{one(pharm, 1, goodPIN), one(second, 2, wrongPIN), one(helper, 3, goodPIN)}
+	for range 2 {
+		if got := sends(t, s, till, sent...); got != "ok enter_pin ok" {
+			t.Errorf("SYS-04/S74 it hears %s", got)
+		}
+		if got := rows(t, owner, dutiesNow); got != "1 right, 2 wrong, 3 right no_right" {
+			t.Errorf("SYS-04/S74 SYS-04/S76 it holds %s", got)
+		}
+		if got := rows(t, owner, "select string_agg(concat_ws(' ', staff_id, source, result), ', ' order by id) from "+pinTries); got != "2 approve right, 9 approve wrong, 3 approve right" {
+			t.Errorf("SYS-04/S74 one entry of a PIN counts once: %s", got)
+		}
+	}
+	if got := ofBill(1, 2, 3); got != "2 right false made, 9 wrong false made, 3 right false made" {
+		t.Errorf("SYS-04/S74 what the bill hears: %s", got)
+	}
+	if onNow(pharm) != DutyOn || onNow(second) == DutyOn || onNow(helper) == DutyOn {
+		t.Errorf("SYS-04/S74 SYS-04/S76 on duty: %v %v %v", onNow(pharm), onNow(second), onNow(helper))
+	}
+
+	as := func(seq int64, old, now string) string { return strings.Replace(one(pharm, seq, goodPIN), old, now, 1) }
+	moved := []string{as(10, `"seq":10`, `"seq":11`), as(12, hashText(made), hashText(madeOther)), as(13, `"duty_approve"`, `"approve"`), as(14, eventOf(14), eventOf(15)),
+		strings.Replace(approved(t, key, till.Device, pharm, 16, goodPIN, made), `"approve"`, `"duty_approve"`, 1)}
+	if got := sends(t, s, till, moved...); got != "enter_pin enter_pin enter_pin enter_pin enter_pin" {
+		t.Errorf("SYS-04/S75 a seal of something else: %s", got)
+	}
+	noHash, nobody := as(20, `"contentHash":"`+hashText(made)+`",`, ""), as(21, `,"staffId":2`, "")
+	noPIN := fmt.Sprintf(`{"eventId":"%s","series":"A","seq":22,"kind":"duty_approve","at":"%s","staffId":2,"contentHash":"%s"}`, eventOf(22), now.Format(time.RFC3339), hashText(made))
+	if got := sends(t, s, till, noHash, nobody, noPIN); got != "kept kept kept" {
+		t.Errorf("SYS-04/S75 what is not whole: %s", got)
+	}
+
+	// With the one of before that is as many as a pause takes.
+	exec(t, owner, "insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) select 1, 9, 1, 1, 'unlock', 'wrong' from generate_series(1, 4)")
+	before := wrongOf(t, owner, second)
+	if got := sends(t, s, till, one(second, 30, goodPIN), one(second, 31, wrongPIN)); got != "later later" || ofBill(30, 31) != "9 waiting true made, 9 waiting true made" || onNow(second) != DutyUnknown {
+		t.Errorf("SYS-04/S74 in a pause: %s, %s, %v", got, ofBill(30, 31), onNow(second))
+	}
+	later(t, owner, "6 minutes")
+	if err := s.CheckWaitingPINs(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(t, owner, dutiesNow+" where device_seq > 29"); got != "30 right!, 31 wrong!" || ofBill(30, 31) != "9 right true made, 9 wrong true made" || wrongOf(t, owner, second) != before {
+		t.Errorf("SYS-04/S74 after the pause: %s, %s", got, ofBill(30, 31))
+	}
+}
+
+func TestTwoEventsOfOnePINStillCount(t *testing.T) {
+	s, owner, at, token := pharmacy(t)
+	key, till, now := offline(t, s, at[1]).Key, device(t, s, token), time.Now()
+	exec(t, owner, `insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, created_by, created_at) values (1, 2, 'in_charge', org.today() - 5, 1, now() - interval '1 day')`)
+	if got := sends(t, s, till, approved(t, key, till.Device, pharm, 1, goodPIN, made), onDuty(t, key, till.Device, pharm, 2, now.Add(-time.Hour), goodPIN)); got != "ok ok" {
+		t.Errorf("SYS-04/S77 it hears %s", got)
+	}
+	if got := approvals(t, s, at[1], till.Device, eventOf(1), eventOf(2)); got != "2 right false made 03:00" {
+		t.Errorf("SYS-04/S77 only the approval approves: %s", got)
+	}
+	if got := rows(t, owner, dutiesNow); got != "1 right, 2 right" {
+		t.Errorf("SYS-04/S77 it holds %s", got)
+	}
+	if err := dbtest.Read(t, s.db, at[1], func(ctx context.Context, r db.Reader) error {
+		all, err := DutiesAt(ctx, r, Use{At: now}, func(int64, string, int64) (bool, error) { return true, nil })
+		if len(all) != 1 || all.Of(pharm) != DutyOn {
+			t.Errorf("SYS-04/S77 on duty: %v", all)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWhoIsOnDuty(t *testing.T) {
 	s, owner, at, token := pharmacy(t)
 	a, b := device(t, s, token).Device, device(t, s, signIn(t, s, "", form1(added("หลังร้าน")))).Device

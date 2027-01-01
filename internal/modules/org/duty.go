@@ -106,7 +106,7 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 		if err != nil {
 			return nil, err
 		}
-		switch isOn := row.Kind == string(SealDuty); {
+		switch isOn := SealKind(row.Kind).isDuty(); {
 		case !isWhole:
 			d.Is = DutyUnknown
 		case !isOn:
