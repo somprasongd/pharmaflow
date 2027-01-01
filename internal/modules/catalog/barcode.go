@@ -67,6 +67,7 @@ func FindProductsByBarcode(ctx context.Context, r db.Reader, typed string) ([]in
 type Called struct {
 	Name             string
 	Kind, LegalClass *string
+	BarcodeOf        *string // only from CalledNow, of what was made from a bill: the drug that had its barcode
 }
 
 // CalledByBarcode is that of the products that have these barcodes now, by the barcode as it was given. What is no barcode, or of no product, is not there.
@@ -77,7 +78,7 @@ func CalledByBarcode(ctx context.Context, r db.Reader, typed []string) (map[stri
 	}
 	found, err := catalogdb.New(r).ListNamesByBarcode(ctx, codes)
 	for _, f := range found {
-		all[typed[f.Position-1]] = Called{f.TradeName, f.Kind, f.LegalClass}
+		all[typed[f.Position-1]] = Called{Name: f.TradeName, Kind: f.Kind, LegalClass: f.LegalClass}
 	}
 	return all, err
 }
@@ -87,7 +88,7 @@ func CalledNow(ctx context.Context, r db.Reader, products []int64) (map[int64]Ca
 	found, err := catalogdb.New(r).ListNamesOf(ctx, products)
 	all := make(map[int64]Called, len(found))
 	for _, f := range found {
-		all[f.ID] = Called{f.TradeName, f.Kind, f.LegalClass}
+		all[f.ID] = Called{f.TradeName, f.Kind, f.LegalClass, f.BarcodeOf}
 	}
 	return all, err
 }

@@ -39,7 +39,7 @@ update catalog.product p set version = p.version + 1 from undone where p.id = un
 
 -- name: ListMergedInto :many
 -- What counts as one of these products now.
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier,
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, p.needs_pharmacist,
   (p.kind <> 'drug' and catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as is_no_drug, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any (sqlc.arg(products)::bigint[]) and m.undone_at is null order by m.id;
@@ -424,7 +424,9 @@ where u.id = any (sqlc.arg(units)::bigint[]);
 select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
 
 -- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
+-- barcode_of: the drug that had the barcode that a bill sent for it.
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class, d.trade_name as barcode_of
+from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product d on d.id = t.barcode_drug where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
 
 -- name: ListOnShelf :many
 select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place

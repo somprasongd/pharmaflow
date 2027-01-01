@@ -48,10 +48,14 @@ func isOtherDrug(kind, class *string, said *TillDrug) bool {
 	return (kind == nil || *kind == drugKind) && (said == nil || !said.is(kind, class))
 }
 
-// CanMake reports whether AddFromTill could make a product of this, but for its barcode.
-func (s *Service) CanMake(ctx context.Context, r db.Reader, in FromTill) (bool, error) {
+// CanMake reports whether AddFromTill could make a product of this, but for its barcode. isOfDrug: that is the barcode of a drug, so it would wait for a pharmacist.
+func (s *Service) CanMake(ctx context.Context, r db.Reader, in FromTill) (can, isOfDrug bool, err error) {
 	whys, err := s.cannotMake(ctx, r, in)
-	return len(whys) == 0, err
+	if err != nil || len(whys) > 0 {
+		return false, false, err
+	}
+	drug, err := in.drugOfBarcode(ctx, catalogdb.New(r), r.Actor().Shop)
+	return true, drug != nil, err
 }
 
 // Replaced is a product that was merged, as a device that may still have it needs it.
@@ -94,6 +98,7 @@ type Merged struct {
 	Name              string
 	Strength          *string
 	NeedsClassifier   bool // only who may classify drugs splits them
+	Waits             bool // by itself, until a pharmacist confirms it
 	IsNoDrug          bool // by itself, and nothing stops the sale
 	At                time.Time
 	By                int64
@@ -103,7 +108,7 @@ type Merged struct {
 func MergedInto(ctx context.Context, r db.Reader, products []int64) (all []Merged, err error) {
 	rows, err := catalogdb.New(r).ListMergedInto(ctx, products)
 	for _, m := range rows {
-		all = append(all, Merged{m.ID, m.ProductID, m.IntoID, m.Unit, m.Factor, m.TradeName, m.StrengthText, m.NeedsClassifier, m.IsNoDrug, m.CreatedAt.Time, m.CreatedBy})
+		all = append(all, Merged{m.ID, m.ProductID, m.IntoID, m.Unit, m.Factor, m.TradeName, m.StrengthText, m.NeedsClassifier, m.NeedsPharmacist, m.IsNoDrug, m.CreatedAt.Time, m.CreatedBy})
 	}
 	return all, err
 }
