@@ -56,6 +56,14 @@ func Rows(t testing.TB, pool *pgxpool.Pool, sql string, args ...any) string {
 	return strings.Join(all, "\n")
 }
 
+// Content returns a line for every table, with how many rows it has and what is in them, or only how many for those of
+// these schemas. A test that makes its database as it was, and not a new one, sees in it whether something was left.
+func Content(t testing.TB, owner *pgxpool.Pool, onlyCounted ...string) string {
+	t.Helper()
+	return Rows(t, owner, `with one as materialized (select format('%I.%I', schemaname, tablename) as name, schemaname = any ($1) as is_counted from pg_tables where schemaname not in ('pg_catalog', 'information_schema'))
+		select name || ' ' || (xpath('/row/has/text()', query_to_xml('select count(*) || '' ''' || case when is_counted then '' else ' || coalesce(md5(string_agg(t::text, '','' order by t::text)), '''')' end || ' as has from ' || name || ' t', false, true, '')))[1] from one order by name`, onlyCounted)
+}
+
 // Write is Write of d with an end.
 func Write(t testing.TB, d *db.DB, who db.Actor, do func(context.Context, *db.Tx) error) error {
 	t.Helper()

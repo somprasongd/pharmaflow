@@ -351,7 +351,7 @@ test('gate/S62 the tests that a change adds or changes run in Thai time too, and
   assert.ok(/has a pass/.test(github.text) && !/ในเวลาไทย/.test(github.text), github.text)
 })
 
-test('gate/S63 a new test that passes only in UTC gives no pass, and the next run goes on from there', (t) => {
+test('gate/S63 gate/S68 a new test that passes only in UTC gives no pass, and the next run goes on from there', (t) => {
   const r = zones(t, {})
   const [thai, utc] = [inZone('Asia/Bangkok'), inZone('UTC')]
   const files = { 'tools/a.test.mjs': 'tool', 'web/src/a.test.ts': 'web', ...(!onWindows && { 'internal/a/a_test.go': 'go' }) }
@@ -365,7 +365,10 @@ test('gate/S63 a new test that passes only in UTC gives no pass, and the next ru
     assert.match(bad.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
     const again = r.script(false, verifies)
     assert.match(again.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
-    for (const name of [...Object.values(step).filter((s) => s !== step[kind] && (s !== goRound || !onWindows)), 'การทดสอบเว็บ', 'ช่องโหว่']) assert.ok(again.text.includes(`ผ่าน    ${name} (ผลเดิม)`), `${name}: ${again.text}`)
+    // Those of the web come first, and when they fail the others do not begin (gate/S68).
+    const others = Object.values(step).filter((s) => s !== step[kind] && (s !== goRound || !onWindows))
+    if (kind === 'web') for (const name of others) assert.ok(!bad.text.includes(name) && !again.text.includes(name), `gate/S68 ${name}: ${again.text}`)
+    for (const name of [...(kind === 'web' ? [] : others), 'การทดสอบเว็บ', 'ช่องโหว่']) assert.ok(again.text.includes(`ผ่าน    ${name} (ผลเดิม)`), `${name}: ${again.text}`)
     write(file, thai)
     assert.match(r.script(false, verifies).text, /has a pass/)
   }
