@@ -1,10 +1,10 @@
 import type { KeptBill } from './bill'
-import { withoutOldAnswers, type Around, type Cart, type CartLine } from './cart'
+import { notAsked, withoutOldAnswers, type Around, type Cart, type CartLine } from './cart'
 import { readCart } from './cart-read'
 import { cartKeeper, hasMoved, readKept, type LeftCart, type NotMoved, type SoldCart, type WaitingRow } from './cart-store'
 import { goesWith, type Mark } from './forget'
 import { isSameHere, type Here } from './origin'
-import { withPrints, type Named } from './label-print'
+import { withPrints, type How } from './label-print'
 import type { LabelLineField } from './label-words'
 import type { OtherPaid } from './paid'
 import { newKey } from './new-key'
@@ -115,19 +115,19 @@ export function openBills() {
   /** Those in which something may have been printed: only these are noted as over. */
   const mayHavePrints = new Set<string>()
   /** Carts of which the labels that go could not be deleted yet. */
-  const unsettled = new Map<string, Named | undefined>()
+  const unsettled = new Map<string, How>()
   /** Not what is being paid: that may be sold in a moment. */
-  function settle(id: string, named = unsettled.get(id)) {
+  function settle(id: string, how = unsettled.get(id)) {
     unsettled.delete(id)
-    const failed = () => { unsettled.set(id, named) }
-    void withPrints((prints) => prints.settle(id, () => [rounds.get(id), ...[...attempts].flatMap((each) => (each.id === id ? [each.round] : []))], named)).then((did) => { if (isFailed(did)) failed() }, failed)
+    const failed = () => { unsettled.set(id, how) }
+    void withPrints((prints) => prints.settle(id, () => [rounds.get(id), ...[...attempts].flatMap((each) => (each.id === id ? [each.round] : []))], how)).then((did) => { if (isFailed(did)) failed() }, failed)
   }
-  /** Of a cart that is not sold like that. name: somebody was named, and all printed for them or for nobody stays. */
-  function endRound(id: string, name?: string) {
+  /** Of a cart that is not sold like that. name: somebody was named, and all printed for them or for nobody stays. isOld: nobody else came, and only the answers were too old. */
+  function endRound(id: string, { name, isOld }: { name?: string; isOld?: boolean } = {}) {
     const from = rounds.get(id)
     if (from && mayHavePrints.has(from)) try { localStorage.setItem(overKey, JSON.stringify([...over(), from].slice(-mostOver))) } catch { /* It is written with the cart too. */ }
     rounds.delete(id)
-    settle(id, from && name !== undefined ? { from, to: roundOf(id), name } : undefined)
+    settle(id, from && name !== undefined ? { from, to: roundOf(id), name } : isOld ? 'old' : undefined)
   }
   const sold = new Set<string>()
   const unsure = new Set<string>()
@@ -262,8 +262,9 @@ export function openBills() {
       const [before, followed, drafted, whose] = [now(), follows, labels?.draft, rounds.get(cart.id)]
       for (const id of unsettled.keys()) settle(id)
       const cartBefore = its?.cart.id === cart.id ? its.cart : cart
-      if (cart.lines.length && !isSamePerson(labels?.id === cart.id ? labels.draft.name : undefined, cartBefore, cart, hours)) endRound(cart.id)
-      else if (cart.receiver && cartBefore.receiver !== cart.receiver) endRound(cart.id, cart.receiver)
+      const isStill = (was: Cart) => isSamePerson(labels?.id === cart.id ? labels.draft.name : undefined, was, cart, hours)
+      if (cart.lines.length && !isStill(cartBefore)) endRound(cart.id, { isOld: isStill({ ...cartBefore, answers: notAsked.answers }) })
+      else if (cart.receiver && cartBefore.receiver !== cart.receiver) endRound(cart.id, { name: cart.receiver })
       if (labels) {
         const draft = labels.id === cart.id && cart.lines.length ? (its?.cart.id === cart.id ? draftAfter(labels.draft, its.cart, cart, hours) : labels.draft) : null
         labels = draft && { id: cart.id, draft }
@@ -315,7 +316,7 @@ export function openBills() {
       hours = around.answersHours
       for (const [id, known] of asides) {
         const cart = withoutOldAnswers(known.cart, around)
-        if (cart !== known.cart) endRound(id)
+        if (cart !== known.cart) endRound(id, { isOld: true })
         known.labels &&= draftAfter(known.labels, known.cart, cart, hours)
         known.cart = cart
       }
@@ -412,7 +413,7 @@ export function openBills() {
         if (its?.cart.id === id) its = null
       } finally {
         attempts.delete(mine)
-        if (rounds.get(id) !== mine.round) settle(id)
+        settle(id, unsettled.has(id) ? undefined : 'same')
         if (paying === mine) paying = null
         tell()
       }

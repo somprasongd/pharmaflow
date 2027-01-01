@@ -33,7 +33,8 @@ import type { NewProductDialogProps } from './new-product-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
 import { ShiftDialog, type ShiftDialogProps } from './shift-dialog'
 import { TillStatus, useServer } from './till-status'
-import { broughtBack, cartNote, cutoffWords, labelNotes, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
+import { broughtBack, cartNote, cutoffWords, labelNotes, leftOutWords, lostNote, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
+import { useLostLabels } from './unsent-bills'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
 
@@ -252,6 +253,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   // The numbers are here in a moment, so nothing is said of them until then.
   const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
   const refusedLabels = useRefusedLabels()
+  const [lost, seeLost] = useLostLabels()
   const { isAway, isWaiting, areReturnsWaiting } = useServer(held.pull, queue, returns)
   // Without a bill to send nothing would tell that the server is back until the next round.
   useEffect(() => {
@@ -262,7 +264,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   const ofData = set ? notesOf(held, clock, !mayOpen || !!isTold, isAway) : []
   // The first one is in the line over the page.
   const away = isAway ? ofData.shift() : undefined
-  const notes = [...(isTold ? [stopped] : []), ...ofData, ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold), ...labelNotes(refusedLabels)]
+  const notes = [...(isTold ? [stopped] : []), ...ofData, ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold), ...labelNotes(refusedLabels), ...(lost ? [lostNote(lost)] : [])]
   return (
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
@@ -270,7 +272,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} returns={areReturnsWaiting ? returns : 0} shift={ofShift} cutoff={cutoff} at={set.serverTime} onShift={canSeeShift ? seeShift : undefined} />}
       {set && seenDuty && <DutyBar {...seenDuty} onOpen={openDuty} />}
       {noDuty && <Closable title={noDuty.title} onClose={() => setNoDuty(null)}>{noDuty.text}</Closable>}
-      {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
+      {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} onLost={seeLost} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
           : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} labelSet={set} pictures={pictures} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onNewProduct={addProduct} central={isAway ? undefined : { mayAdd: mayAddDrug, pull: pullNow }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<div className="flex flex-wrap justify-end gap-2"><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} now={clock.peek} by={sale.person.id} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels><BillsHere till={set} by={{ staffId: sale.person.id, salesScope }} staffName={sale.staffName} mayRefund={mayRefund} mayDispense={staff.some((s) => s.id === sale.person.id && s.mayDispense)} now={() => clock.now().at} onBills={onBills} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูบิล" />}</BillsHere></div>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
@@ -303,9 +305,9 @@ function seen(what: 'see' | 'seeLeft' | 'seeSent') {
   void billStore(opened)[what]().finally(() => opened.db.close())
 }
 
-function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
+function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad, onLost }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void; onLost?: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen: () => seen('see'), left: () => seen('seeLeft'), sent: () => seen('seeSent'), labels: () => void withPrints((prints) => prints.see()) }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ', left: 'รับทราบ', sent: 'รับทราบ', labels: 'รับทราบ' }[can]}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen: () => seen('see'), left: () => seen('seeLeft'), sent: () => seen('seeSent'), labels: () => void withPrints((prints) => prints.see()), lost: onLost }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ', left: 'รับทราบ', sent: 'รับทราบ', labels: 'รับทราบ', lost: 'รับทราบ' }[can]}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )

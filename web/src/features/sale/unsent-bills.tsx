@@ -5,7 +5,7 @@ import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
-import { ifSame, inBrowser } from './till-words'
+import { ifSame, inBrowser, lostNote } from './till-words'
 
 /** Those of the shifts stay here, and are not told any more. */
 function seeLeft() {
@@ -14,22 +14,35 @@ function seeLeft() {
 }
 
 const readLost = () => { try { return Number(localStorage.getItem(lostLabels)) || 0 } catch { return 0 } }
+const seeLost = () => { try { localStorage.removeItem(lostLabels) } catch { /* It was never kept then. */ } }
+/** Of how many bills labels went before the server had them, and what says that somebody knows. */
+export function useLostLabels(): [number, () => void] {
+  const [lost, setLost] = useState(readLost)
+  useEffect(() => {
+    const opened = openStore()
+    const look = () => setLost(readLost())
+    const stop = opened.watch(['printed'], look)
+    for (const its of ['storage', lostLabels]) addEventListener(its, look)
+    return () => { stop(); for (const its of ['storage', lostLabels]) removeEventListener(its, look); opened.db.close() }
+  }, [])
+  return [lost, () => { seeLost(); setLost(0) }]
+}
 
 /** For the sign-in screen, which is also what a device shows once it was revoked. */
 export function UnsentBills() {
   const [[count, left], setCounts] = useState([0, 0])
   const [events, setEvents] = useState<{ all: number; left: number; returns?: number }>({ all: 0, left: 0 })
-  const [lost, setLost] = useState(readLost)
+  const [lost, see] = useLostLabels()
+  const { title, text } = lostNote(lost)
   useEffect(() => {
     const opened = openStore()
     const stop = watchQueue(opened, (its) => setCounts([its.unsent, its.left.unsent]))
     const shifts = shiftStore(opened)
-    const stopLabels = opened.watch(['printed'], () => setLost(readLost()))
     let isGone = false
     const stopShifts = shifts.watchEvents(() => void shifts.unsent().then((n) => { if (!isGone && !('is' in n)) setEvents(n) }))
-    return () => { isGone = true; stop(); stopLabels(); stopShifts(); opened.db.close() }
+    return () => { isGone = true; stop(); stopShifts(); opened.db.close() }
   }, [])
   return <>{count > 0 && <Notice kind="warn" title={`มีบิล ${count.toLocaleString('en-US')} ใบที่ยังไม่ถึงเซิร์ฟเวอร์`}>บิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{left > 0 && ` · ${left.toLocaleString('en-US')} ใบเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับบิลเหล่านี้`}{count > left && ` · ${ifSame}`}</Notice>}
-    {lost > 0 && <Notice kind="warn" title={`ฉลากที่พิมพ์แล้วของบิล ${lost.toLocaleString('en-US')} ใบไม่ได้ไปอยู่กับบิลในระบบ`} actions={<Button variant="outline" onClick={() => { localStorage.removeItem(lostLabels); setLost(0) }}>รับทราบ</Button>}>เบราว์เซอร์นี้ลบข้อมูลของร้านแล้ว ก่อนเซิร์ฟเวอร์ได้รับฉลากเหล่านี้ บิลไม่ถูกลบ แจ้งเจ้าของร้าน</Notice>}
+    {lost > 0 && <Notice kind="warn" title={title} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>{text}</Notice>}
     {events.all > 0 && <Notice kind="warn" actions={events.left > 0 && <Button variant="outline" onClick={seeLeft}>รับทราบ</Button>} title={`มีรายการของรอบขาย ${events.all.toLocaleString('en-US')} รายการที่ยังไม่ถึงเซิร์ฟเวอร์`}>{!!events.returns && <p className="font-semibold">ในนี้เป็นใบคืนสินค้า {events.returns.toLocaleString('en-US')} ใบที่ยังไม่รู้ผล ห้ามจ่ายเงินคืนจนกว่าจะรู้ผล</p>}เช่น เปิดรอบ นับเงิน หรือเงินเข้า–ออก ยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{events.left > 0 && ` · ${events.left.toLocaleString('en-US')} รายการเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับ กดรับทราบแล้วไม่เตือนอีก และยังเก็บไว้`}</Notice>}</>
 }

@@ -245,13 +245,15 @@ function branchOf(root) {
 
 /** What GitHub found last in main. It only tells: work that repairs main has to come in. */
 export function resultOfMain(gh) {
-  const runs = quietly(() => JSON.parse(gh(['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '20', '--json', 'status,conclusion,url,displayTitle'], soon)))
+  const runs = quietly(() => JSON.parse(gh(['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '20', '--json', 'status,conclusion,url,displayTitle,startedAt,updatedAt'], soon)))
   if (!Array.isArray(runs)) return 'ไม่ทราบผลตรวจของ main: อ่านจาก GitHub ไม่ได้'
-  // Stopped or left out says nothing about the code.
-  const last = runs.findIndex((r) => r.status === 'completed' && !['cancelled', 'skipped', 'neutral', 'stale'].includes(r.conclusion))
+  // Stopped or left out says nothing about the code. One that ran long and was stopped did not end in its time, and what failed in it is not told by GitHub.
+  const ranLong = (r) => r.conclusion === 'cancelled' && Date.parse(r.updatedAt) - Date.parse(r.startedAt) >= 10 * 60_000
+  const last = runs.findIndex((r) => r.status === 'completed' && (ranLong(r) || !['cancelled', 'skipped', 'neutral', 'stale'].includes(r.conclusion)))
   const running = runs.slice(0, last < 0 ? undefined : last).some((r) => r.status !== 'completed') ? ' · มีผลใหม่กว่าที่ยังรันอยู่ ไม่ได้รอ' : ''
   if (last < 0) return `ไม่ทราบผลตรวจของ main: ยังไม่มีผลที่จบแล้ว${running}`
-  const { conclusion, displayTitle, url } = runs[last]
+  const { displayTitle, url } = runs[last]
+  const conclusion = ranLong(runs[last]) ? 'ถูกหยุดก่อนจบ น่าจะเกินเวลา' : runs[last].conclusion
   const pr = /^Merge pull request (#\d+) /.exec(displayTitle)?.[1]
   const which = plain(`${pr ? `PR ${pr}` : `"${displayTitle}"`} ${url}`)
   return conclusion === 'success' ? `ผลตรวจล่าสุดของ main ผ่าน: ${which}${running}` : `เตือน: ผลตรวจล่าสุดของ main ไม่ผ่าน (${conclusion}): ${which}${running}\nmerge ต่อได้ แต่ต้องมีคนแก้ main`
