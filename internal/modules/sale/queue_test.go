@@ -243,7 +243,7 @@ func TestQueueWithTimesAndNamesOfAnyKind(t *testing.T) {
 
 	named := set(soaps(1, 1000), 900)
 	named.Name, named.UnitName = strings.Repeat("ย", longest+1), strings.Repeat("ช", longest)
-	s.send(t, 1, event(200), "200", body(bill(200, named)))
+	s.send(t, 1, event(200), "200", body(wrong(200, named))) // or it would wait only for a lot, and not be here (BIL-01/S290)
 	l := s.page(t, owner, nil).Entries[0].Lines[0]
 	equal(t, "BIL-01/S48 a long name", l.Name+l.UnitName, strings.Repeat("ย", longest-1)+"…"+named.UnitName)
 }
