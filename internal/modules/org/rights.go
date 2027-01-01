@@ -61,6 +61,8 @@ const (
 	ManageCash   Right = "manage-cash"        // money in and out of a shift
 	ViewExpected Right = "view-expected-cash" // what should be in the drawer, and all that tells it
 
+	ViewCustomers Right = "view-customers" // their names and phones, and add one
+
 	RecordDuty Right = "record-duty-pharmacists" // who is in charge of the shop, or stands in (post.go)
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
