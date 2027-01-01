@@ -195,8 +195,8 @@ test('BUY-04/S61 BUY-04/S64 in the same dialog it says how many wait again, and 
 })
 
 test('BUY-04/S64 a voided receipt also tells of those for which somebody chose its lot', async () => {
-  const voided = { at: '2026-12-30T05:00:00Z', waitAgain: 2 }
-  receipts = [one(1, { status: 'voided', voided } as object), one(2, { status: 'voided', voided, soldBefore: { closed: 1, stillOpen: 0, partly: 0 } } as object)]
+  const undone = { at: '2026-12-30T05:00:00Z', waitAgain: 2 }
+  receipts = [one(1, { status: 'voided', voided: undone } as object), one(2, { status: 'voided', voided: undone, soldBefore: { closed: 1, stillOpen: 0, partly: 0 } } as object)]
   await open('/stock/receipts?receipt=1')
   const chosen = 'กลับไปค้าง 2 รายการ รวมที่มีคนเลือก Lot ของใบนี้ให้เอง'
   expect(main()).toContain(`ใบนี้ตัดให้ของที่ค้างรับเข้า 0 รายการ · ตอนยกเลิกใบ ${chosen}`)
