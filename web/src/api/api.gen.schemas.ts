@@ -4163,6 +4163,18 @@ export interface BackorderFillReceipt {
   receiptNo: string | null;
 }
 
+/**
+ * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same
+ */
+export type UndoHeldWhy = typeof UndoHeldWhy[keyof typeof UndoHeldWhy];
+
+
+export const UndoHeldWhy = {
+  lot_expired: 'lot_expired',
+  lot_held: 'lot_held',
+  same_lot_held: 'same_lot_held',
+} as const;
+
 export interface BackorderFillWasUndone {
   qty: number;
   at: string;
@@ -4203,8 +4215,11 @@ export interface BackorderFill {
   bill?: BackorderBill;
   /** So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot */
   canUndo: number;
-  /** Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart */
+  /** Where they would go: sellable, or quarantined when there is a heldBecause */
   undoesTo: LotPart;
+  heldBecause?: UndoHeldWhy;
+  /** The product counts as another one now: when this is undone, nobody can choose another lot for it */
+  isMerged: boolean;
   undone?: BackorderFillWasUndone;
 }
 
@@ -4219,6 +4234,8 @@ export interface BackorderUndoRequest {
   staffId: number;
   /** canUndo as they saw it: all of it or nothing */
   qty: number;
+  /** undoesTo as they saw it */
+  to: LotPart;
   /** Why, up to 200 characters */
   reason: string;
 }
@@ -4237,6 +4254,9 @@ export interface BackorderConflict {
   available?: number;
   /** Of unfit_other: what the lot has now */
   unfit?: LotUnfit[];
+  /** Of undo_other, when something can be undone: where it would go now */
+  undoesTo?: LotPart;
+  heldBecause?: UndoHeldWhy;
 }
 
 export interface LotMoveRequest {
@@ -5400,6 +5420,55 @@ export interface GoodsReceiptPage {
   receipts: GoodsReceiptInList[];
   /** before of the next page. Not there: this was the last */
   next?: number;
+}
+
+export interface CustomerAdd {
+  /** Whoever adds the customer makes it, once. Sent again with the same key there is still one file */
+  key: string;
+  /** Up to 200 characters. Nothing about allergies or diseases */
+  name: string;
+  /**
+     * 9 to 15 digits, with or without what people write between them. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface CustomerSearch {
+  /** Parts of the name, at least 2 letters together, whatever its spaces and case, or at least 4 digits in a row of the phone */
+  q: string;
+}
+
+export interface CustomerInList {
+  key: string;
+  name: string;
+  /**
+     * The last 4 digits. Null: not known
+     * @nullable
+     */
+  phoneEnd: string | null;
+}
+
+export interface CustomersFound {
+  customers: CustomerInList[];
+  /** true: there are more than these. Ask for more letters */
+  isMore: boolean;
+}
+
+export interface Customer {
+  key: string;
+  name: string;
+  /**
+     * Only digits. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+  addedAt: string;
+  /**
+     * The name of who added it. Null: not known
+     * @nullable
+     */
+  addedBy: string | null;
 }
 
 /**
