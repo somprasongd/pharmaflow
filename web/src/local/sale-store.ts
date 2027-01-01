@@ -48,15 +48,17 @@ export function saleStore({ db, inOne, watch }: Store) {
    *  printed: labels, with who takes the drug (label-print.ts). added: products that the server may not have yet. A bill that was not sent says all of those again. */
   const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added, db.table('printed')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearOthers = async (set: SetInfo, noteLost: NoteLost) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
+  const clearOthers = async (set: SetInfo, noteLost: NoteLost) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), dropReasons(isOther(set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
   const bills = db.table<KeptBill, string>('bills')
+  /** Why somebody went past a gate, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
+  const dropReasons = (goes: (row: Here) => boolean) => bills.where('state').anyOf('waiting', 'stuck', 'again').filter((b) => !!b.reasons && goes(b)).modify((b) => { delete b.reasons })
   const origin = originTables(db)
   const withEvents = [...mine, eventsOf(db)]
   const withBills = [...withEvents, bills, origin.server]
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
-  const clear = () => Promise.all([dropSeals(db), ...mine.map((each) => each.clear())])
+  const clear = () => Promise.all([dropSeals(db), dropReasons(() => true), ...mine.map((each) => each.clear())])
   /** Labels of bills that were sold go too, also what the server does not have yet, and the sign-in screen and the page to sell on say so. Not what somebody was told before. */
   async function countLost(goes: (row: Here) => boolean, lost: { n: number }) {
     const unsent = await db.table<Here & { bill: string; text?: string; why?: string; isSent?: true; isSeen?: true }>('printed').filter((r) => typeof r.bill === 'string' && !r.isSent && !r.isSeen && goes(r)).toArray()

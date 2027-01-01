@@ -994,6 +994,36 @@ export interface BillDetails {
   reasons?: BillQueueReason[];
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
+  /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
+  hasGateReasons?: boolean;
+}
+
+export interface GateReason {
+  /** 6: an allergy. 7: drugs that must not be taken together, or one that this patient must not take. Empty: it could not be read */
+  gates: number[];
+  /**
+     * Who approved, as the bill says. Null: not known
+     * @nullable
+     */
+  staffId: number | null;
+  /** @nullable */
+  staffName: string | null;
+  /**
+     * One of the reasons that are ready. Null: it was typed, or could not be read
+     * @nullable
+     */
+  code: string | null;
+  /**
+     * As somebody typed it. Null with code null: something came, and could not be read
+     * @nullable
+     */
+  text: string | null;
+  /** true: it came after the bill, with something else that has the same event */
+  isLate: boolean;
+}
+
+export interface GateReasons {
+  reasons: GateReason[];
 }
 
 export interface BillReturnableLot {

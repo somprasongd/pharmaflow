@@ -31,6 +31,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { shifts: 'id, &[shopId+deviceId+series+seq]' },
   // Labels that somebody printed (label-print.ts).
   { printed: 'id, bill' },
+  // The same as above, so that no page from before a reason went with a bill (bill-send.ts) sends one without it, and leaves the reason here.
+  { bills: 'id, state, epoch, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

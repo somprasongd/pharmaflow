@@ -74,6 +74,12 @@ func TestBillsOfADevice(t *testing.T) {
 	line := `,"lines":[{"product":1,"name":"` + madeUp[0] + `","unit":1,"unitName":"","factor":1,"qty":1,"from":""}]}`
 	sends("BIL-01/S19", token, "5", strings.TrimSuffix(bill, "}")+line, 200, `"kept"`)
 
+	if err := dbtest.Exec(t, d.Owner, `create function public.fail_reason() returns trigger language plpgsql as $$ begin raise exception '%', new.words; end $$; create trigger fail before insert on sale.sale_reason for each row execute function public.fail_reason()`); err != nil {
+		t.Fatal(err)
+	}
+	why := `{"reasons":[{"event":"00000000-0000-4000-8000-000000000021","gates":[6],"code":null,"text":"` + madeUp[0] + `"}],`
+	sends("BIL-01/S270 a reason that cannot be kept is in no log, and the device keeps the bill", token, "7", strings.Replace(bill, "{", why, 1), 500, `"requestId"`)
+
 	const events, locked = "/api/device/events", `{"events":["{\"eventId\":\"00000000-0000-4000-8000-000000000001\",\"series\":null,\"seq\":1,\"kind\":\"lock\",\"at\":\"2026-12-28T10:00:00Z\"}"]}`
 	asks("OFF-01/S191 on a locked screen", token, events, "application/json", locked, 200, `{"results":["ok"]}`)
 	asks("OFF-01/S191 too many", token, events, "application/json", `{"events":[`+strings.Repeat(`"",`, 50)+`""]}`, 422, `ไม่เกิน 50 รายการ`)

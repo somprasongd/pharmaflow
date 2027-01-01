@@ -674,3 +674,18 @@ where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) or
 select (select count(*) from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.created_at >= t.since
   and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = sqlc.arg(product)::bigint))::bigint as bills
 from unnest(sqlc.arg(since)::timestamptz[]) with ordinality t (since, n) order by t.n;
+
+-- name: AddReason :exec
+-- The first one of each approval of a bill stays. is_new: the bill is made in this transaction. Nobody can fill the disk with those of one bill.
+insert into sale.sale_reason (bill_event_id, pin_event_id, gates, staff_id, code, words, is_late)
+select sqlc.arg(bill), sqlc.narg(pin), sqlc.arg(gates)::integer[], sqlc.narg(staff), sqlc.narg(code), sqlc.narg(words),
+  not sqlc.arg(is_new)::boolean and exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))
+where (select count(*) from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = sqlc.arg(bill)) < 30 on conflict do nothing;
+
+-- name: HasReasons :one
+select exists (select from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale));
+
+-- name: ReasonsOfBill :many
+-- Only for reasonsOf, which first asks who may see them.
+select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id
+where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by r.id;

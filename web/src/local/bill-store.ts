@@ -1,4 +1,4 @@
-import type { Proven } from './approval'
+import { reasonsToSend, type Proven } from './approval'
 import { formKey, onDay, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
 import { contentOf, inOrder, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
 import { isWhole } from './cart'
@@ -68,7 +68,7 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 const isPaid = ({ method, channel, amount, reference }: OtherPaid) => isOtherWay(method) && !!channel.trim() && isWhole(amount, 1) && (reference === null || reference.length <= longestReference)
 
 /** It keeps those, and people find them there. */
-export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
+export const isOnServer = ({ why }: { why?: Stuck | undefined }) => why === 'kept' || why === 'other'
 
 /** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
 const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
@@ -175,7 +175,8 @@ export function billStore({ db, inOne, watch }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }), ...(round && { round }) }
+      const reasons = reasonsToSend(approvals, checked.checked.seal)
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }), ...(round && { round }), ...(reasons.length && { reasons }) }
       if (isWithShift) {
         const shift = open ?? (isCutBy(due, around.at) ? cutRow(device, next, due, around.at) : rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!)
         if (!open) await addRow(db, kept.rows, shift)
@@ -252,7 +253,9 @@ export function billStore({ db, inOne, watch }: Store) {
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
       const [here, isSent] = [Date.now(), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
-      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, ...(serverId !== undefined && { serverId }), sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
+      // Once the server has all of it, why somebody went past a gate is there and nowhere here.
+      const hasAll = isSent || isOnServer({ why })
+      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, ...(hasAll && { reasons: undefined }), ...(serverId !== undefined && { serverId }), sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
       return { is: 'marked' }
     }).then(async (is) => { if (is.is === 'marked') await dropOver(at); return is }),
   }
