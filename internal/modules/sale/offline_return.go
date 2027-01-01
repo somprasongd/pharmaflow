@@ -355,19 +355,25 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		lot := slices.IndexFunc(lots, func(lot returnableLot) bool {
 			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(lots) == 1 && l.lacks == 0
 		})
-		if lot >= 0 {
-			lots = lots[lot : lot+1]
-		}
+		from := []*returnableLot{}
 		for i := range lots {
-			one := part{at, lots[i].Lot, min(rest, lots[i].Qty-lots[i].back), a.Condition}
+			if lot < 0 || i == lot {
+				from = append(from, &lots[i])
+			}
+		}
+		if lot >= 0 && l.lacks > 0 { // the device sold more of the lot than there was. What is over that came back too, so it waits no longer
+			from = append(from, &l.lots[len(lots)])
+		}
+		for _, its := range from {
+			one := part{at, its.Lot, min(rest, its.Qty-its.back), a.Condition}
 			if one.qty <= 0 {
 				continue
 			}
 			look(lot < 0, l.id, ReturnLotUnsure, one.qty)
 			if one.condition == saleapi.ReturnedSellable {
 				may := false
-				if lot >= 0 && !lots[i].IsExpired {
-					if may, err = maySell(amount(l.product), one.lot); err != nil {
+				if lot >= 0 && !lots[lot].IsExpired && !its.IsExpired {
+					if may, err = maySell(amount(l.product), lots[lot].Lot); err != nil {
 						return "", err
 					}
 				}
@@ -376,7 +382,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 					look(true, l.id, ReturnHeld, one.qty)
 				}
 			}
-			lots[i].back, rest, room[at] = lots[i].back+one.qty, rest-one.qty, room[at]-one.qty
+			its.back, rest, room[at] = its.back+one.qty, rest-one.qty, room[at]-one.qty
 			if same := slices.IndexFunc(parts, func(p part) bool { return p.line == at && p.lot == one.lot && p.condition == one.condition }); same >= 0 {
 				parts[same].qty += one.qty
 			} else {
@@ -386,6 +392,10 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		if some := min(rest, room[at]); lot < 0 && some > 0 {
 			look(true, l.id, ReturnNoLot, some)
 			look(l.lacks > 0 && l.lots[len(l.lots)-1].IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
+			if l.lacks > 0 {
+				its := &l.lots[len(lots)]
+				its.back += min(some, its.Qty-its.back)
+			}
 			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
 		}
 		look(rest > 0, l.id, ReturnTooMany, rest)
