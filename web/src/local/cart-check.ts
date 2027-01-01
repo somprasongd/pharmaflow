@@ -189,14 +189,34 @@ export function ceilingNow(around: Around): Around['person']['ceiling'] {
   return right ? around.person.ceiling : right === null ? null : 0
 }
 
-/** Rounded up, so that a profit is below 0 just when gate 14 says so. It is not known while the bill has no amount. */
+/** What a line of the bill came to after every discount, with VAT. null: not known, also while the bill has no amount. */
+export function soldOf(priced: CheckedSale['priced'], line: number) {
+  const its = priced?.totalSatang == null ? undefined : priced.lines[line]
+  return its?.totalSatang == null ? null : its.totalSatang - (its.shareSatang ?? 0)
+}
+/** The only place that says what is left of it. Not known as well: a cost that no number here holds exactly. */
+export function marginOf(cost: bigint | null, soldSatang: number | null) {
+  const costSatang = Number(cost)
+  if (cost === null || !isWhole(costSatang, 0)) return { costSatang: null, profitSatang: null }
+  return { costSatang, profitSatang: soldSatang === null ? null : soldSatang - costSatang }
+}
+/** What the server compares with what was paid (below in internal/modules/sale/check.go, test/cases/line-cost.json): costs are of one of the base unit, as text. The server rounded
+ *  each to 6 decimals, so half of the last one for each belongs to it, and less than a satang is nothing. null: one of them is not known. */
+export function costOfLots(taken: readonly Pick<Lots[number], 'lotId' | 'quantity'>[], costs: ReadonlyMap<number, string | null>) {
+  let twice = 0n // in halves of a millionth of a satang
+  for (const { lotId, quantity } of taken) {
+    const [, whole, part = ''] = /^(\d+)(?:\.(\d{1,6}))?$/.exec(costs.get(lotId) ?? '') ?? []
+    if (whole === undefined) return null
+    twice += (2n * BigInt(`${whole}${part.padEnd(6, '0')}`) + 1n) * BigInt(quantity)
+  }
+  return twice / 2_000_000n
+}
+
+/** Of a cost in the set, which has none now. Rounded up, so that a profit is below 0 just when gate 14 says so. What lots cost: costOfLots. */
 function costsOf({ lines }: SaleBill, { priced }: CheckedSale): CheckedCart['costs'] {
   return lines.map(({ cost, quantity, baseUnits }, i) => {
-    if (!cost || !isWhole(cost.satang, 0) || !isWhole(cost.baseUnits, 1) || !isWhole(baseUnits, 1)) return { costSatang: null, profitSatang: null }
+    if (!cost || !isWhole(cost.satang, 0) || !isWhole(cost.baseUnits, 1) || !isWhole(baseUnits, 1)) return marginOf(null, null)
     const per = BigInt(cost.baseUnits)
-    const costSatang = Number((BigInt(cost.satang) * BigInt(quantity) * BigInt(baseUnits) + per - 1n) / per)
-    if (!isWhole(costSatang, 0)) return { costSatang: null, profitSatang: null }
-    const its = priced?.totalSatang == null ? null : priced.lines[i]!
-    return { costSatang, profitSatang: its && its.totalSatang !== null ? its.totalSatang - (its.shareSatang ?? 0) - costSatang : null }
+    return marginOf((BigInt(cost.satang) * BigInt(quantity) * BigInt(baseUnits) + per - 1n) / per, soldOf(priced, i))
   })
 }

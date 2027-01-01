@@ -2,8 +2,9 @@ import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
 import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, setLot, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
 import { openOf } from './approve'
-import { acceptChanges, checkCart } from './cart-check'
+import { acceptChanges, checkCart, costOfLots, marginOf } from './cart-check'
 import { readCart } from './cart-read'
+import file from '../../../test/cases/line-cost.json'
 
 // Every name, price and cost here is made up. People: 1 helps, 2 owns the shop, 3 is a pharmacist.
 const price = (satang: number, more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
@@ -227,6 +228,13 @@ test('POS-02/S46 cost and profit for who may see them, by the rights of who sell
   expect(checkCart(mine, helps).mayPay).toBe(true)
   expect(checkCart(mine, shop)).toMatchObject({ stops: [], changes: [], mayPay: false })
   expect(acceptChanges(mine, dearer, checkCart(mine, dearer).changes)).toMatchObject({ cart: mine, refused: 'not_the_seller' })
+})
+
+// The server says the same of each of these cases (TestCostOfALine in internal/modules/sale/check_test.go).
+test.each(file.cases)('POS-02/S187 $name', ({ taken, total: paid, off, cost, below }) => {
+  const lots = taken.map(([, quantity], lotId) => ({ lotId, quantity: Number(quantity) }))
+  const { costSatang, profitSatang } = marginOf(costOfLots(lots, new Map(taken.map(([each], lotId) => [lotId, `${each}`]))), paid - off)
+  expect([costSatang, Math.max(0, -profitSatang!)]).toEqual([cost, below])
 })
 
 test('POS-02/S47 a discount of somebody else is seen before payment, and a higher price needs the right', () => {
