@@ -308,13 +308,13 @@ test.each<[string, OwnWarned | null, string[]]>([
 
 test('LBL-05/S36 how the two drugs differed when it was written stays, and what differs now is said as well', async () => {
   const bottle = { dosageForm: 'oral_liquid', route: 'oral', baseUnit: 'ขวด', ingredientsKnown: 'complete', ingredients: [{ code: 'ING-X', name: 'ตัวยาสมมติ', strength: '7', strengthUnit: 'mg', perAmount: null, perUnit: null }] }
-  const then = { ...details, ...bottle, tradeName: 'Made-up 12', bottleMl: 60 } as ProductDetails
+  const then = { ...details, ...bottle, tradeName: 'Made-up 12', bottleMl: 60, route: null } as ProductDetails
   pages[12] = page(12, [own(5, 7, [draft(2, { ...from({ ...bottle, bottleMl: 120 }), warned: warned({ here: then }) }), revision(1)])])
   await open()
   await says('ขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนนี้: เทียบตัวยาและความแรงไม่ได้', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน')
   await push(accept)
   await until(() => { for (const one of ['มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน']) expect(box()?.textContent).toContain(one) })
-  expect(box()!.textContent).not.toContain('ตอนนี้: ความแรงไม่เหมือนกัน')
+  expect(box()!.textContent.split('เทียบทางที่ใช้ยาไม่ได้')).toHaveLength(2) // as then, so once
 })
 
 test('LBL-05/S36 the drug changed after it was saved: who refuses it reads that too', async () => {

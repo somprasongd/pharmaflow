@@ -137,6 +137,8 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 	_, old := writes(owner, 0, nil, 0)
 	got, _ = writes(owner, old, at(first, own(old), 1), 0)
 	is("S37 from a draft of which nobody knows", got, "unknown")
+	got, _ = writes(owner, old, at(first, own(old), 2), 0)
+	is("S37 and once more", got, "unknown")
 	_, ended := writes(owner, 0, at(first, "L4", 2), 0)
 	_, replaced := writes(owner, 0, at(first, "L4", 2), 0)
 	if err := db.New(d.App).Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error { return DrugChanged(ctx, tx, 1) }); err != nil {
