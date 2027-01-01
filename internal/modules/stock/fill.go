@@ -42,7 +42,7 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 		is  bool
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
-		{UnfitUndone, slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
+		{UnfitUndone, slices.Contains(b.UndoneLots, l.ID) || plain(l.LotNo) != "" && slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
 		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld},
 		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},

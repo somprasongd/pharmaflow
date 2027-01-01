@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Backorder, BackorderCount, BackorderFillRequest, BackorderLot, BackorderWhy } from '@/api/api.gen.schemas'
+import type { Backorder, BackorderCount, BackorderFill, BackorderFillRequest, BackorderLot, BackorderUndoRequest, BackorderWhy } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, described, find, mount, press, scan } from '@/ui/testing'
 import { App } from './app'
@@ -13,12 +13,14 @@ type Reply = { status: number; body: unknown } | 'no answer'
 const one: Backorder = { id: 7, productId: 3, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', qty: 1200, soldAt: '2026-12-28T20:00:00Z', boxExpiresOn: '2027-12-31', why: 'not_enough' }
 const lot: BackorderLot = { lotId: 11, lotNo: 'MADE-UP 1', expiresOn: '2027-12-31', isExpired: false, receivedOn: '2026-12-01', recordedOn: '2026-12-02', qty: 5, unfit: [] }
 const unfit: BackorderLot = { ...lot, lotId: 12, lotNo: null, expiresOn: null, receivedOn: '2026-12-30', qty: 9000, unfit: ['lot_day_unknown', 'received_after_sale'] }
+const filled: BackorderFill = { id: 30, productId: 3, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', qty: 1200, lotNo: 'MADE-UP 1', expiresOn: '2027-12-31', isExpired: false, soldAt: '2026-12-28T20:00:00Z', filledAt: '2026-12-30T03:00:00Z', byName: 'สมมติ สาม', canUndo: 1200, undoesTo: 'sellable', isMerged: false }
 /** By what the page asks for after the path. */
 let pages: Record<string, Reply | { backorders: Backorder[]; counts?: BackorderCount[]; next?: string }>
 let lots: Reply
+let fills: Record<string, Reply | { fills: BackorderFill[]; next?: number }>
 let replies: Reply[]
 let asked: string[]
-let sent: { path: string; key: string; body: BackorderFillRequest }[]
+let sent: { path: string; key: string; body: BackorderFillRequest | BackorderUndoRequest }[]
 const of = (reply: Reply | undefined) => {
   if (!reply || reply === 'no answer') throw new TypeError('Failed to fetch')
   return new Response(JSON.stringify(reply.body), { status: reply.status })
@@ -30,6 +32,7 @@ const lotsOf = (...its: BackorderLot[]) => ok({ backorder: one, lots: its })
 beforeEach(() => {
   pages = { '': { backorders: [one], counts: [{ why: 'not_enough', count: 1 }] } }
   lots = lotsOf(unfit, lot)
+  fills = { '': { fills: [filled] } }
   replies = []
   asked = []
   sent = []
@@ -40,6 +43,10 @@ beforeEach(() => {
     }
     asked.push(path)
     if (path.endsWith('/lots')) return of(lots)
+    if (path.startsWith('/api/backorder-fills')) {
+      const its = fills[decodeURIComponent(path.split('?')[1] ?? '')]
+      return of(its && typeof its === 'object' && 'fills' in its ? ok(its) : its)
+    }
     if (!path.startsWith('/api/backorders')) return of(path === '/api/pending' ? ok([]) : refusal('busy', {}, 503))
     const page = pages[decodeURIComponent(path.split('?')[1] ?? '')]
     return of(page && typeof page === 'object' && 'backorders' in page ? ok({ counts: [], ...page }) : page)
@@ -346,4 +353,167 @@ test('BUY-04/S47 lots that cannot be loaded, or that are not there, are not a ch
   lots = lotsOf()
   await push('ลองใหม่')
   expect([dialog()!.includes('ตอนนี้ไม่มี Lot ที่เลือกได้'), button('มาจาก Lot นี้')]).toEqual([true, undefined])
+})
+
+const taken = ['ปิดแล้ว', 'ถอนออกจาก Lot', 'เหตุผลที่ถอน'] as const
+const openClosed = (rights: Right[] = ['receive-goods', 'adjust-stock']) => open(rights, '/stock/receipts?view=backorders&why=closed')
+const undoneNow = (more: Partial<BackorderFill['undone']> = {}): BackorderFill => ({ ...filled, canUndo: 0, undone: { qty: 1200, at: '2026-12-31T03:00:00Z', isByHand: true, byName: 'สมมติ สี่', reason: 'ผิดกล่อง สมมติ', ...more } })
+const isLost = 'ไม่ทราบว่าถอนแล้วหรือยัง'
+
+test('BUY-04/S83 what has a lot says which, who or what filled it, and what became of it', async () => {
+  const by = { receiptId: 5, receiptNo: 'RC-1' }
+  const { byName: _, ...itself } = filled
+  fills[''] = { fills: [{ ...filled, bill: { billId: 41, billNo: 'A-000041' } }, { ...itself, id: 29, receipt: by, lotNo: null, expiresOn: null, strengthText: null, canUndo: 0 }, undoneNow(), { ...undoneNow({ qty: 200, isByHand: false }), id: 27 }, { ...itself, id: 26, isExpired: true }] }
+  await open(['receive-goods', 'adjust-stock', 'sell'])
+  expect(asked.some((path) => path.startsWith('/api/backorder-fills'))).toBe(false)
+  await push(taken[0])
+  const all = [...document.querySelectorAll('main li')].map((each) => each.textContent!)
+  for (const [i, ...said] of [
+    [0, 'Made-up A 1 สมมติ', '1,200 เม็ด · Lot MADE-UP 1', 'หมดอายุ 31 ธ.ค. 2570 · ขาย 29 ธ.ค. 2569 03:00', 'ปิด 30 ธ.ค. 2569 10:00 · สมมติ สาม เลือก Lot', 'เปิดบิล A-000041'],
+    [1, 'ความแรงไม่ทราบ', 'Lot ไม่ทราบ', 'หมดอายุ ไม่ทราบ', 'โปรแกรมปิดให้ตอนยืนยันใบ RC-1', 'ลูกค้าคืนเข้า Lot นี้ครบแล้ว'],
+    [2, 'ถอนแล้ว', 'สมมติ สี่ ถอนเมื่อ 31 ธ.ค. 2569 10:00 · เหตุผล: ผิดกล่อง สมมติ'],
+    [3, 'ถอนแล้ว 200 เม็ด', 'ถอนเพราะยกเลิกใบรับเมื่อ'],
+    [4, '(หมดอายุแล้ว)', 'ไม่ทราบว่าใคร เลือก Lot'],
+  ] as const) for (const each of said) expect(all[i]).toContain(each)
+  expect(goes()).toEqual([taken[1], 'เปิดบิล A-000041', taken[1]])
+  expect([location.search, button(taken[0])!.getAttribute('aria-pressed')]).toEqual(['?view=backorders&why=closed', 'true'])
+  await push('ยังค้าง')
+  expect([location.search, main()!.includes('ค้าง 1,200 เม็ด')]).toEqual(['?view=backorders', true])
+})
+
+test('BUY-04/S83 words and the next page ask the server, and nothing there is not the same as not known', async () => {
+  fills = { '': { fills: [filled], next: 30 }, 'before=30': { fills: [{ ...filled, id: 20, tradeName: 'Made-up B' }] }, 'q=x': { fills: [] } }
+  await openClosed(['receive-goods'])
+  expect([goes(), main()!.includes('คนที่ปรับสต็อกได้ถอนให้ได้'), main()!.includes('แสดง 1 รายการ ยังมีอีก')]).toEqual([[], true, true])
+  await push('ดูเพิ่ม')
+  expect([main()!.includes('Made-up B'), main()!.includes('แสดง 2 รายการ ครบแล้ว')]).toEqual([true, true])
+  await choose(field('ค้นสินค้า'), ' x ')
+  await settle(300)
+  await settle()
+  expect(main()).toContain('ไม่พบ “x” ในรายการที่ปิดแล้ว')
+  const [none, unknown] = ['ยังไม่มีรายการที่ปิดแล้ว', 'ยังไม่รู้ว่ามีรายการที่ปิดแล้วหรือไม่']
+  for (const [reply, ...said] of [[refusal('busy', {}, 503), 'คำของเซิร์ฟเวอร์ busy', unknown], ['no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้', unknown], [{ fills: [] }, none]] as const) {
+    fills[''] = reply as Reply
+    document.body.replaceChildren()
+    await openClosed()
+    for (const each of said) expect(main()).toContain(each)
+    expect(main()!.includes(none)).toBe(said[0] === none)
+  }
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  document.body.replaceChildren()
+  await openClosed()
+  expect([main()!.includes('กำลังโหลด…'), main()!.includes(none)]).toEqual([true, false])
+})
+
+test.each<[string, Partial<BackorderFill>, string]>([
+  ['can be sold', {}, '1,200 เม็ด กลับเข้า Lot นี้และขายได้ทันที'],
+  ['is over', { isExpired: true, undoesTo: 'quarantined', heldBecause: 'lot_expired' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะ Lot นี้หมดอายุแล้ว'],
+  ['is kept apart', { undoesTo: 'quarantined', heldBecause: 'lot_held' }, 'เพราะของที่เหลือของ Lot นี้ถูกกักหรือรอทำลายอยู่'],
+  ['is kept apart, of another receipt (BUY-04/S89)', { undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะเลข Lot และวันหมดอายุเดียวกันที่รับมากับใบอื่นถูกกักหรือรอทำลายอยู่'],
+  ['some of it came back', { canUndo: 1000 }, 'ปิดไว้ 1,200 เม็ด ถอนได้เท่านี้'],
+])('BUY-04/S84 before the press it says where the goods go: %s', async (_, its, said) => {
+  fills[''] = { fills: [{ ...filled, ...its }] }
+  await openClosed()
+  await push(taken[1])
+  for (const each of ['ถอนออกจาก Lot MADE-UP 1: Made-up A 1 สมมติ', said, 'รายการกลับไปค้าง บิลไม่เปลี่ยน']) expect(dialog()).toContain(each)
+  expect(button(`ถอน ${(its.canUndo ?? 1200).toLocaleString('en-US')} เม็ด`)).toBeTruthy()
+})
+
+test('BUY-04/S84 the keys alone do it, not without a reason, and a scanner does not confirm it', async () => {
+  await openClosed()
+  button(taken[1])!.focus()
+  await press('Enter')
+  await settle()
+  expect(document.activeElement).toBe(field(taken[2]))
+  await choose(field(taken[2]), 'x1')
+  await scan('2000000000022')
+  expect([dialogs().length, sent]).toEqual([1, []])
+  await choose(field(taken[2]), '  ')
+  await push('ถอน 1,200 เม็ด')
+  expect([described(field(taken[2])).join().includes('ใส่เหตุผลที่ถอน'), document.activeElement === field(taken[2]), sent]).toEqual([true, true, []])
+  await choose(field(taken[2]), ' ผิดกล่อง สมมติ ')
+  button('ถอน 1,200 เม็ด')!.focus()
+  replies = [ok({ at: '2026-12-31T03:00:00Z', to: 'quarantined' })] // it was over by then
+  fills[''] = { fills: [undoneNow()] }
+  await press('Enter')
+  await settle()
+  expect(sent).toEqual([{ path: '/api/backorder-fills/30/undo', key: expect.stringMatching(/.{16}/), body: { staffId: 5, qty: 1200, to: 'sellable', reason: 'ผิดกล่อง สมมติ' } }])
+  expect(main()).toContain('ถอนแล้ว 1,200 เม็ด: Made-up A กลับเข้า Lot MADE-UP 1 ในที่กัก และรายการกลับไปค้าง')
+  expect([dialogs().length, goes(), find('main').contains(document.activeElement)]).toEqual([0, [], true])
+})
+
+test('BUY-04/S85 without an answer nobody knows, and the same goes again with the same key, also in a dialog opened again', async () => {
+  await openClosed()
+  await push(taken[1])
+  await choose(field(taken[2]), 'x1')
+  await push('ถอน 1,200 เม็ด')
+  expect([dialog()!.includes(isLost), field(taken[2]).readOnly]).toEqual([true, true])
+  await push('ไม่ทำ')
+  for (const said of [`${isLost}: Made-up A 1,200 เม็ด`, 'ดูในรายการนี้ว่าถอนแล้วหรือยัง']) expect(main()).toContain(said)
+  await push(taken[1])
+  replies = [refusal('busy', {}, 503), refusal('forbidden', {}, 403), ok({ at: '2026-12-31T03:00:00Z', to: 'sellable' })]
+  await push('ส่งอีกครั้ง')
+  await push('ส่งอีกครั้ง')
+  expect([dialog()!.includes(isLost), dialog()!.includes('คำของเซิร์ฟเวอร์ forbidden'), dialog()!.includes('ครั้งนี้ยังไม่ได้ถอน')]).toEqual([true, true, false])
+  await push('ส่งอีกครั้ง')
+  expect([sent.length, new Set(sent.map((each) => JSON.stringify(each))).size, dialogs().length, main()!.includes('กลับเข้า Lot MADE-UP 1 และรายการกลับไปค้าง')]).toEqual([4, 1, 0, true])
+})
+
+test('BUY-04/S85 a customer brought some back first: it says how many there are now, and another try has another key', async () => {
+  await openClosed()
+  await push(taken[1])
+  await choose(field(taken[2]), 'x1')
+  replies = [refusal('undo_other', { available: 1000 })]
+  fills[''] = refusal('busy', {}, 503) // and the list cannot tell
+  await push('ถอน 1,200 เม็ด')
+  for (const said of ['ตอนนี้ถอนได้ 1,000 เม็ด อาจมีลูกค้าคืนไปก่อน', 'ครั้งนี้ยังไม่ได้ถอน']) expect(dialog()).toContain(said)
+  await push('ถอน 1,000 เม็ด')
+  expect([sent.map(({ body }) => body.qty), sent[0]!.key === sent[1]!.key]).toEqual([[1200, 1000], false])
+})
+
+test.each<[string, BackorderFill | undefined, string]>([
+  ['somebody undid it', undoneNow(), 'สมมติ สี่ ถอนเมื่อ 31 ธ.ค. 2569 10:00'],
+  ['the receipt was voided', undoneNow({ isByHand: false }), 'ถอนเพราะยกเลิกใบรับเมื่อ'],
+  ['customers brought all of it back', { ...filled, canUndo: 0 }, 'ลูกค้าคืนเข้า Lot นี้ครบแล้ว'],
+  ['nobody can say what', undefined, 'คำของเซิร์ฟเวอร์ undo_other'],
+])('BUY-04/S85 %s first: it says that, and there is nothing to press', async (_, then, said) => {
+  await openClosed()
+  await push(taken[1])
+  await choose(field(taken[2]), 'x1')
+  replies = [refusal('undo_other', { available: 0 })]
+  fills[''] = then ? { fills: [then] } : 'no answer'
+  await push('ถอน 1,200 เม็ด')
+  for (const each of ['ไม่มีอะไรให้ถอนแล้ว', said]) expect(dialog()).toContain(each)
+  expect([button('ไม่ทำ'), document.querySelector('[role=dialog] input'), document.querySelector('[role=dialog] [type=submit]'), dialogs()[0]!.contains(document.activeElement)]).toEqual([undefined, null, null, true])
+})
+
+test.each<[string, Partial<BackorderFill>, object, string, string, string]>([
+  ['kept apart', {}, { available: 1200, undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, 'ตอนนี้ของจะเข้าที่กัก ไม่ใช่ขายได้ทันที', 'ที่รับมากับใบอื่นถูกกัก', 'ถอน 1,200 เม็ด'],
+  ['let go', { undoesTo: 'quarantined', heldBecause: 'lot_held' }, { available: 1000, undoesTo: 'sellable' }, 'ตอนนี้ถอนได้ 1,000 เม็ด อาจมีลูกค้าคืนไปก่อน · ตอนนี้ของจะขายได้ทันที ไม่ใช่เข้าที่กัก', '1,000 เม็ด กลับเข้า Lot นี้และขายได้ทันที', 'ถอน 1,000 เม็ด'],
+])('BUY-04/S90 it was %s since: it says where the goods go now, and somebody presses again', async (_, its, now, refused, goesTo, again) => {
+  fills[''] = { fills: [{ ...filled, ...its }] }
+  await openClosed()
+  await push(taken[1])
+  await choose(field(taken[2]), 'x1')
+  const seen = its.undoesTo ?? 'sellable'
+  replies = [refusal('undo_other', now)]
+  fills[''] = refusal('busy', {}, 503)
+  await push('ถอน 1,200 เม็ด')
+  for (const said of [refused, goesTo, 'ครั้งนี้ยังไม่ได้ถอน']) expect(dialog()).toContain(said)
+  await push(again)
+  expect([sent.map(({ body }) => 'to' in body && body.to), sent[0]!.key === sent[1]!.key]).toEqual([[seen, seen === 'sellable' ? 'quarantined' : 'sellable'], false])
+  // That one got no answer: what was sent stays, whatever the list says.
+  fills[''] = { fills: [{ ...filled, ...its }] }
+  await push('ไม่ทำ') // and the list is asked again
+  await push(taken[1])
+  expect(dialog()).toContain(goesTo)
+  await push('ส่งอีกครั้ง')
+  expect(sent[2]).toEqual(sent[1])
+})
+
+test('BUY-04/S92 of goods that count as others now it says before the press that no other lot can be chosen', async () => {
+  fills[''] = { fills: [{ ...filled, isMerged: true }] }
+  await openClosed()
+  await push(taken[1])
+  expect([dialog()!.includes('ถอนแล้วยังเลือก Lot ใหม่ให้ไม่ได้'), dialog()!.includes('คนเลือกเองได้'), !!button('ถอน 1,200 เม็ด')]).toEqual([true, false, true])
 })

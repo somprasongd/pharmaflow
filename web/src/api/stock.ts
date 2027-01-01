@@ -1807,7 +1807,7 @@ export const getUndoBackorderFillUrl = (id: number,) => {
 }
 
 /**
- * They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number and last day. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
+ * They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number, when that is known, and last day. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
  * @summary Say that goods did not come from the lot that they were filled from
  */
 export const undoBackorderFill = async (id: number,
@@ -1868,7 +1868,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type UndoBackorderFillMutationVariables = {id: number;data: BackorderUndoRequest}
 
     /**
- * They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number and last day. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
+ * They go back into the lot, and the backorder waits again. The program never takes that lot for it again, or one of the product with the same number, when that is known, and last day. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 backorder_fill_not_found also for one of another shop. 422 names the field
  * @summary Say that goods did not come from the lot that they were filled from
  */
 export const useUndoBackorderFill = <TError = BackorderConflict | ProblemResponse,

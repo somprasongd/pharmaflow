@@ -66,11 +66,12 @@ select b.id, b.ref, b.product_id, o.qty from stock.backorder b join stock.backor
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) and o.qty > 0 order by b.why <> 'short', b.id;
 
 -- name: WaitingFor :many
--- What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not. An empty text: not known.
+-- What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not, and undone_lots: those lots. An empty text: not known.
 select b.id, b.ref, b.product_id, o.qty, b.why, b.sold_at, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
   coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires,
   array(select coalesce(l.lot_no, '') || chr(10) || coalesce(l.exp_date::text, '') from stock.stock_movement m join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
-    where m.shop_id = b.shop_id and m.backorder_id = b.id)::text[] as undone
+    where m.shop_id = b.shop_id and m.backorder_id = b.id)::text[] as undone,
+  array(select m.lot_id from stock.stock_movement m join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id where m.shop_id = b.shop_id and m.backorder_id = b.id)::bigint[] as undone_lots
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot c on c.shop_id = b.shop_id and c.id = b.claimed_lot and c.product_id = b.product_id
 where b.shop_id = sqlc.arg(shop)::bigint and b.product_id = any (sqlc.arg(products)::bigint[]) and o.qty > 0 order by b.sold_at, b.id;
 
@@ -137,12 +138,14 @@ join stock.backorder b on b.shop_id = sqlc.arg(shop)::bigint and b.id = f.backor
 
 -- name: ReadFills :many
 -- What filled backorders, the newest first, and what was undone of it since: by_hand with one of stock.backorder_undo, and otherwise because the receipt of the lot was voided. is_held: all that is left of the lot is kept apart or waits
--- to be destroyed. An empty text: not known. All products when none are named.
+-- to be destroyed. is_same_held: that is so of another lot of the product with the same number, which is known, and the same last day. An empty text: not known. All products when none are named.
 select m.id, b.id as backorder_id, coalesce(m.filled_by, '')::text as filled_by, m.lot_id, (-m.qty_delta)::integer as qty, m.created_at, m.created_by, b.ref, b.product_id, b.sold_at,
-  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held,
+  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held, o.is_same_held::boolean as is_same_held,
   coalesce(v.qty_delta, 0)::integer as undone, v.created_at as undone_at, v.created_by as undone_by, (u.fill_id is not null)::boolean as is_by_hand, coalesce(u.reason, '')::text as reason
 from stock.stock_movement m join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   cross join lateral (select coalesce(bool_and(s.status <> 'sellable'), false) as is_held from stock.stock_balance s where s.shop_id = m.shop_id and s.lot_id = m.lot_id and s.qty > 0) h
+  cross join lateral (select exists (select from stock.lot e where e.shop_id = l.shop_id and e.product_id = l.product_id and e.id <> l.id and lower(replace(e.lot_no, ' ', '')) = lower(replace(l.lot_no, ' ', ''))
+    and e.exp_date is not distinct from l.exp_date and (select bool_and(s.status <> 'sellable') from stock.stock_balance s where s.shop_id = e.shop_id and s.lot_id = e.id and s.qty > 0)) as is_same_held) o
   left join stock.stock_movement v on v.shop_id = m.shop_id and v.backorder_id = m.backorder_id and v.filled_by = m.filled_by and v.type = 'void'
   left join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id
 where m.shop_id = sqlc.arg(shop)::bigint and m.backorder_id is not null and m.type = 'sale' and (sqlc.narg(id)::bigint is null or m.id = sqlc.narg(id)::bigint) and (sqlc.narg(before)::bigint is null or m.id < sqlc.narg(before)::bigint)
