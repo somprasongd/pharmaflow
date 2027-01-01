@@ -326,7 +326,7 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		}
 		for k, lot := range l.lots {
 			is := lots[lot.Lot]
-			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: lot.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back}
+			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: lot.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back, IsHeld: lot.IsHeld}
 		}
 	}
 	return all, err

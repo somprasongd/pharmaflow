@@ -998,6 +998,8 @@ export interface BillReturnableLot {
   expiresOn: string | null;
   /** That day is over, so it cannot be sold again. False also when the day is not known */
   isExpired: boolean;
+  /** true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing */
+  isHeld?: boolean;
   soldQty: number;
   returnedQty: number;
   /** What can still come back */
@@ -4890,6 +4892,26 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+export interface GoodsReceiptToKeepApart {
+  productId: number;
+  /** In the base unit */
+  qty: number;
+}
+
+/**
+ * What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
+ */
+export interface GoodsReceiptSoldBefore {
+  /** All that was sold there is known to come from lots now, the last of it from this receipt */
+  closed: number;
+  /** Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale */
+  stillOpen: number;
+  /** Of stillOpen: some of it was taken from this receipt */
+  partly: number;
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing */
+  toKeepApart?: GoodsReceiptToKeepApart[];
+}
+
 export interface GoodsReceiptUnkept {
   productId: number;
   /**
@@ -4942,6 +4964,8 @@ export interface GoodsReceipt {
   details: GoodsReceiptDetails;
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
+  /** Not there: it is not confirmed, or voided, or nothing of these products waited */
+  soldBefore?: GoodsReceiptSoldBefore;
   /** As in GoodsReceiptConfirmed */
   unkept?: GoodsReceiptUnkept[];
   voided?: GoodsReceiptVoiding;
@@ -5020,6 +5044,8 @@ export interface GoodsReceiptShortLine {
   lotNo: string | null;
   /** In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets */
   missing: number;
+  /** In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing */
+  soldBefore?: number;
   unit: GoodsReceiptUnit;
 }
 
@@ -5046,6 +5072,8 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
+  /** Sent again, or read later, it says the same. Not there: nothing of these products waited */
+  soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
 }

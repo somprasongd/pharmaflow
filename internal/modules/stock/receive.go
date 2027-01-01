@@ -19,6 +19,7 @@ type Receipt struct {
 	LotNo   *string // cleaned with org.Detail
 	Made    *string // 2026-12-31
 	Expires *string // the last day on which it may be used
+	On      *string // the Thai day on which it came into the shop. Nil: today
 	Cost    *int64  // satang for all of Qty, after every discount. Nil: not known
 	Said    string  // whatever else the document says of it, only to see whether somebody changed that
 }
@@ -56,7 +57,7 @@ func (s *Service) Receive(ctx context.Context, tx *db.Tx, receipts []Receipt) ([
 			lots = append(lots, Received{Lot: was[0].LotID, Again: true})
 			continue
 		}
-		lot, err := stockdb.New(tx).AddLot(ctx, stockdb.AddLotParams{Product: r.Product, LotNo: r.LotNo, Made: r.Made, Expires: r.Expires, LineCost: r.Cost, Qty: r.Qty, By: by(tx)})
+		lot, err := stockdb.New(tx).AddLot(ctx, stockdb.AddLotParams{Product: r.Product, LotNo: r.LotNo, Made: r.Made, Expires: r.Expires, ReceivedOn: r.On, LineCost: r.Cost, Qty: r.Qty, By: by(tx)})
 		if err != nil {
 			return nil, err
 		}

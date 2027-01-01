@@ -329,7 +329,9 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 		one := stock.Unfilled{Ref: refOf(l.id)}
 		for _, p := range without {
 			if p.line == i {
-				one.Qty += p.qty
+				if one.Qty += p.qty; p.condition != saleapi.ReturnedSellable {
+					one.Apart += p.qty
+				}
 			}
 		}
 		if one.Qty > 0 {
