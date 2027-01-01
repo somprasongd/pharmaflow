@@ -436,6 +436,34 @@ type AllergyWarning struct {
 	WarnsAgainst []WarnedIngredient `json:"warnsAgainst"`
 }
 
+// BackorderEnd Nothing of it says what something cost or who bought it
+type BackorderEnd struct {
+	At          time.Time `json:"at"`
+	BackorderId int64     `json:"backorderId"`
+	BaseUnit    string    `json:"baseUnit"`
+
+	// CanUndoQty What undoBackorderEnd would make wait again now. 0: it was taken back, customers brought all of it back, or this is the taking back
+	CanUndoQty int32 `json:"canUndoQty"`
+	Id         int64 `json:"id"`
+	ProductId  int64 `json:"productId"`
+
+	// Qty In the base unit: what ended, or what waits again
+	Qty int32 `json:"qty"`
+
+	// Reason What somebody typed
+	Reason  string    `json:"reason"`
+	SoldAt  time.Time `json:"soldAt"`
+	StaffId int64     `json:"staffId"`
+
+	// StaffName Null: nobody with this number ever had a role in this shop
+	StaffName    *string `json:"staffName"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Undoes The id of the one that this took back. Not there: this says that no receipt will bring it in
+	Undoes *int64 `json:"undoes,omitempty"`
+}
+
 // BarcodeInSet defines model for BarcodeInSet.
 type BarcodeInSet struct {
 	Barcode string `json:"barcode"`
@@ -518,7 +546,7 @@ type BillDetails struct {
 	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
 	RoundingSatang *int64 `json:"roundingSatang"`
 
-	// WaitsForLots Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back
+	// WaitsForLots Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder
 	WaitsForLots *bool `json:"waitsForLots,omitempty"`
 }
 
@@ -974,7 +1002,7 @@ type BillReturnRequest struct {
 
 // BillReturnable defines model for BillReturnable.
 type BillReturnable struct {
-	// LacksQty What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below
+	// LacksQty What has no lot, because it was sold before the goods came in, and did not come back, whether it still waits for one or endBackorder ended that. It is the lot 0 below
 	LacksQty int32 `json:"lacksQty"`
 
 	// Line That of BillLine
@@ -1523,6 +1551,15 @@ type OwnerListAsked struct {
 	UnknownCount int64 `json:"unknownCount"`
 }
 
+// OwnerListEnds What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+type OwnerListEnds struct {
+	// Count All of them, also those that are not in latest
+	Count int64 `json:"count"`
+
+	// Latest Up to 50, the newest first
+	Latest []BackorderEnd `json:"latest"`
+}
+
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
 	// AmountSatang Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of new_product: the price that was set for one of the unit. Of below_cost: how much less than the cost, of what the device and the server made it the larger
@@ -1567,6 +1604,9 @@ type OwnerListItem struct {
 type OwnerListPage struct {
 	// Asked Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts
 	Asked *[]OwnerListAsked `json:"asked,omitempty"`
+
+	// BackorderEnds What people said in these days that no receipt will bring in of what was sold, and what they took back of that, whatever was filtered. Who sees only their own bills gets only what they said themselves. Not there when page was asked for
+	BackorderEnds *OwnerListEnds `json:"backorderEnds,omitempty"`
 
 	// From The first day that was looked at, such as 2026-12-31
 	From  string          `json:"from"`

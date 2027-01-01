@@ -12,6 +12,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -107,6 +108,9 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 			if err := addShifts(ctx, r, ask, devices, names, &out); err != nil {
 				return err
 			}
+			if err := addEnds(ctx, r, ask, &out); err != nil {
+				return err
+			}
 		}
 		return nameEach(ctx, r, names)
 	})
@@ -130,6 +134,16 @@ func addAsked(ctx context.Context, r db.Reader, ask saledb.ListReviewsParams, na
 		names[one.SellerID] = &all[i].SellerName
 	}
 	out.Asked = &all
+	return err
+}
+
+// addEnds tells who said that no receipt will bring in what was sold: that can hide that goods are gone.
+func addEnds(ctx context.Context, r db.Reader, ask saledb.ListReviewsParams, out *saleapi.OwnerListPage) error {
+	ends, count, err := stock.EndsBetween(ctx, r, ask.Since.Time, ask.Until.Time, ask.OnlyOf)
+	out.BackorderEnds = &saleapi.OwnerListEnds{Count: count, Latest: make([]saleapi.BackorderEnd, len(ends))}
+	for i, one := range ends {
+		out.BackorderEnds.Latest[i] = saleapi.BackorderEnd(one)
+	}
 	return err
 }
 
