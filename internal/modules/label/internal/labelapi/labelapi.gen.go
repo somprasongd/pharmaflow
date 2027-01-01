@@ -321,6 +321,12 @@ type LabelBegan struct {
 
 	// Release Of that label, or the number of the revision
 	Release *int32 `json:"release"`
+
+	// SeenVersion Of the product that the page shows as the words are saved. Another one than the product has: drug_changed
+	SeenVersion int32 `json:"seenVersion"`
+
+	// Version Of the product when the person began
+	Version int32 `json:"version"`
 }
 
 // LabelChoice defines model for LabelChoice.
@@ -678,8 +684,8 @@ type OwnText struct {
 
 // OwnWarned From where the words of a revision began, and from every one before that no pharmacist accepted
 type OwnWarned struct {
-	// Here Only with copied: what this product was when the words were saved, so how the two differed then
-	Here *ProductDetails `json:"here"`
+	// Here Only with copied: what this product was each time that the words were saved before a pharmacist accepted them, the first one first, so how the two differed then
+	Here []ProductDetails `json:"here"`
 
 	// IsOfOldDrug The words are of before another change of what is in the product
 	IsOfOldDrug bool `json:"isOfOldDrug"`

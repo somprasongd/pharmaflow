@@ -11,7 +11,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { chosenFor, revisionChosen } from './choose-label'
-import { differences, drugWords, FromOther } from './copy-other'
+import { differences, differencesThen, drugWords } from './copy-other'
 import { Texts } from './texts'
 import { Warned } from './warned'
 
@@ -39,18 +39,21 @@ function Compared({ productId, all, label, draft }: { productId: number; all: Pr
   const { copied, warned } = draft
   const here = data?.version === forVersion ? data.details : undefined
   // Who wrote it compared with the product as it was then, and that stays. What is another now is said as well.
-  const then = copied && warned?.here ? differences(warned.here, copied.details) : []
-  const since = copied && warned?.here ? differences(here, copied.details).filter((line) => !then.includes(line)).map((line) => `ตอนนี้: ${line}`) : []
+  const then = copied ? differencesThen(warned?.here, copied.details) : []
+  const since = copied ? differences(here, copied.details).filter((line) => !then.includes(line)) : []
+  const isOlderTold = !!older && !isOfOldDrug
   const why = whyNot(draft, all)
   const rows = [['ชื่อฉลาก (ไม่พิมพ์)', ({ name }: OwnText) => name] as const, ['สำหรับ', whomOf] as const, ...fields.map((field) => [fieldWords[field], (text: OwnText) => printed(text, field)] as const)]
   return (
     <div className="flex flex-col gap-2">
       <h5 className="text-sm font-semibold text-muted-foreground">{used ? `ร่างฉบับที่ ${draft.number} เทียบกับฉบับที่ ${used.number} ที่รับล่าสุด` : `ร่างฉบับที่ ${draft.number} · ยังไม่มีฉบับที่รับแล้วให้เทียบ`}</h5>
       {why && <Notice quiet kind="warn" title={`${why} จึงรับไม่ได้`}>ต้องเขียนร่างใหม่จากข้อมูลตอนนี้</Notice>}
-      <Warned of={warned} next="รับ" />
-      {copied && <FromOther here={warned?.here ?? here} there={copied.details} title={`ร่างนี้คัดลอกจากฉลากของ ${drugWords(copied.details)}`} more={[...since, 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนรับ']} />}
+      <Warned of={warned && { ...warned, isOfOldDrug: warned.isOfOldDrug && !isOlderTold }} next="รับ" />
+      {copied && <Notice quiet kind="warn" title={`ร่างนี้คัดลอกจากฉลากของ ${drugWords(copied.details)}`}>
+        {[...then.map((line) => `ตอนเขียน: ${line}`), ...since.map((line) => `ตอนนี้: ${line}`), 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนรับ'].map((line) => <p key={line}>{line}</p>)}
+      </Notice>}
       {isOfOldDrug && <Notice quiet kind="warn" title={`ฉบับที่ ${used.number} รับไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน`}>ข้อความเหมือนกันไม่ได้แปลว่าใช้กับยาตอนนี้ได้ ตรวจตัวยา ความแรง และขนาดยาของร่างใหม่ทั้งหมดก่อนรับ</Notice>}
-      {older && !isOfOldDrug && !warned?.isOfOldDrug && <Notice quiet kind="warn" title={`ฉบับที่ ${older.number} เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน`}>ร่างนี้แก้ต่อจากฉบับนั้น และยังไม่มีเภสัชกรรับ ตรวจตัวยา ความแรง และขนาดยาของร่างใหม่ทั้งหมดก่อนรับ</Notice>}
+      {isOlderTold && <Notice quiet kind="warn" title={`ฉบับที่ ${older.number} เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน`}>ร่างนี้แก้ต่อจากฉบับนั้น และยังไม่มีเภสัชกรรับ ตรวจตัวยา ความแรง และขนาดยาของร่างใหม่ทั้งหมดก่อนรับ</Notice>}
       {rows.map(([title, of]) => {
         const [now, before] = [of(draft.text), used && of(used.text)]
         if (!now && !before) return null

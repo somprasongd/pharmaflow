@@ -280,8 +280,16 @@ test.each<[string, OwnRevision[], number | undefined]>([
   await until(() => expect(box()?.textContent).toContain('รับให้ทุกสาขา'))
   expect(box()!.textContent.includes(`ฉบับที่ ${number} ${words}`)).toBe(!!number)
 })
+test('LBL-03/S119 one that says so itself is told with the number too, and once', async () => {
+  pages[12] = page(12, [own(5, 7, [draft(3, { warned: warned({ isOfOldDrug: true }) }), draft(2, { drugKey: 'old' }), revision(1)])])
+  await open()
+  await says('ฉบับที่ 2 เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน')
+  await push(accept)
+  await until(() => expect(box()?.textContent).toContain('ฉบับที่ 2 เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน'))
+  for (const where of [part(), box()!]) expect(where.textContent.split('เขียนไว้ก่อนข้อมูลยา')).toHaveLength(2)
+})
 
-const warned = (rest: Partial<OwnWarned> = {}): OwnWarned => ({ isOfOldDrug: false, refused: null, label: null, here: null, isUnknown: false, ...rest })
+const warned = (rest: Partial<OwnWarned> = {}): OwnWarned => ({ isOfOldDrug: false, refused: null, label: null, here: [], isUnknown: false, ...rest })
 const begun = { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }
 const unknown = 'ไม่ทราบว่าตอนเขียนมีคำเตือนอะไรตรวจความแรงก่อนรับ'
 const [oldWords, refusedWords, centralWords] = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยนตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมดก่อนรับ', 'เริ่มจากฉบับที่ 3 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนรับมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนรับหมายเหตุของผู้ร่าง: หมายเหตุสมมติ']
@@ -309,9 +317,9 @@ test.each<[string, OwnWarned | null, string[]]>([
 test('LBL-05/S36 how the two drugs differed when it was written stays, and what differs now is said as well', async () => {
   const bottle = { dosageForm: 'oral_liquid', route: 'oral', baseUnit: 'ขวด', ingredientsKnown: 'complete', ingredients: [{ code: 'ING-X', name: 'ตัวยาสมมติ', strength: '7', strengthUnit: 'mg', perAmount: null, perUnit: null }] }
   const then = { ...details, ...bottle, tradeName: 'Made-up 12', bottleMl: 60, route: null } as ProductDetails
-  pages[12] = page(12, [own(5, 7, [draft(2, { ...from({ ...bottle, bottleMl: 120 }), warned: warned({ here: then }) }), revision(1)])])
+  pages[12] = page(12, [own(5, 7, [draft(2, { ...from({ ...bottle, bottleMl: 120 }), warned: warned({ here: [then, { ...then, bottleMl: 90 }] }) }), revision(1)])])
   await open()
-  await says('ขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนนี้: เทียบตัวยาและความแรงไม่ได้', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน')
+  await says('ตอนเขียน: ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนเขียน: ความแรงไม่เหมือนกัน เพราะขนาดบรรจุต่างกัน: สินค้านี้ 1 ขวด มี 90 มล.', 'ตอนนี้: เทียบตัวยาและความแรงไม่ได้', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน')
   await push(accept)
   await until(() => { for (const one of ['มี 60 มล. · ต้นทาง 1 ขวด มี 120 มล.', 'ตอนนี้: รูปแบบยาไม่เหมือนกัน']) expect(box()?.textContent).toContain(one) })
   expect(box()!.textContent.split('เทียบทางที่ใช้ยาไม่ได้')).toHaveLength(2) // as then, so once

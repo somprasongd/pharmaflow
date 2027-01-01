@@ -16,7 +16,7 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { people } from './choose-label'
-import { drugWords, FromOther } from './copy-other'
+import { differences, differencesThen, drugWords, FromOther } from './copy-other'
 import { draftOf, fields, lastAccepted, nameOf, printed, stateOf, tillsLater, WhatChanges, whomOf } from './own-labels'
 import { PhrasePicker } from './phrase-picker'
 import { Texts } from './texts'
@@ -114,7 +114,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   /** Another product that the words are of, until a pharmacist accepted them. */
   const source = writing.copied?.there ?? (writing.of?.isAccepted ? undefined : writing.of?.copied)
   /** Whatever becomes of the label meanwhile, the words began there. */
-  const began = { drugKey: writing.seen.drugKey, code: writing.copied?.code ?? (writing.label && writing.of ? `OWN-${writing.label.id}` : null), release: writing.copied?.release ?? writing.of?.number ?? null }
+  const began = { drugKey: writing.seen.drugKey, version: writing.seen.forVersion, code: writing.copied?.code ?? (writing.label && writing.of ? `OWN-${writing.label.id}` : null), release: writing.copied?.release ?? writing.of?.number ?? null }
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<Message>()
   /** What was sent and got no answer. */
@@ -197,7 +197,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
     setErrors(wrong)
     if (!text || Object.keys(wrong).length > 0) return
     if (already(text, seen, label?.id, isPharmacist)) return setMessage({ kind: 'warn', title: 'เหมือนที่บันทึกไว้แล้วทุกอย่าง จึงไม่ต้องบันทึกอีก', lines: [] })
-    const answer = await writeOwnLabel(productId, { id: label?.id ?? null, version: label?.version ?? 0, drugKey: seen.drugKey, text, began, ...(source && { copied: { productId: source.productId, version: source.version } }) }, { signal: inTime() }).catch(() => undefined)
+    const answer = await writeOwnLabel(productId, { id: label?.id ?? null, version: label?.version ?? 0, drugKey: seen.drugKey, text, began: { ...began, seenVersion: seen.forVersion }, ...(source && { copied: { productId: source.productId, version: source.version } }) }, { signal: inTime() }).catch(() => undefined)
     const { isDone, isUnsure, problem } = resultOf(answer)
     if (isDone) {
       const now = await load()
@@ -237,9 +237,11 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const before = writing.of?.isAccepted ? undefined : writing.of
   /** As the server will keep it (warned in internal/modules/label/warned.go). */
   const warned: OwnWarned = {
-    isOfOldDrug: (writing.of ?? writing.seen).drugKey !== seen.drugKey || !!before?.warned?.isOfOldDrug, label: before?.warned?.label ?? null, here: null, isUnknown: !!before && (before.warned?.isUnknown ?? true),
+    isOfOldDrug: (writing.of ?? writing.seen).drugKey !== seen.drugKey || !!before?.warned?.isOfOldDrug, label: before?.warned?.label ?? null, here: [], isUnknown: (!!before && (before.warned?.isUnknown ?? true)) || (!!source && began.version !== seen.forVersion),
     refused: before?.isAccepted === false ? { number: before.number, reason: before.reason } : before?.warned?.refused ?? null,
   }
+  const now = product.data && source ? differences(product.data.details, source.details) : []
+  const then = source ? differencesThen(before?.warned?.here, source.details).filter((line) => !now.includes(line)).map((line) => `ตอนเขียนฉบับก่อน: ${line}`) : []
   const last = message?.now?.revisions[0]
   return (
     <Dialog open onOpenChange={close}>
@@ -288,7 +290,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
             </div>}
             {isApart && !message?.mustLook && !product.isFetching && !busy && <Notice kind="block" title={product.data ? 'สินค้านี้ถูกแก้หลังเปิดฟอร์ม' : 'โหลดชื่อและความแรงของยาไม่ได้'} actions={<Button variant="outline" onClick={() => void run(() => look('ยังไม่ได้บันทึก', undefined, true))}>โหลดของตอนนี้</Button>}>จึงยังบันทึกไม่ได้ ที่พิมพ์ไว้ยังอยู่</Notice>}
             <Warned of={warned} next="บันทึก" />
-            {source && <FromOther here={product.data?.details} there={source.details} title={writing.copied?.title} more={['ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก และแก้ชื่อฉลากที่ยังเป็นของยาต้นทาง', ...(writing.copied?.about ?? [])]} />}
+            {source && <FromOther here={product.data?.details} there={source.details} title={writing.copied?.title} more={[...then, 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก และแก้ชื่อฉลากที่ยังเป็นของยาต้นทาง', ...(writing.copied?.about ?? [])]} />}
             {waits && <Notice quiet kind="warn" title={`บันทึกแล้วแทนร่างฉบับที่ ${waits.number} ที่รอเภสัชกรอยู่`} />}
             {isPharmacist && label && <WhatChanges seen={seen} label={label} text={text} it="ฉบับนี้" />}
             <p>{isPharmacist ? `บันทึกแล้วถือว่าคุณรับข้อความนี้ ใช้ได้ทันทีทุกสาขาของนิติบุคคลนี้ · ${tillsLater}` : `บันทึกแล้วเป็นร่างรอเภสัชกรรับ ยังเลือกและพิมพ์ไม่ได้${label && lastAccepted(label) ? ' ฉบับที่ใช้อยู่ไม่เปลี่ยนจนกว่าเภสัชกรจะรับ' : ''}`}</p>

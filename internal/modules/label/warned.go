@@ -3,6 +3,7 @@ package label
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -31,7 +32,7 @@ func (s *Service) warned(ctx context.Context, tx *db.Tx, its catalog.ToLabel, dr
 	if began == nil {
 		return nil, nil
 	}
-	is := labelapi.OwnWarned{IsOfOldDrug: began.DrugKey != drugKey}
+	is := labelapi.OwnWarned{IsOfOldDrug: began.DrugKey != drugKey, Here: []labelapi.ProductDetails{}, IsUnknown: (began.Code == nil) != (began.Release == nil)}
 	if began.Code != nil && began.Release != nil {
 		ended, err := ownFor(ctx, tx, true, its.ID)
 		if err != nil {
@@ -58,9 +59,16 @@ func (s *Service) warned(ctx context.Context, tx *db.Tx, its catalog.ToLabel, dr
 		_, here, err := s.goods.Described(ctx, tx, its.ID)
 		if err != nil {
 			return nil, err
-		} else if err := json.Unmarshal(here, &is.Here); err != nil {
+		}
+		var now labelapi.ProductDetails
+		if err := json.Unmarshal(here, &now); err != nil {
 			return nil, err
 		}
+		if !slices.ContainsFunc(is.Here, func(then labelapi.ProductDetails) bool { return reflect.DeepEqual(then, now) }) {
+			is.Here = append(is.Here, now)
+		}
+		// Somebody changed the product meanwhile. How it differed from the other one before is not here any more.
+		is.IsUnknown = is.IsUnknown || began.Version != its.Version
 	}
 	return json.Marshal(is)
 }
@@ -77,19 +85,25 @@ func goOn(v labelapi.OwnRevision, drugKey string, typed *labelapi.OwnLabelWritte
 	if is.IsUnknown = v.Warned == nil; !is.IsUnknown {
 		is.IsOfOldDrug, is.IsUnknown = is.IsOfOldDrug || v.Warned.IsOfOldDrug, v.Warned.IsUnknown
 		is.Refused, is.Label = v.Warned.Refused, v.Warned.Label
+		if c := v.Copied; c != nil && c.ProductId == typed.Copied.ProductId && c.Version == typed.Copied.Version {
+			is.Here = append(is.Here, v.Warned.Here...)
+		} else if c != nil { // they were not compared with that one
+			is.IsUnknown = true
+		}
 	}
 	if v.IsAccepted != nil {
 		is.Refused = &labelapi.OwnRefused{Number: v.Number, Reason: v.Reason}
 	}
 }
 
-// warnedOfCentral adds what the page says of a label of the central data, for the product that the words are of.
+// warnedOfCentral adds what the page says of a label of the central data, for the product that the words are of. When that one changed since the page was loaded, nobody knows whether its strength was sure then.
 func (s *Service) warnedOfCentral(ctx context.Context, r db.Reader, its catalog.ToLabel, typed *labelapi.OwnLabelWritten, is *labelapi.OwnWarned) (err error) {
-	code := *typed.Began.Code
+	code, isMoved := *typed.Began.Code, is.IsOfOldDrug
 	if typed.Copied != nil {
 		if its, err = s.goods.WhatToLabel(ctx, r, typed.Copied.ProductId); err != nil {
 			return err
 		}
+		isMoved = its.Version != typed.Copied.Version
 	}
 	if is.IsUnknown = strings.ContainsRune(code, 0); is.IsUnknown { // the database refuses to look for that
 		return nil
@@ -99,7 +113,7 @@ func (s *Service) warnedOfCentral(ctx context.Context, r db.Reader, its catalog.
 		return err
 	}
 	l, isExact := found[0], false
-	if cannotLook(its) == "" {
+	if !isMoved && cannotLook(its) == "" {
 		fits, err := s.drugs.MatchLabels(ctx, r, []drugref.Formula{{Form: *its.Form, Route: *its.Route, Ingredients: its.Ingredients}})
 		if err != nil {
 			return err

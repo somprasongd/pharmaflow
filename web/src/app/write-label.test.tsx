@@ -117,7 +117,7 @@ test('LBL-03/S77 it begins empty, makes up nothing, and works for a product with
   await fill()
   await push(save)
   await told('บันทึกฉลาก ใบใหม่สมมติ แล้ว')
-  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: fresh, began: { drugKey: 'k1', code: null, release: null } }])
+  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: fresh, began: { drugKey: 'k1', version: 1, seenVersion: 1, code: null, release: null } }])
 })
 
 test('LBL-03/S78 ages are typed in years or months, and are kept in months', async () => {
@@ -198,7 +198,7 @@ test('LBL-03/S82 a copy says what was not sure of what it came from, and one of 
   await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), 'ใบที่สองสมมติ')
   await push(save)
   await told('รับแล้ว')
-  expect([sent[0], has.own.map(({ revisions }) => revisions.length)]).toEqual([{ id: null, version: 0, drugKey: 'k1', text: text({ name: 'ใบที่สองสมมติ' }), began: { drugKey: 'k1', code: 'OWN-5', release: 4 } }, [1, 1]])
+  expect([sent[0], has.own.map(({ revisions }) => revisions.length)]).toEqual([{ id: null, version: 0, drugKey: 'k1', text: text({ name: 'ใบที่สองสมมติ' }), began: { drugKey: 'k1', version: 1, seenVersion: 1, code: 'OWN-5', release: 4 } }, [1, 1]])
 })
 
 test('LBL-03/S85 a change is another revision of the same label, from what is used, from a draft and from what stopped', async () => {
@@ -504,10 +504,10 @@ test.each<[string, string, object, (() => void)?]>([
   await says('ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน')
   await push(save)
   await until(() => expect(sent).toHaveLength(2))
-  expect(sent.map(({ drugKey, began }) => [drugKey, began])).toEqual(['k1', 'k2'].map((key) => [key, { drugKey: 'k1', ...want }]))
+  expect(sent.map(({ drugKey, began }) => [drugKey, began])).toEqual(['k1', 'k2'].map((key, n) => [key, { drugKey: 'k1', version: 1, seenVersion: n + 1, ...want }]))
 })
 
-const all: OwnWarned = { isOfOldDrug: true, refused: { number: 1, reason: 'เหตุก่อนสมมติ' }, label: { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }, here: null, isUnknown: false }
+const all: OwnWarned = { isOfOldDrug: true, refused: { number: 1, reason: 'เหตุก่อนสมมติ' }, label: { code: 'LBL-B', name: 'กลางสมมติ', isStrengthUnsure: true, hasUnsourced: true, note: 'หมายเหตุสมมติ' }, here: [], isUnknown: false }
 const toRead = ['ข้อความนี้เขียนไว้ก่อนข้อมูลยา', 'เริ่มจากฉบับที่ 1 ที่เภสัชกรไม่รับเหตุผล: เหตุก่อนสมมติ', 'เริ่มจากฉลากกลาง กลางสมมติยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนบันทึกมีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนบันทึกหมายเหตุของผู้ร่าง: หมายเหตุสมมติ', 'เริ่มจากฉบับที่ 2 ที่เภสัชกรไม่รับเหตุผล: เหตุสมมติ', 'ไม่ทราบว่าตอนเขียนมีคำเตือนอะไรตรวจความแรงก่อนบันทึก']
 test.each<[string, Partial<OwnRevision>, number[]]>([
   ['LBL-05/S35 a draft with all of them', { warned: all }, [0, 1, 2]],

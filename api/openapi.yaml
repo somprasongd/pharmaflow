@@ -6208,7 +6208,7 @@ components:
         isOfOldDrug: { type: boolean, description: "The words are of before another change of what is in the product" }
         refused: { oneOf: [{ $ref: "#/components/schemas/OwnRefused" }, { type: "null" }], description: "The revision that the words began with, if a pharmacist had refused it" }
         label: { oneOf: [{ $ref: "#/components/schemas/BegunLabel" }, { type: "null" }], description: "The label of the central data that the words began with. Null: none, or there is nothing to say of it" }
-        here: { oneOf: [{ $ref: "#/components/schemas/ProductDetails" }, { type: "null" }], description: "Only with copied: what this product was when the words were saved, so how the two differed then" }
+        here: { type: array, items: { $ref: "#/components/schemas/ProductDetails" }, description: "Only with copied: what this product was each time that the words were saved before a pharmacist accepted them, the first one first, so how the two differed then" }
         isUnknown: { type: boolean, description: "true: there may be more, such as of a revision of which nobody knows" }
     OwnRefused:
       type: object
@@ -6227,9 +6227,11 @@ components:
         note: { type: [string, "null"] }
     LabelBegan:
       type: object
-      required: [drugKey, code, release]
+      required: [drugKey, version, seenVersion, code, release]
       properties:
         drugKey: { type: string, description: As it was in ProductLabels when the person began }
+        version: { type: integer, format: int32, description: Of the product when the person began }
+        seenVersion: { type: integer, format: int32, description: "Of the product that the page shows as the words are saved. Another one than the product has: drug_changed" }
         code: { type: [string, "null"], description: "Of the label that the words began with, as in DrugLabel. OWN- and the id also for a draft or a refused revision. Null: none" }
         release: { type: [integer, "null"], format: int32, description: "Of that label, or the number of the revision" }
     OwnCopied:

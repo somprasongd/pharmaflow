@@ -5339,8 +5339,8 @@ export interface OwnWarned {
   refused: OwnRefused | null;
   /** The label of the central data that the words began with. Null: none, or there is nothing to say of it */
   label: BegunLabel | null;
-  /** Only with copied: what this product was when the words were saved, so how the two differed then */
-  here: ProductDetails | null;
+  /** Only with copied: what this product was each time that the words were saved before a pharmacist accepted them, the first one first, so how the two differed then */
+  here: ProductDetails[];
   /** true: there may be more, such as of a revision of which nobody knows */
   isUnknown: boolean;
 }
@@ -5423,6 +5423,10 @@ export interface ProductLabels {
 export interface LabelBegan {
   /** As it was in ProductLabels when the person began */
   drugKey: string;
+  /** Of the product when the person began */
+  version: number;
+  /** Of the product that the page shows as the words are saved. Another one than the product has: drug_changed */
+  seenVersion: number;
   /**
      * Of the label that the words began with, as in DrugLabel. OWN- and the id also for a draft or a refused revision. Null: none
      * @nullable

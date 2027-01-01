@@ -312,7 +312,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err != nil {
 			return err
 		}
-		if typed.DrugKey != drugKey {
+		if typed.DrugKey != drugKey || typed.Began != nil && typed.Began.SeenVersion != its.Version {
 			return errDrugChanged
 		}
 		same := func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) }

@@ -31,8 +31,8 @@ func warnedIn(v labelapi.OwnRevision) string {
 		}
 		all = append(all, one)
 	}
-	if is.Here != nil {
-		all = append(all, fmt.Sprint("here ", is.Here.TradeName, " of ", v.Copied.ProductId))
+	for _, here := range is.Here {
+		all = append(all, fmt.Sprint("here ", here.TradeName, " of ", v.Copied.ProductId))
 	}
 	if is.IsUnknown {
 		all = append(all, "unknown")
@@ -95,9 +95,9 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 	first := key()
 	at := func(key, code string, release int32) *labelapi.LabelBegan {
 		if code == "" {
-			return &labelapi.LabelBegan{DrugKey: key}
+			return &labelapi.LabelBegan{DrugKey: key, Version: 1, SeenVersion: 1}
 		}
-		return &labelapi.LabelBegan{DrugKey: key, Code: &code, Release: &release}
+		return &labelapi.LabelBegan{DrugKey: key, Version: 1, SeenVersion: 1, Code: &code, Release: &release}
 	}
 	own := func(id int64) string { return fmt.Sprint(ofShop, id) }
 	const central = "L4 true true หมายเหตุสมมติ"
@@ -117,6 +117,8 @@ func TestDraftKeepsWhatItsWriterWasWarnedOf(t *testing.T) {
 		{"LBL-05/S37 no such label", at(first, "L99", 1), 0, "unknown"},
 		{"LBL-05/S37 a code that no label has", at(first, "L\x00", 1), 0, "unknown"},
 		{"LBL-05/S37 no such revision", at(first, "OWN-999", 1), 0, "unknown"},
+		{"LBL-05/S37 a code without a release", &labelapi.LabelBegan{DrugKey: first, Version: 1, SeenVersion: 1, Code: new("L1")}, 0, "unknown"},
+		{"LBL-05/S37 a release without a code", &labelapi.LabelBegan{DrugKey: first, Version: 1, SeenVersion: 1, Release: new(int32(2))}, 0, "unknown"},
 	} {
 		got, _ := writes(owner, 0, c.began, c.there)
 		is(c.name, got, c.want)
