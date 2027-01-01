@@ -21,6 +21,10 @@ func (h handlers) AddCustomer(ctx context.Context, r customerapi.AddCustomerRequ
 	return customerapi.AddCustomer204Response{}, h.s.add(ctx, org.CallerOf(ctx).Actor, *r.Body)
 }
 
+func (h handlers) ChangeCustomer(ctx context.Context, r customerapi.ChangeCustomerRequestObject) (customerapi.ChangeCustomerResponseObject, error) {
+	return customerapi.ChangeCustomer204Response{}, h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+}
+
 func (h handlers) FindCustomers(ctx context.Context, r customerapi.FindCustomersRequestObject) (customerapi.FindCustomersResponseObject, error) {
 	found, err := h.s.find(ctx, org.CallerOf(ctx).Actor, r.Body.Q)
 	return customerapi.FindCustomers200JSONResponse(found), err

@@ -276,6 +276,9 @@ var (
 		131: `with c as (insert into customer.customer (legal_entity_id, key, name, phone, created_shop_id, device_id, created_by, updated_by) select 1, gen_random_uuid(), 'made up', '0000000001', 1, min(id), 1, 1 from org.device where shop_id = 1 returning id)
 			insert into customer.customer_access (legal_entity_id, customer_id, owner_entity_id, revoked_at) select 1, id, 1, now() from c;`,
 		132: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, duty_why, approved_hash) select 1, min(id), gen_random_uuid(), 'A', 6, 'duty_approve', now(), 1, sha256('t'), 'right', now(), 'not_in_charge', sha256('x') from org.device where shop_id = 1;`,
+		133: `insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, event_id, reason, created_by) select 1, min(id), 1, 'not_coming', gen_random_uuid(), 'made up', 1 from stock.backorder;
+			insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, undoes_id, event_id, reason, created_by) select 1, backorder_id, 1, 'waits_again', id, gen_random_uuid(), 'made up', 1 from stock.backorder_drop where kind = 'not_coming';`,
+		134: `insert into customer.customer_change (legal_entity_id, customer_id, name, phone, created_by) select 1, id, 'made up before', '0000000002', 1 from customer.customer;`,
 	}
 )
 
