@@ -2385,6 +2385,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueuePage" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/labels:
+    get:
+      tags: [sale]
+      operationId: getKeptLabels
+      x-permission: refund
+      summary: The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+      description: "As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string, maxLength: 80 }, description: ref of an entry without billId }
+      responses:
+        "200":
+          description: Every print, the first one first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillLabels" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/close:
     post:
       tags: [sale]
@@ -3787,8 +3804,9 @@ components:
     LabelPrint:
       type: object
       description: "As of LabelPrints. Null for a text: it was left to write by hand"
-      required: [printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, isPersonHidden, labels]
+      required: [billEventId, printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, isPersonHidden, labels, now]
       properties:
+        billEventId: { type: string, description: "As in LabelPrints, for who prints it again" }
         printedAt: { type: [string, "null"], format: date-time, description: "By the clock of the device. Null: not known" }
         receivedAt: { type: string, format: date-time }
         isBeforeSale: { type: boolean, description: "Printed from the cart, before the payment" }
@@ -3811,6 +3829,14 @@ components:
         isPersonRemoved: { type: boolean, description: "There was a name or an age, and it was removed since. Say so, and not that it is not known" }
         isPersonHidden: { type: boolean, description: "There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so" }
         labels: { type: array, items: { $ref: "#/components/schemas/PrintedLabel" } }
+        now: { type: array, items: { $ref: "#/components/schemas/LabelNow" }, description: One for each of labels }
+    LabelNow:
+      type: string
+      enum: [same, changed, to_choose, not_chosen, gone, unknown]
+      x-enum-varnames: [LabelSame, LabelReworded, LabelToChoose, LabelNotChosen, LabelGone, LabelNowUnknown]
+      description: >-
+        What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. to_choose: the product or a label of it changed since somebody chose, so the shop has to choose again. not_chosen: the shop chose another one for somebody like the one it was for. gone: the label is not for the
+        product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
     LabelPerson:
       type: [object, "null"]
       description: "For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden"

@@ -84,9 +84,18 @@ var traced = map[string]tracedTable{
 	"org.organization": {orgapi.TraceKindShop, "กลุ่มร้าน", "", nil},
 }
 
-// showable is what traced and Sentences let through.
+// lookedAt is tables that only an event is about: somebody looked at a row, and none changed.
+var lookedAt = map[string]tracedTable{
+	"sale.sale":      {orgapi.TraceKindBill, "บิล", "", nil},
+	"sale.sale_sent": {orgapi.TraceKindBill, "ของที่เครื่องส่งมาและยังไม่เป็นบิล", "", nil},
+}
+
+// showable is what traced, lookedAt and Sentences let through.
 var showable = func() audit.List {
 	l := audit.List{Tables: map[string][]string{}, Actions: slices.Sorted(maps.Keys(Sentences))}
+	for table := range lookedAt {
+		l.Tables[table] = []string{}
+	}
 	for table, about := range traced {
 		l.Tables[table] = []string{}
 		for _, f := range about.fields {
@@ -99,8 +108,10 @@ var showable = func() audit.List {
 // withoutBills is showable for who cannot open every bill of the shop: nothing of a bill, not even that something is left out.
 var withoutBills = func() audit.List {
 	l := audit.List{Tables: maps.Clone(showable.Tables)}
-	maps.DeleteFunc(l.Tables, func(table string, _ []string) bool { return traced[table].kind == orgapi.TraceKindBill })
-	l.Actions = slices.DeleteFunc(slices.Clone(showable.Actions), func(action string) bool { return strings.HasPrefix(action, "bill.") })
+	maps.DeleteFunc(l.Tables, func(table string, _ []string) bool {
+		return traced[table].kind == orgapi.TraceKindBill || lookedAt[table].kind == orgapi.TraceKindBill
+	})
+	l.Actions = slices.DeleteFunc(slices.Clone(showable.Actions), func(action string) bool { return strings.HasPrefix(action, "bill.") || action == labelSeen })
 	return l
 }()
 
@@ -115,9 +126,11 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 		if !p.About.Valid() {
 			return out, problem.Wrong(problem.Field{Name: "about", Message: "โปรแกรมรุ่นนี้ไม่มีรายการชนิดนี้"})
 		}
-		for table, about := range traced {
-			if about.kind == *p.About {
-				q.Tables = append(q.Tables, table)
+		for _, some := range []map[string]tracedTable{traced, lookedAt} {
+			for table, about := range some {
+				if about.kind == *p.About {
+					q.Tables = append(q.Tables, table)
+				}
 			}
 		}
 	}
@@ -237,6 +250,9 @@ func (n names) save(s audit.Save) orgapi.TraceSave {
 
 // staff: who did it. 0: a job of the server.
 func (n names) row(e audit.Entry, staff int64) orgapi.TraceRow {
+	if about, isLook := lookedAt[e.Table]; isLook {
+		return orgapi.TraceRow{Kind: about.kind, Label: about.label, Change: orgapi.TraceRowChange(e.Change), Fields: []orgapi.TraceField{{Label: map[string]string{"sale.sale": "เลขภายในของบิล", "sale.sale_sent": "เลขภายใน"}[e.Table], Type: orgapi.FieldText, IsKept: true, After: new(strconv.FormatInt(e.ID, 10))}}}
+	}
 	about := traced[e.Table]
 	out := orgapi.TraceRow{Kind: about.kind, Label: about.label, Name: n.subject(e), Change: orgapi.TraceRowChange(e.Change), Fields: []orgapi.TraceField{}}
 	for _, f := range about.fields {

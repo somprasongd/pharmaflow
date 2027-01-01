@@ -2,7 +2,7 @@ import { takesWarfarin, topics, type Answers, type KnownCodes, type SaleBill, ty
 import type { Cart } from '@/local/cart'
 import { searchIn, type Drugs } from '@/local/drug-data'
 import type { SaleProduct } from '@/local/products'
-import { english, isNumber } from '@/ui/scan'
+import { hasCode } from '@/ui/scan'
 import { topicsAsked } from './gate-words'
 import { isNoDrug, nameInSale, nearWords } from './sale-words'
 import type { Sale } from './use-sale'
@@ -24,8 +24,7 @@ export function isMatched(part: Part, codes: KnownCodes | null | undefined) {
   return 'code' in part ? codes.conditions.has(part.code) : 'group' in part ? codes.groups.has(part.group) : codes.ingredients.has(part.ingredientId)
 }
 
-/** Not every scanner is faster than a person or ends with Enter (use-scans.ts). Its digits may follow what stood there, and on a Thai keyboard they are letters. */
-export const hasCode = (typed: string) => [typed, english(typed)].some((text) => isNumber(text) || /\d{8,}/.test(text))
+export { hasCode }
 export const codeWords = 'มีเลขเหมือน Barcode จึงไม่ใช้ และยังไม่ได้ใส่สินค้าในบิล'
 
 export const isAnyAsked = ({ answers }: Pick<Cart, 'answers'>) => !!answers.warfarin || topics.some((topic) => answers[topic].is !== 'not_asked')

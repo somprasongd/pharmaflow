@@ -104,3 +104,17 @@ export function useScanField({ onEnter, isWords, start = '' }: { onEnter?: (code
   }
   return { q, typed, setTyped: change, onKeyDown, isCode: q !== '' && (q === read(scanned) || isNumber(q)) }
 }
+
+/** Not every scanner is faster than a person or ends with Enter (use-scans.ts). Its digits may follow what stood there, and on a Thai keyboard they are letters. */
+export const hasCode = (typed: string) => [typed, english(typed)].some((text) => isNumber(text) || /\d{8,}/.test(text))
+
+/** In milliseconds. Nobody types a code on a button and then presses it at once. */
+export const afterStray = 500
+/** For the keys of a dialog that may be open without the page to sell on, which keeps slow scanners away: whether this one comes too soon after a letter or a digit. */
+export function useStray() {
+  const last = useRef(-Infinity)
+  return ({ key, timeStamp }: { key: string; timeStamp: number }) => {
+    if (key.length === 1 && key !== ' ') last.current = timeStamp
+    return timeStamp - last.current < afterStray
+  }
+}
