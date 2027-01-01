@@ -3265,6 +3265,7 @@ components:
         serverTotalSatang: { type: [integer, "null"], format: int64 }
         serverDiscountSatang: { type: [integer, "null"], format: int64 }
         hasBarcode: { type: string, description: "The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode" }
+        barcodeOfDrug: { type: string, description: "Of a line whose product somebody made from a bill: the name of the drug, or of what may be one, that had the barcode then. It may have it no more" }
         kindNow: { type: string, description: "What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known" }
         legalClassNow: { type: string, description: "The same of its legal class. Not there also when it is no drug" }
         addedProduct: { $ref: "#/components/schemas/BillAddedProduct" }
@@ -3276,6 +3277,7 @@ components:
         canMerge: { type: boolean, description: "mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product" }
         productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it" }
         nextWhys: { type: array, items: { type: string }, description: "Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it" }
+        isBarcodeOfDrug: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: canMerge, and the barcode that the device sent is now that of a drug or of what may be one. So once it is split again it waits for a pharmacist" }
         makesOther: { $ref: "#/components/schemas/BillMadeProduct" }
         mergedInto: { $ref: "#/components/schemas/BillMainProduct" }
     BillMadeProduct:
@@ -4847,7 +4849,7 @@ components:
         products: { type: array, items: { $ref: "#/components/schemas/MergedProduct" } }
     MergedProduct:
       type: object
-      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, needsClassifier, isNoDrug, billsWithMainSinceMerge]
+      required: [mergeId, productId, tradeName, strengthText, unit, factor, mergedAt, mergedBy, needsClassifier, needsPharmacist, isNoDrug, billsWithMainSinceMerge]
       properties:
         mergeId: { type: integer, format: int64 }
         productId: { type: integer, format: int64 }
@@ -4858,6 +4860,7 @@ components:
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "Who did. Null: somebody of another shop, whose name is not said here" }
         needsClassifier: { type: boolean, description: "true: only who may classify drugs can split them" }
+        needsPharmacist: { type: boolean, description: "true: by itself it cannot be sold until a pharmacist confirms it" }
         isNoDrug: { type: boolean, description: "true: by itself it is sold as something that is no drug, also when the main product is one" }
         billsWithMainSinceMerge: { type: integer, format: int64, description: "All bills of this shop with the main product that came since the merge, whichever of the two the seller chose" }
     PictureSaved:

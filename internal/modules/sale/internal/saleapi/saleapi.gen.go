@@ -426,6 +426,9 @@ type BillAddedProduct struct {
 	// CanMerge mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product
 	CanMerge bool `json:"canMerge"`
 
+	// IsBarcodeOfDrug true: canMerge, and the barcode that the device sent is now that of a drug or of what may be one. So once it is split again it waits for a pharmacist
+	IsBarcodeOfDrug bool `json:"isBarcodeOfDrug,omitempty"`
+
 	// MakesOther What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
 	MakesOther *BillMadeProduct `json:"makesOther,omitempty"`
 
@@ -554,6 +557,9 @@ type BillLine struct {
 type BillLineCheck struct {
 	// AddedProduct Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
 	AddedProduct *BillAddedProduct `json:"addedProduct,omitempty"`
+
+	// BarcodeOfDrug Of a line whose product somebody made from a bill: the name of the drug, or of what may be one, that had the barcode then. It may have it no more
+	BarcodeOfDrug *string `json:"barcodeOfDrug,omitempty"`
 
 	// HasBarcode The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode
 	HasBarcode *string `json:"hasBarcode,omitempty"`
@@ -1369,7 +1375,10 @@ type MergedProduct struct {
 	MergedBy *string `json:"mergedBy"`
 
 	// NeedsClassifier true: only who may classify drugs can split them
-	NeedsClassifier bool    `json:"needsClassifier"`
+	NeedsClassifier bool `json:"needsClassifier"`
+
+	// NeedsPharmacist true: by itself it cannot be sold until a pharmacist confirms it
+	NeedsPharmacist bool    `json:"needsPharmacist"`
 	ProductId       int64   `json:"productId"`
 	StrengthText    *string `json:"strengthText"`
 	TradeName       string  `json:"tradeName"`

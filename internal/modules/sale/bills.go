@@ -269,7 +269,7 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 	all = make([]saleapi.BillLine, len(rows))
 	barcodes := map[int]string{} // by line, of what was added at the till and is no product
 	unmade := map[int]catalog.FromTill{}
-	compared := map[int]int64{} // by line, the product to say of what it is now
+	ofProduct, compared := map[int]int64{}, map[int]bool{} // by line. compared: to say of its product what it is now
 	classers := map[*int64]**string{}
 	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
@@ -292,8 +292,8 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 			if in := said.unmade(i, l); in != nil {
 				unmade[i] = *in
 			}
-			if l.ProductID != nil && (l.IsOtherClass || i < len(said.Lines) && said.hasClass(i)) {
-				compared[i] = *l.ProductID
+			if l.ProductID != nil {
+				ofProduct[i], compared[i] = *l.ProductID, l.IsOtherClass || i < len(said.Lines) && said.hasClass(i)
 			}
 		}
 		if c := said.Checked; c != nil && i < len(c.Lines) && c.Lines[i] != nil && !slices.Contains(c.Lines[i].Gates, 6) {
@@ -318,11 +318,13 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 			}
 		}
 	}
-	if len(compared) > 0 && err == nil {
+	if len(ofProduct) > 0 && err == nil {
 		var called map[int64]catalog.Called
-		called, err = catalog.CalledNow(ctx, r, slices.Collect(maps.Values(compared)))
-		for i, product := range compared {
-			all[i].Check.KindNow, all[i].Check.LegalClassNow = called[product].Kind, called[product].LegalClass
+		called, err = catalog.CalledNow(ctx, r, slices.Collect(maps.Values(ofProduct)))
+		for i, product := range ofProduct {
+			if all[i].Check.BarcodeOfDrug = called[product].BarcodeOf; compared[i] {
+				all[i].Check.KindNow, all[i].Check.LegalClassNow = called[product].Kind, called[product].LegalClass
+			}
 		}
 	}
 	if len(unmade) > 0 && err == nil {
