@@ -151,6 +151,7 @@ test.each<[string, string, string[]]>([
   ['merged', 'สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว', []],
   ['not_received', 'ในระบบไม่มีของสินค้านี้เหลือ', [receive]],
   ['only_held', 'ที่เหลืออยู่ถูกกักหรือรอทำลาย', [receive, heldPage]],
+  ['undone_by_hand', 'คนถอนออกจาก Lot ที่มีแล้ว', [pick, receive]],
   ['named_other_lot', 'คนขายบอกว่าหยิบ Lot อื่น', [pick]],
   ['named_lot_was_held', 'คนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่', [pick]],
   ['box_day_differs', 'ถ้าคีย์วันของ Lot ผิด แก้ได้จากใบรับของ Lot นั้น', [pick]],

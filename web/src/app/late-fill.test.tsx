@@ -51,7 +51,7 @@ test('BUY-04/S48 BUY-04/S72 one button says how many and when to use it, and one
   receipt!.toFill = { lines: 1200, partly: 2, later: 0 }
   await open()
   expect(button(fill)!.textContent).toBe('ของที่ขายไปมาจากใบนี้ ปิดค้าง 1,200 รายการ')
-  for (const said of ['ของที่ขายก่อนวันที่รับในใบนี้ ปิดค้างได้ 1,200 รายการ', 'มาถึงร้านก่อนขาย', 'ถอนได้โดยยกเลิกใบนี้เท่านั้น', '2 รายการ จะปิดได้บางส่วน']) expect(main()).toContain(said)
+  for (const said of ['ของที่ขายก่อนวันที่รับในใบนี้ ปิดค้างได้ 1,200 รายการ', 'มาถึงร้านก่อนขาย', 'ถ้ายกเลิกใบนี้ รายการที่ปิดจากใบนี้จะถูกถอนด้วย', '2 รายการ จะปิดได้บางส่วน']) expect(main()).toContain(said)
   expect(main()).not.toContain('ครั้งถัดไป')
   replies = [filled(1198, 2, 4)]
   receipt = { ...receipt!, toFill: undefined }
@@ -107,6 +107,19 @@ test('BUY-04/S78 without an answer nobody knows, and the same goes again, also a
   expect([main()!.includes(unsure), main()!.includes('คำของเซิร์ฟเวอร์ forbidden')]).toEqual([true, true])
   await push('ส่งอีกครั้ง')
   expect([main()!.includes(unsure), main()!.includes('ปิดค้างจากใบนี้แล้ว 3 รายการ'), sent.length, new Set(sent.map((each) => JSON.stringify(each))).size]).toEqual([false, true, 4, 1])
+})
+
+test('BUY-04/S86 what it filled was undone before it was sent again: it says so, and not that it is filled', async () => {
+  await open()
+  await push(fill)
+  receipt = { ...receipt!, toFill: undefined }
+  replies = [refusal('fill_undone')]
+  await push('ส่งอีกครั้ง')
+  expect([main()!.includes('คำของเซิร์ฟเวอร์ fill_undone'), main()!.includes(unsure), main()!.includes('ปิดค้างจากใบนี้แล้ว'), button(fill), button('ส่งอีกครั้ง')]).toEqual([true, false, false, undefined, undefined])
+  await push('ดูทุกใบ')
+  await act(async () => { history.back() })
+  await settle()
+  expect(main()).not.toContain(unsure)
 })
 
 test('BUY-04/S78 a scanner at the button presses nothing, and a person does', async () => {

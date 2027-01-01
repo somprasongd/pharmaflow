@@ -116,6 +116,20 @@ func (h handlers) FillBackorder(ctx context.Context, r stockapi.FillBackorderReq
 	return stockapi.FillBackorder200JSONResponse(out), err
 }
 
+func (h handlers) ListBackorderFills(ctx context.Context, r stockapi.ListBackorderFillsRequestObject) (stockapi.ListBackorderFillsResponseObject, error) {
+	who := org.CallerOf(ctx)
+	out, err := h.s.fills(ctx, who.Actor, r.Params, who.May(org.AdjustStock))
+	return stockapi.ListBackorderFills200JSONResponse(out), err
+}
+
+func (h handlers) UndoBackorderFill(ctx context.Context, r stockapi.UndoBackorderFillRequestObject) (stockapi.UndoBackorderFillResponseObject, error) {
+	out, err := h.s.undoFill(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
+	if no, is := errors.AsType[*notFilled](err); is {
+		return stockapi.UndoBackorderFill409JSONResponse(no.BackorderConflict), nil
+	}
+	return stockapi.UndoBackorderFill200JSONResponse(out), err
+}
+
 // known is nil for an empty text of the database.
 func known(text string) *string {
 	if text == "" {

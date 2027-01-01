@@ -167,13 +167,15 @@ func TestDatabaseAndUndoing(t *testing.T) {
 	s.stocked(t, in(1, 1, 10, nil))
 	s.fill(t, owner, 1, 1, 1, 5)
 	s.fill(t, owner, 2, 1, 1, 2)
-	adds := func(change string) string {
-		_, err := pool.Exec(t.Context(), "insert into stock.stock_movement (shop_id, lot_id, status, type, ref, reason, backorder_id, filled_by, qty_delta) values (1, 1, "+change+")")
+	adds := func(lot int, change string) string {
+		_, err := pool.Exec(t.Context(), "insert into stock.stock_movement (shop_id, lot_id, status, type, ref, reason, backorder_id, filled_by, qty_delta) values (1, "+fmt.Sprint(lot)+", "+change+")")
 		return said(err)
 	}
 	const its = "'void', 'sale.sale_line:2', 'x', 2, 'purchase.goods_receipt_line:1', "
-	equal(t, "BUY-04/S25 it only puts back", adds("'sellable', "+its+"-1")+", "+adds("'quarantined', "+its+"1"), "23514 stock_movement_fills, 23514 stock_movement_fills")
-	equal(t, "BUY-04/S25 once", adds("'sellable', "+its+"2")+", "+adds("'sellable', "+its+"2"), "<nil>, 23505 stock_movement_filled_once")
+	equal(t, "BUY-04/S25 it only puts back", adds(1, "'sellable', "+its+"-1")+", "+adds(1, "'quarantined', "+its+"1"), "23514 stock_movement_fills, 23514 stock_movement_fills")
+	s.stocked(t, in(2, 1, 9, nil))
+	equal(t, "BUY-04/S66 more than filled it, what never did, and another lot", adds(1, "'sellable', "+its+"3")+", "+adds(1, "'sellable', 'void', 'x', 'x', 2, 'x', 1")+", "+adds(2, "'sellable', "+its+"2"), "23514 stock_movement_undoes, 23514 stock_movement_undoes, 23514 stock_movement_undoes")
+	equal(t, "BUY-04/S25 once", adds(1, "'sellable', "+its+"2")+", "+adds(1, "'sellable', "+its+"2"), "<nil>, 23505 stock_movement_filled_once")
 	back := s.back
 	s.back = nil
 	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {

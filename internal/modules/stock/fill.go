@@ -14,6 +14,7 @@ type Unfit string
 
 const (
 	UnfitMerged    Unfit = "merged"              // the goods were sold as a product that counts as another one now
+	UnfitUndone    Unfit = "undone_by_hand"      // somebody said that it was not this lot, or one that says the same
 	UnfitOtherLot  Unfit = "named_other_lot"     // the seller said which lot it was
 	UnfitWasHeld   Unfit = "named_lot_was_held"  // the seller said that it was this one, and it was kept apart when the bill came
 	UnfitBoxDay    Unfit = "box_day_differs"     // from the last day on the box, as the seller typed it
@@ -41,6 +42,7 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 		is  bool
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
+		{UnfitUndone, slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
 		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld},
 		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},

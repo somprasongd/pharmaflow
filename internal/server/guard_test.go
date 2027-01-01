@@ -80,7 +80,7 @@ func start(t *testing.T, spec []byte, modules ...module) (*client, *pgxpool.Pool
 	}
 	staff := org.New(db.New(d.App))
 	if modules == nil {
-		modules = []module{staff, ops.New("1.2.3", d.App), cash.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved).Merging(stock.HadLot), label.New(db.New(d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom).Naming(sale.BillsOf), purchase.New(db.New(d.App), stock.New(db.New(d.App)).Undoing(sale.CameBack)), sale.New(db.New(d.App), stock.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved).Merging(stock.HadLot))}
+		modules = []module{staff, ops.New("1.2.3", d.App), cash.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved).Merging(stock.HadLot), label.New(db.New(d.App), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved), drugref.New()), report.New(db.New(d.App), pending...), stock.New(db.New(d.App)).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom).Naming(sale.BillsOf).Undoing(sale.CameBack).Numbering(purchase.ReceiptsOf), purchase.New(db.New(d.App), stock.New(db.New(d.App)).Undoing(sale.CameBack)), sale.New(db.New(d.App), stock.New(db.New(d.App)), catalog.New(db.New(d.App), drugref.New(), stock.HasMoved).Merging(stock.HadLot))}
 	}
 	c := &client{}
 	c.app = build(spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return c.who, c.who.Shop > 0, nil }, staff, modules...)

@@ -92,7 +92,8 @@ func TestCostsThatComeAfterTheSale(t *testing.T) {
 		{"BUY-04/S30 the whole bill, without any lot", "", [][2]string{{"void 5 0", "0 +0 -5"}}},
 		{"BUY-04/S30 the whole bill, with one", "2 1000", [][2]string{{"void 3 2", "1000 +0 -3"}}},
 		{"BUY-04/S30 the whole bill, some of it filled", "2 1000", [][2]string{{"fill 1 400", "? +0 -0"}, {"void 2 3", "1400 +1 -2"}}},
-		{"BUY-04/S29 taken back, and filled by another", "2 1000", [][2]string{{"fill 3 900", "1900 +3 -0"}, {"undo 3", "? +0 -0"}, {"fill 3 600", "1600 +3 -0"}}}, // the last: its lot is here again
+		{"BUY-04/S29 taken back, and filled by another", "2 1000", [][2]string{{"fill 3 900", "1900 +3 -0"}, {"undo", "? +0 -0"}, {"fill 3 600", "1600 +3 -0"}}},
+		{"BUY-04/S29 some came back before the rest was taken back", "", [][2]string{{"fill 5 900", "900 +5 -0"}, {"back 2", "900 +5 -0"}, {"undo", "? +0 -0"}, {"fill 3 600", "960 +5 -0"}}},
 	} {
 		id := int64(i + 1)
 		if c.had != "" {
@@ -129,8 +130,7 @@ func TestCostsThatComeAfterTheSale(t *testing.T) {
 				}
 				equal(t, what+" keeps the bill, the queue and the list for the owner", s.rows(t, kept), before)
 			case "undo":
-				s.run(t, fmt.Sprintf(`insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, backorder_id, filled_by)
-					select 1, m.lot_id, 'sellable', %d, 'void', m.ref, 'made up', m.backorder_id, 'purchase.goods_receipt_line:9999' from stock.stock_movement m where m.backorder_id = %d`, a, s.waitsFor(t, id)))
+				equal(t, what, s.voided(t, receipts), "<nil>")
 			case "back":
 				gives(asks(int64(a)*1000, goods(a)...))
 			case "without":

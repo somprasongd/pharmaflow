@@ -2,12 +2,14 @@ package stock
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 // toFill is what one request would fill of what came in these lots.
@@ -146,4 +148,38 @@ func TestFillLateFailsHalfWay(t *testing.T) {
 	run(t, pool, `create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on stock.stock_movement for each row when (new.backorder_id = 2) execute function public.fail()`)
 	got := s.fillsLate(t, owner, 1, 1, Came{[]int64{1}, []int64{1}})
 	equal(t, "BUY-04/S72 all or nothing", fmt.Sprint(strings.HasPrefix(got, "P0001"), " ", rows(t, pool, waits), "|", rows(t, pool, requests), "|", has(t, pool)), "true 1 3, 2 3||1 sellable 9")
+}
+
+// One press must not put back what somebody took out of a lot by hand.
+func TestFillLateLeavesWhatWasUndone(t *testing.T) {
+	s, pool, _ := mistaken(t)
+	s.soldOn(t, "2026-03-08", out(1, 1, 3))
+	s.soldOn(t, "2026-03-09", out(2, 1, 2))
+	s.stocked(t, on(in(1, 1, 9, new("2099-01-01")), "2026-03-10"))
+	came := Came{[]int64{1}, []int64{1}}
+	const first, fill = "2 closed, 0 partly, 0 open", "select id from stock.stock_movement where backorder_id = 1 and type = 'sale'"
+	equal(t, "BUY-04/S72", s.fillsLate(t, owner, 1, 1, came), first)
+	var id int64
+	if _, err := fmt.Sscan(rows(t, pool, fill), &id); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "undone", s.undoes(t, owner, 9, id, 3, "สมมติ"), "sellable")
+	again := func() string {
+		err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+			_, _, err := LateFilled(ctx, r, [16]byte{1}, came)
+			return err
+		})
+		if p, is := errors.AsType[*problem.Problem](err); is {
+			return p.Code + " " + p.Message
+		}
+		return fmt.Sprint(err)
+	}
+	const undone = "fill_undone คำขอนี้บันทึกไปแล้ว แต่มีคนถอนออก 1 รายการในภายหลัง ในนั้นตอนนี้ยังค้าง %d รายการ ไม่ได้ปิดซ้ำ"
+	equal(t, "BUY-04/S86 the first request again", again()+"|"+s.fillsLate(t, owner, 1, 1, came)+"|"+rows(t, pool, waits)+"|"+has(t, pool), fmt.Sprintf(undone, 1)+"|problem: fill_undone|1 3|1 sellable 7")
+	equal(t, "BUY-04/S87 not into the lot that it was taken out of", s.toFill(t, came)+"|"+s.fillsLate(t, owner, 2, 1, came), "0 lines, 0 partly, 0 later|problem: nothing_to_fill")
+	s.stocked(t, on(in(2, 1, 4, new("2099-02-01")), "2026-03-10"))
+	both := Came{[]int64{1}, []int64{1, 2}}
+	equal(t, "BUY-04/S87 but into another lot of the receipt", s.toFill(t, both)+"|"+s.fillsLate(t, owner, 3, 1, both), "1 lines, 0 partly, 0 later|1 closed, 0 partly, 0 open")
+	equal(t, "what the lots keep", has(t, pool), "1 sellable 7, 2 sellable 1")
+	equal(t, "BUY-04/S86 the first request again when nothing of it waits, and the other", again()+"|"+s.fillsLate(t, owner, 3, 1, both), fmt.Sprintf(undone, 0)+"|1 closed, 0 partly, 0 open")
 }

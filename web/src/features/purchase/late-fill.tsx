@@ -7,10 +7,10 @@ import { inTime, resultOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
 
-/** The server looked for the key before it said one of these, so nothing was recorded with it before either. What a receipt filled that was voided since was undone. */
-const sure = ['nothing_to_fill', 'receipt_voided', 'request_reused', 'asked_before']
+/** The server looked for the key before it said one of these, so nothing was recorded with it before either, or its words say what became of it. What a receipt filled that was voided since was undone. */
+const sure = ['nothing_to_fill', 'fill_undone', 'receipt_voided', 'request_reused', 'asked_before']
 /** Every list that shows the receipt, how much there is of a lot, or what waits for one. */
-const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(goods-receipts(\/.*)?|backorders|held-lots|expiring-lots|pending|products(\/.*)?|bills(\/.*)?)$/.test(`${path}`) })
+const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(goods-receipts(\/.*)?|backorders|backorder-fills|held-lots|expiring-lots|pending|products(\/.*)?|bills(\/.*)?)$/.test(`${path}`) })
 const lines = (n: number) => `${n.toLocaleString('en-US')} รายการ`
 
 type Sent = { key: string; staffId: number; /** What came of it instead of an answer. */ why?: string }
@@ -62,7 +62,7 @@ export function LateFill({ receipt: { id, toFill }, staffId, onSend, onSaid }: L
       {refused && <Notice kind="block" title={refused} />}
       {toFill && (
         <Notice kind="warn" title={`ของที่ขายก่อนวันที่รับในใบนี้ ปิดค้างได้ ${lines(toFill.lines + toFill.later)}`} actions={<Button variant="secondary" className="h-auto! min-h-control max-w-full py-1.5 whitespace-normal!" busy={isBusy} onClick={() => void send()}>ของที่ขายไปมาจากใบนี้ ปิดค้าง {lines(toFill.lines)}</Button>}>
-          <p>กดเมื่อแน่ใจว่าของในใบนี้มาถึงร้านก่อนขาย แต่ลงวันที่รับทีหลัง · กดแล้วยอดใน Lot ของใบนี้จะลดลง และถอนได้โดยยกเลิกใบนี้เท่านั้น</p>
+          <p>กดเมื่อแน่ใจว่าของในใบนี้มาถึงร้านก่อนขาย แต่ลงวันที่รับทีหลัง · กดแล้วยอดใน Lot ของใบนี้จะลดลง ถ้ายกเลิกใบนี้ รายการที่ปิดจากใบนี้จะถูกถอนด้วย</p>
           {toFill.partly > 0 && <p>ของในใบเหลือไม่พอ {lines(toFill.partly)} จะปิดได้บางส่วน</p>}
           {toFill.later > 0 && <p>ทำได้ครั้งละ {lines(toFill.lines)} เหลืออีก {lines(toFill.later)} ให้กดครั้งถัดไป</p>}
         </Notice>

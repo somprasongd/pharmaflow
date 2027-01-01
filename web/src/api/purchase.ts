@@ -2099,7 +2099,7 @@ export const getFillSoldFromGoodsReceiptUrl = (id: number,) => {
 }
 
 /**
- * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and nothing was recorded: nothing_to_fill when nothing is left that this can fill. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
+ * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and this recorded nothing: nothing_to_fill when nothing is left that this can fill. fill_undone: it was recorded before, and somebody undid some of it since. The message says of how many lines, and how many of those wait now. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
  * @summary Say that what was sold before the day of a confirmed receipt came from it
  */
 export const fillSoldFromGoodsReceipt = async (id: number,
@@ -2160,7 +2160,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type FillSoldFromGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptFillSold}
 
     /**
- * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and nothing was recorded: nothing_to_fill when nothing is left that this can fill. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
+ * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and this recorded nothing: nothing_to_fill when nothing is left that this can fill. fill_undone: it was recorded before, and somebody undid some of it since. The message says of how many lines, and how many of those wait now. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
  * @summary Say that what was sold before the day of a confirmed receipt came from it
  */
 export const useFillSoldFromGoodsReceipt = <TError = ProblemResponse,

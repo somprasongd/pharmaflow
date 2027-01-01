@@ -90,7 +90,7 @@ func lateEvents(key [16]byte, n int) []pgtype.UUID {
 	return all
 }
 
-// LateFilled is the answer that a request got before, however much moved since. is: it was recorded.
+// LateFilled is the answer that a request got before, however much moved since. is: it was recorded. An error when somebody undid some of it: to say that it is filled would not be true.
 func LateFilled(ctx context.Context, r db.Reader, key [16]byte, came Came) (out Filled, is bool, err error) {
 	q, shop := stockdb.New(r), r.Actor().Shop
 	rows, err := q.FilledByEvents(ctx, stockdb.FilledByEventsParams{Shop: shop, Events: lateEvents(key, mostLateFills)})
@@ -103,6 +103,11 @@ func LateFilled(ctx context.Context, r db.Reader, key [16]byte, came Came) (out 
 			return out, false, errFillReused
 		}
 		refs = append(refs, fmt.Sprintf("stock.backorder_fill:%d", f.ID))
+	}
+	if undone, err := q.TakenOutAgain(ctx, stockdb.TakenOutAgainParams{Shop: shop, Refs: refs}); err != nil {
+		return out, false, err
+	} else if undone.Lines > 0 {
+		return out, true, problem.New(problem.Conflict, "fill_undone", fmt.Sprintf("คำขอนี้บันทึกไปแล้ว แต่มีคนถอนออก %d รายการในภายหลัง ในนั้นตอนนี้ยังค้าง %d รายการ ไม่ได้ปิดซ้ำ", undone.Lines, undone.Waits))
 	}
 	n, err := q.FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: shop, Refs: refs, Others: came.Products, At: rows[len(rows)-1].CreatedAt})
 	return Filled(n), true, err
