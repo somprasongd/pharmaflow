@@ -2,8 +2,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { expect, test, vi } from 'vitest'
-import { setBillDiscount, setBoxDay, setLot } from '@/local/cart'
+import { setBillDiscount, setBoxDay, setLot, setPrice } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
+import { openBills, type Paid } from '@/local/open-bill'
 import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName } from '@/samples/sale'
 import { click, mount, pass, scan, settled } from '@/ui/testing'
 import { profitsOf, type AskCosts } from './cart-costs'
@@ -30,7 +31,7 @@ async function selling(ask: AskCosts, ...ids: number[]) {
 }
 const knows = (costs: Record<number, string | null>): AskCosts => async (ids) => new Map(ids.flatMap((id) => (id in costs ? [[id, costs[id]!] as const] : [])))
 
-test('POS-02/S181 POS-02/S182 what is taken of each lot costs so much, a part of a satang counts as one, and nothing is asked before somebody looks', async () => {
+test('POS-02/S181 POS-02/S182 what is taken of each lot costs so much, and nothing is asked before somebody looks', async () => {
   const { asked, open } = await selling(knows({ 11: '3000.000001', 12: '5000', 31: '0' }), 1, 1, 3)
   await act(async () => { sale.run('', (cart, now) => setBillDiscount(cart, now, { satang: 1000 }), () => ({ text: '', line: null })) })
   expect([asked.mock.calls.length, document.body.textContent.includes('ทุน ')]).toEqual([0, false])
@@ -39,19 +40,19 @@ test('POS-02/S181 POS-02/S182 what is taken of each lot costs so much, a part of
   const { priced } = sale.result.checked
   const net = priced!.lines.map((l) => l.totalSatang! - (l.shareSatang ?? 0))
   const of = (i: number, cost: number) => `ขาย ${(net[i]! / 100).toFixed(2)} · ทุน ${(cost / 100).toFixed(2)} · ${net[i]! < cost ? 'ขาดทุน' : 'กำไร'} ${(Math.abs(net[i]! - cost) / 100).toFixed(2)}`
-  expect(rows()).toEqual([of(0, 8001), of(1, 0)])
+  expect(rows()).toEqual([of(0, 8000), of(1, 0)])
   expect(net[0]! + net[1]!).toBe(priced!.totalSatang)
-  expect(dialog()).toContain(`รวมทั้งบิล: ทุน 80.01 · กำไร ${((priced!.totalSatang! - 8001) / 100).toFixed(2)}คิดจาก`)
+  expect(dialog()).toContain(`รวมทั้งบิล: ขาย ${(priced!.totalSatang! / 100).toFixed(2)} · ทุน 80.00 · กำไร ${((priced!.totalSatang! - 8000) / 100).toFixed(2)}คิดจาก`)
 })
 
-test('POS-02/S182 what nobody knows is not known and not 0, for the whole bill too, and less than the cost is a loss', async () => {
+test('POS-02/S182 POS-02/S190 what nobody knows is not known and not 0, for the whole bill too, and less than the cost is a loss', async () => {
   const { open } = await selling(knows({ 11: '9000', 12: null }), 1, 3, 8, 8)
   await open()
   // Nothing was said of 31, and there are too few of 8.
   expect(rows()).toEqual([expect.stringMatching(/^ขาย 45\.00 · ทุน 90\.00 · ขาดทุน 45\.00$/), expect.stringMatching(/ · ทุน ไม่ทราบ · กำไร ไม่ทราบ$/), expect.stringMatching(/ · ทุน ไม่ทราบ · กำไร ไม่ทราบของไม่พอ จึงยังไม่รู้ว่าตัดจาก Lot ใด$/)])
-  expect(dialog()).toContain('รวมทั้งบิล: ทุน ไม่ทราบ · กำไร ไม่ทราบ · ไม่ทราบทุน 2 รายการ')
+  expect(dialog()).toContain('รวมทั้งบิล: ขาย 180.00 · ทุน ไม่ทราบ · กำไร ไม่ทราบ · ไม่ทราบทุน 2 รายการ')
   const { cart, around } = sale
-  for (const [cost, want] of [[null, null], ['', null], ['-5', null], ['1e3', null], ['0', 0], ['0.000001', 1]] as const) expect(profitsOf(checkCart(cart, around), cart.lines.map(({ key }) => key), new Map([[11, cost]]))[0]!.costSatang, `${cost}`).toBe(want)
+  for (const [cost, want] of [[null, null], ['', null], ['-5', null], ['1e3', null], ['0', 0], ['0.000001', 0], ['99999999999999999999', null]] as const) expect(profitsOf(checkCart(cart, around), cart.lines.map(({ key }) => key), new Map([[11, cost]]))[0]!.costSatang, `${cost}`).toBe(want)
 })
 
 test('POS-02/S182 with a box of another day, and with too few in the lot that somebody chose, the cost is not known and it says why', async () => {
@@ -103,4 +104,79 @@ test('POS-02/S181 POS-02/S184 who may not see it has no button, and it goes at o
   expect(asked).toHaveBeenCalledTimes(4)
   await close()
   expect(document.body.textContent).toBe('')
+})
+
+const sellFor = (satang: number) => act(async () => { sale.run('', (cart, now) => setPrice(cart, now, cart.lines[0]!.key, { price: satang }), () => ({ text: '', line: null })) })
+test('POS-02/S187 a box out of two lots that cost other amounts, sold for as much as it cost and for a satang less', async () => {
+  const { open } = await selling(knows({ 11: '666.666667', 12: '333.333333' }))
+  await scan(codeOf(1, 2))
+  await sellFor(3666)
+  await open()
+  expect(rows()).toEqual(['ขาย 36.66 · ทุน 36.66 · กำไร 0.00'])
+  await sellFor(3665)
+  expect(rows()).toEqual(['ขาย 36.65 · ทุน 36.66 · ขาดทุน 0.01'])
+})
+
+const told = () => [...document.querySelectorAll('[role=dialog] [role=status]')].map((each) => each.textContent).filter((text) => text.includes('ยังไม่ได้ใส่สินค้าที่ยิง'))
+test('POS-02/S188 what is scanned over it is not in the bill, it says so at once and without a cost, and the next scan after it is', async () => {
+  let answer: (() => void) | undefined
+  let works = true
+  const { open } = await selling(async (ids) => { await new Promise<void>((done) => { answer = done }); if (!works) throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้'); return new Map(ids.map((id) => [id, secret])) }, 1)
+  await scan('0000000000000')
+  for (const state of ['loading', 'known', 'failed']) {
+    works = state !== 'failed'
+    await open()
+    if (state !== 'loading') { await act(async () => answer!()); await settled() }
+    expect([told(), dialog().includes(state === 'loading' ? 'กำลังโหลด' : state === 'known' ? '76,543.21' : 'ดูทุนไม่ได้')], state).toEqual([[], true])
+    await scan(codeOf(3))
+    expect([told(), sale.cart.lines.map((l) => l.quantity)], state).toEqual([[expect.stringMatching(/กลับมาที่บิลแล้วยิงใหม่$/)], [1]])
+    expect(told()[0]).not.toMatch(/ทุน|76,543|7654321/)
+    await click(button('กลับไปขายต่อ')!)
+    await pass(20)
+  }
+  await scan(codeOf(3))
+  expect(sale.cart.lines.map((l) => l.productId)).toEqual([1, 3])
+})
+
+const isInside = () => !!document.activeElement?.closest('[role=dialog]')
+test('POS-02/S189 the focus stays in the dialog after another try, as it waits, when that fails and when it works', async () => {
+  let [works, answer] = [false, () => {}]
+  const { open } = await selling(async (ids) => { await new Promise<void>((done) => { answer = done }); if (!works) throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้'); return new Map(ids.map((id) => [id, secret])) }, 1)
+  await open()
+  await act(async () => answer())
+  await pass(20)
+  for (works of [false, true]) {
+    button('ลองใหม่')!.focus()
+    await click(button('ลองใหม่')!)
+    await pass(20)
+    expect([isInside(), dialog().includes('กำลังโหลด')]).toEqual([true, true])
+    await act(async () => answer())
+    await pass(20)
+    expect([isInside(), dialog().includes(works ? '76,543.21' : 'ดูทุนไม่ได้')]).toEqual([true, true])
+  }
+})
+
+test('POS-02/S184 POS-02/S189 a payment closes it, and it does not come back or ask again with the bill', async () => {
+  const bills = openBills()
+  const { asked, show, open } = await selling(knows({ 11: secret }), 1)
+  await show({ bills })
+  await scan(codeOf(1))
+  await open()
+  expect([dialog().includes('76,543.21'), asked.mock.calls.length]).toEqual([true, 1])
+  let end: ((how: Paid) => void) | undefined
+  await act(async () => { void bills.pay(sale.cart.id, () => new Promise((done) => { end = done })) })
+  expect([sale.payment, dialog()]).toEqual(['paying', ''])
+  await act(async () => end!('back'))
+  await settled()
+  expect([sale.payment, dialog(), asked.mock.calls.length]).toEqual([null, '', 1])
+})
+
+test('POS-02/S190 all of the bill came to what is to be paid, and lots that nobody could choose are not a wrong day on the box', async () => {
+  const { show, open } = await selling(knows({ 11: '3000', 31: '100' }), 1, 3)
+  await open()
+  expect(dialog()).toContain(`รวมทั้งบิล: ขาย ${document.querySelector('[aria-label=ต้องชำระ]')!.lastElementChild!.textContent} · ทุน 31.00 · `)
+  await show({ clock: { now: () => ({ ...clock.now(), today: '1999-01-01' }) } })
+  await open()
+  expect(rows()).toHaveLength(2)
+  for (const row of rows()) expect(row).toMatch(/ทุน ไม่ทราบ · กำไร ไม่ทราบเครื่องนี้เลือก Lot ให้บิลนี้ไม่ได้/)
 })

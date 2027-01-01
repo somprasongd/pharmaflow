@@ -3,6 +3,7 @@ package sale
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -264,6 +265,40 @@ func TestHowMuchBelowCost(t *testing.T) {
 			}
 		}
 		equal(t, "BIL-01/S231 "+one.what, got, one.want)
+	}
+}
+
+// The window of the cart says the same of each of these cases (web/src/local/cart.test.ts).
+func TestCostOfALine(t *testing.T) {
+	text, err := os.ReadFile("../../../test/cases/line-cost.json")
+	var file struct {
+		Cases []struct {
+			Name        string
+			Qty, Factor int32
+			Taken       [][2]any
+			Kept        string
+			Total, Off  int64
+			Cost, Below int64
+		}
+	}
+	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil || len(file.Cases) == 0 {
+		t.Fatal("no cases", err)
+	}
+	for _, one := range file.Cases {
+		sum, pieces := "0", 0.0
+		for _, lot := range one.Taken {
+			qty := lot[1].(float64)
+			for range int(qty) {
+				sum = plus(sum, lot[0].(string))
+			}
+			pieces += qty
+		}
+		equal(t, "POS-02/S187 what is kept: "+one.Name, fmt.Sprint(sum, pieces), fmt.Sprint(one.Kept, float64(one.Qty*one.Factor)))
+		low := func(total int64) string {
+			return below(Line{Qty: one.Qty, Factor: one.Factor}, &total, &one.Off, one.Kept).String()
+		}
+		equal(t, "POS-02/S187 BIL-01/S231 "+one.Name, low(one.Total), fmt.Sprint(one.Below))
+		equal(t, "POS-02/S187 what it cost: "+one.Name, low(one.Off), fmt.Sprint(one.Cost)) // nothing was paid
 	}
 }
 

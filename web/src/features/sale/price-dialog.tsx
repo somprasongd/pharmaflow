@@ -96,17 +96,21 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
   )
 }
 
+/** What is told from when this is there on, such as a scan, would be behind the dialog. */
+export function ToldSince({ sale: { nextId, troubles } }: { sale: Sale }) {
+  const [since] = useState(nextId)
+  const told = troubles.find(({ id }) => id >= since)
+  return told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>
+}
+
 /** What comes of what is typed, or why nothing does. Always as high, so that no button moves while somebody types (POS-02/S141). errorAt: hears where the fields say what is wrong. */
 export function Outcome({ sale, errorAt, isShort, children }: { sale: Sale; /** There is no field to type in. */ isShort?: boolean; errorAt: (place: Element | null) => void; children: ReactNode }) {
-  /** What is told from now on, such as a scan, would be behind the dialog. */
-  const [since] = useState(sale.nextId)
-  const told = sale.troubles.find(({ id }) => id >= since)
   // Used or not, what was typed waits for nobody any more.
   const end = useEffectEvent(() => sale.closeOf(notPaying.typing))
   useEffect(() => () => end(), [])
   return (
     <div data-slot="outcome" className={`flex shrink-0 flex-col gap-3 overflow-y-auto *:shrink-0 ${isShort ? 'empty:hidden' : 'h-64'}`}>
-      {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
+      <ToldSince sale={sale} />
       <div ref={errorAt} className="empty:hidden" />
       <div role="status" className="flex flex-col gap-3 empty:hidden">{children}</div>
     </div>
