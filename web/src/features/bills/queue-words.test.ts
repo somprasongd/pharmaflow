@@ -42,6 +42,12 @@ test('SYS-04/S71 whether a pharmacist was on duty is told in two ways, and neith
   expect([...nobody, ...unsure].filter((each) => /PIN|ปลอดภัย/.test(each))).toEqual([])
 })
 
+test('BIL-01/S285 whether who confirmed or sold was on duty is told in two ways, and neither says anything of a PIN', () => {
+  const [away, unsure] = [wordsOf('pharmacist_not_on_duty'), wordsOf('pharmacist_duty_unproven')]
+  expect([away[0], unsure[0]]).toEqual([expect.stringContaining('ไม่ได้อยู่เวร'), expect.stringMatching(/^ยังไม่ทราบ.*ไม่ได้แปลว่าผิด$/)])
+  expect([...away, ...unsure].filter((each) => /PIN|ปลอดภัย/.test(each))).toEqual([])
+})
+
 test('POS-07/S50 what the server found to be wrong is told apart from what nobody looked at, with what to do', () => {
   const wrong = ['no_prescription', 'tramadol_sold', 'over_limit', 'limit_uncountable']
   expect(wrong.filter((each) => !known.includes(each) || isUnchecked(each))).toEqual([])
