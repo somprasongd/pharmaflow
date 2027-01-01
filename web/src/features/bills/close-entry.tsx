@@ -50,6 +50,8 @@ export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose,
   const [refused, setRefused] = useState<{ title: string; text: string }>()
   const [isUnsure, setIsUnsure] = useState(false)
   const [isMissing, setIsMissing] = useState(false)
+  /** How often it turned out to be another one than what stands here. What was read of it goes then, also when the new one does not come. */
+  const [changes, setChanges] = useState(0)
   const notes = useRef<HTMLDivElement>(null)
   // On a small screen somebody has scrolled down to the button.
   useEffect(() => { if (refused || isUnsure || added) notes.current?.scrollIntoView({ block: 'start' }) }, [refused, isUnsure, added])
@@ -79,6 +81,7 @@ export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose,
       setWrong(problem.fields?.find(({ field }) => field === 'reason')?.message)
       return setRefused({ title: problem.code === 'own_bills_only' ? 'คุณปิดรายการไม่ได้' : isKnown ? notClosed : 'ส่งอีกครั้งไม่สำเร็จ', text: problem.fields?.find(({ field }) => field === 'ref')?.message ?? problem.message ?? '' })
     }
+    setChanges((n) => n + 1)
     const now = await onFind(shown)
     if (isGone.current) return
     if (now === null) setIsMissing(true)
@@ -127,7 +130,7 @@ export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose,
           </ul>
         </Part>
       )}
-      {billId === null && shown.hasGateReasons && <BillReasons key={`reasons ${shown.ref}`} of={{ entry: shown.ref, count: shown.gateReasonCount, mayBeOfOther: kept.length > 1 || !!lastClosing }} has seesHealth={seesHealth} rights={`${seesHealth}`} />}
+      {billId === null && shown.hasGateReasons && <BillReasons key={`reasons ${changes} ${shown.ref}`} of={{ entry: shown.ref, count: shown.gateReasonCount, mayBeOfOther: kept.length > 1 || !!lastClosing }} has seesHealth={seesHealth} rights={`${seesHealth} ${changes}`} />}
       {!isReturn && <BillLabels key={shown.ref} of={shown.billId === null ? { entry: shown.ref } : { bill: shown.billId, no: shown.no }} rights={`${seesPeople}`} />}
       {mayClose && <TextField label="เหตุผลที่ปิด" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={isUnsure || isMissing} />}
     </ConfirmDialog>
