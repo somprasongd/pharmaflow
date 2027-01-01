@@ -190,7 +190,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 		asks = append(asks, more.asks...)
 		if more.needsDuty && by.duty != nil {
-			of, err := by.ofDuty(ctx, tx)
+			of, err := by.ofDuty(ctx, tx, more.who)
 			if err != nil {
 				return Recorded{}, err
 			}
