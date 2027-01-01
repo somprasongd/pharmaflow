@@ -652,8 +652,7 @@ test.each(['nothing comes of', 'nobody can read', 'there is no room for'])('CUS-
   server.mockImplementation(async () => answer(sent(5)))
   const its = tab()
   await its.see(5, saved)
-  const store = saleStore(openStore({ name: `p${last}` }))
-  const add = () => store.customers.add(its.told.at(-1)!.set!, ['view-customers'], { name: 'ลูกค้าสมมติ ข', phone: '', by: 1, at: Date.now() })
+  const add = () => saleStore(openStore({ name: `p${last}` })).customers.add(its.told.at(-1)!.set!, ['view-customers'], { name: 'ลูกค้าสมมติ ข', phone: '', by: 1, at: Date.now() })
   expect(await add()).toMatchObject(saved)
   customers.mockImplementation(async () => answer(customersHere()))
   let free = () => {}
