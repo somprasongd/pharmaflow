@@ -2608,6 +2608,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/gate-reasons:
+    get:
+      tags: [sale]
+      operationId: getKeptGateReasons
+      x-permission: view-health
+      summary: Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+      description: "Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string, maxLength: 80 }, description: ref of an entry without billId }
+      responses:
+        "200":
+          description: As the device sent them, the first one first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GateReasons" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/close:
     post:
       tags: [sale]
@@ -3728,6 +3745,8 @@ components:
           description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
           oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
+        hasGateReasons: { type: boolean, description: "true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it" }
+        gateReasonCount: { type: integer, format: int64, description: "How many, with hasGateReasons. Not there for who may not see health data" }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
         receivedAt: { type: string, format: date-time, description: By the clock of the server }

@@ -1400,6 +1400,40 @@ func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, er
 	return kept, err
 }
 
+const countReasons = `-- name: CountReasons :many
+select r.bill_event_id, count(*) as n from sale.sale_reason r where r.shop_id = $1::bigint and r.bill_event_id = any ($2::uuid[]) group by r.bill_event_id
+`
+
+type CountReasonsParams struct {
+	Shop  int64
+	Bills []pgtype.UUID
+}
+
+type CountReasonsRow struct {
+	BillEventID pgtype.UUID
+	N           int64
+}
+
+func (q *Queries) CountReasons(ctx context.Context, arg CountReasonsParams) ([]CountReasonsRow, error) {
+	rows, err := q.db.Query(ctx, countReasons, arg.Shop, arg.Bills)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountReasonsRow
+	for rows.Next() {
+		var i CountReasonsRow
+		if err := rows.Scan(&i.BillEventID, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countsOfCutShifts = `-- name: CountsOfCutShifts :many
 select e.id, e.device_id, e.shift_id::uuid as shift_id, e.settled, e.happened_at, e.staff_id, e.amount::bigint as amount, e.removed from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series
 where e.shop_id = $1::bigint and e.device_id = any ($2::bigint[]) and e.settled is not null and e.why is null order by e.device_id, e.series is not null, g.n nulls last, e.series, e.device_seq
@@ -1905,7 +1939,8 @@ func (q *Queries) IsUnused(ctx context.Context, arg IsUnusedParams) (bool, error
 }
 
 const keptOfEntry = `-- name: KeptOfEntry :one
-select t.id, t.event_id from sale.queue_thing q join sale.sale_sent t on t.shop_id = q.shop_id and t.id = q.sent_id
+select t.id, t.event_id, exists (select from sale.queue_thing w where w.shop_id = q.shop_id and w.entry = q.entry and w.closing_id is null) as is_waiting
+from sale.queue_thing q join sale.sale_sent t on t.shop_id = q.shop_id and t.id = q.sent_id
 where q.shop_id = $1::bigint and q.entry = $2::text and q.bill_id is null and ($3::bigint is null or q.seller_id = $3::bigint) order by t.id limit 1
 `
 
@@ -1916,15 +1951,16 @@ type KeptOfEntryParams struct {
 }
 
 type KeptOfEntryRow struct {
-	ID      int64
-	EventID pgtype.UUID
+	ID        int64
+	EventID   pgtype.UUID
+	IsWaiting bool
 }
 
-// What came first of an entry of the queue that is no bill, for who sees it there (ListQueue). seller: only what this person sold, which nobody knows of these.
+// What came first of an entry of the queue that is no bill, for who sees it there (ListQueue). seller: only what this person sold, which nobody knows of these. is_waiting: there is something of it that nobody closed.
 func (q *Queries) KeptOfEntry(ctx context.Context, arg KeptOfEntryParams) (KeptOfEntryRow, error) {
 	row := q.db.QueryRow(ctx, keptOfEntry, arg.Shop, arg.Entry, arg.Seller)
 	var i KeptOfEntryRow
-	err := row.Scan(&i.ID, &i.EventID)
+	err := row.Scan(&i.ID, &i.EventID, &i.IsWaiting)
 	return i, err
 }
 
@@ -3150,17 +3186,16 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 	return items, nil
 }
 
-const reasonsOfBill = `-- name: ReasonsOfBill :many
-select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id
-where s.shop_id = $1::bigint and s.id = $2 order by r.id
+const reasonsOf = `-- name: ReasonsOf :many
+select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r where r.shop_id = $1::bigint and r.bill_event_id = $2 order by r.id
 `
 
-type ReasonsOfBillParams struct {
+type ReasonsOfParams struct {
 	Shop int64
-	Sale int64
+	Bill pgtype.UUID
 }
 
-type ReasonsOfBillRow struct {
+type ReasonsOfRow struct {
 	Gates   []int32
 	StaffID *int64
 	Code    *string
@@ -3168,16 +3203,16 @@ type ReasonsOfBillRow struct {
 	IsLate  bool
 }
 
-// Only for reasonsOf, which first asks who may see them.
-func (q *Queries) ReasonsOfBill(ctx context.Context, arg ReasonsOfBillParams) ([]ReasonsOfBillRow, error) {
-	rows, err := q.db.Query(ctx, reasonsOfBill, arg.Shop, arg.Sale)
+// Only for readReasons, which first asks who may see them.
+func (q *Queries) ReasonsOf(ctx context.Context, arg ReasonsOfParams) ([]ReasonsOfRow, error) {
+	rows, err := q.db.Query(ctx, reasonsOf, arg.Shop, arg.Bill)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ReasonsOfBillRow
+	var items []ReasonsOfRow
 	for rows.Next() {
-		var i ReasonsOfBillRow
+		var i ReasonsOfRow
 		if err := rows.Scan(
 			&i.Gates,
 			&i.StaffID,
