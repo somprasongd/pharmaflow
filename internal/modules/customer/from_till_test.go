@@ -43,8 +43,8 @@ func (s *Service) takes(t *testing.T, who db.Actor, texts ...string) string {
 }
 
 const (
-	kept = `select concat_ws(' ', right(key::text, 1), name, coalesce(phone, '-'), version, legal_entity_id, created_shop_id, device_id) from customer.customer order by id`
-	whom = `select concat_ws(' ', right(key::text, 1), coalesce(created_by::text, '-'), coalesce(said_by::text, '-'), coalesce(to_char(said_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI'), '-')) from customer.customer order by id`
+	kept = `select concat_ws(' ', right(key::text, 1), name, coalesce(phone, '-'), version, legal_entity_id, created_shop_id, device_id) from customer.customer order by key, id`
+	whom = `select concat_ws(' ', right(key::text, 1), coalesce(created_by::text, '-'), coalesce(said_by::text, '-'), coalesce(to_char(said_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI'), '-')) from customer.customer order by key, id`
 )
 
 func TestTakeFromTill(t *testing.T) {
