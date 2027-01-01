@@ -266,7 +266,7 @@ export function gatesFor(root, change, needs, remember, does = real) {
     ].filter(Boolean),
     // After those of the web, which took three times as long beside them and failed because of it. They take the shorter time, so a mistake shows early.
     webSees && testsGo && [testsGo],
-    thai.length > 0 && thai,
+    ...thai,
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
   ].filter(Boolean)
 }
