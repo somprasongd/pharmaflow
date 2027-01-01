@@ -19,7 +19,7 @@ import (
 const queueClosed = "bill_queue.closed"
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{queueClosed: "ปิดรายการในคิวตรวจบิล", productsAdded: "เพิ่มสินค้าที่มากับบิลจากหน้าขาย", lineMerged: "บอกจากบิลว่าสินค้าที่เครื่องเพิ่มเป็นของเดียวกับสินค้าใดของร้าน", personSeen: "เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา", reasonsSeen: "เปิดดูเหตุผลที่เภสัชกรข้ามด่านความปลอดภัย"}
+var Sentences = map[string]string{queueClosed: "ปิดรายการในคิวตรวจบิล", productsAdded: "เพิ่มสินค้าที่มากับบิลจากหน้าขาย", lineMerged: "บอกจากบิลว่าสินค้าที่เครื่องเพิ่มเป็นของเดียวกับสินค้าใดของร้าน", personSeen: "เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา", reasonsSeen: "เปิดดูเหตุผลที่เภสัชกรข้ามด่านความปลอดภัย", customerBillsSeen: "ดูเลขบิลของลูกค้า"}
 
 var (
 	errOwnBillsOnly = problem.New(problem.Forbidden, "own_bills_only", "คุณดูได้เฉพาะบิลที่ตัวเองขาย จึงปิดรายการไม่ได้ ให้คนที่ดูได้ทุกบิลปิดแทน")

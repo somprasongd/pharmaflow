@@ -94,6 +94,21 @@ func (q *Queries) AddBill(ctx context.Context, arg AddBillParams) (AddBillRow, e
 	return i, err
 }
 
+const addBillCustomer = `-- name: AddBillCustomer :exec
+insert into sale.sale_customer (sale_id, role, customer_key) values ($1, $2, $3)
+`
+
+type AddBillCustomerParams struct {
+	Sale int64
+	Role string
+	Key  pgtype.UUID
+}
+
+func (q *Queries) AddBillCustomer(ctx context.Context, arg AddBillCustomerParams) error {
+	_, err := q.db.Exec(ctx, addBillCustomer, arg.Sale, arg.Role, arg.Key)
+	return err
+}
+
 const addChecks = `-- name: AddChecks :exec
 insert into sale.sale_check (sale_id, line_id, why) select $1::bigint, nullif(($2::bigint[])[i], 0), ($3::text[])[i]
 from generate_subscripts($2::bigint[], 1) i order by i on conflict do nothing
@@ -2100,6 +2115,17 @@ func (q *Queries) LastSeries(ctx context.Context, arg LastSeriesParams) (LastSer
 	return i, err
 }
 
+const legalEntity = `-- name: LegalEntity :one
+select org.legal_entity()::bigint as id
+`
+
+func (q *Queries) LegalEntity(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, legalEntity)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lineCosts = `-- name: LineCosts :many
 select l.sale_id, l.id, l.qty_base, coalesce(sum(t.qty_base), 0)::integer as taken, coalesce(sum(t.qty_base) filter (where t.unit_cost is not null), 0)::integer as known,
   coalesce(trim_scale(sum(t.qty_base * t.unit_cost))::text, '0')::text as cost
@@ -2286,6 +2312,63 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 	for rows.Next() {
 		var i ListChecksRow
 		if err := rows.Scan(&i.Line, &i.Why); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCustomerBills = `-- name: ListCustomerBills :many
+select s.id, s.bill_no, s.listed_at, s.sold_at, s.total from sale.sale s
+where s.shop_id = org.shop() and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = org.shop() and c.customer_key = $1)
+  and ($2::bigint is null or s.seller_id = $2::bigint)
+  and ($3::timestamptz is null or (s.listed_at, s.id) < ($3::timestamptz, $4::bigint))
+order by s.listed_at desc, s.id desc limit $5::integer
+`
+
+type ListCustomerBillsParams struct {
+	Key      pgtype.UUID
+	OnlyOf   *int64
+	Before   pgtype.Timestamptz
+	BeforeID int64
+	Most     int32
+}
+
+type ListCustomerBillsRow struct {
+	ID       int64
+	BillNo   string
+	ListedAt pgtype.Timestamptz
+	SoldAt   pgtype.Timestamptz
+	Total    *int64
+}
+
+// The bills for one customer in this shop, the newest first. Once when somebody bought for themselves. only_of and before: as in ListBills.
+func (q *Queries) ListCustomerBills(ctx context.Context, arg ListCustomerBillsParams) ([]ListCustomerBillsRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerBills,
+		arg.Key,
+		arg.OnlyOf,
+		arg.Before,
+		arg.BeforeID,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCustomerBillsRow
+	for rows.Next() {
+		var i ListCustomerBillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BillNo,
+			&i.ListedAt,
+			&i.SoldAt,
+			&i.Total,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

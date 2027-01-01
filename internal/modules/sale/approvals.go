@@ -112,15 +112,15 @@ func (a Approval) read() (of approved, isRight bool) {
 	return of, isRight
 }
 
-// tidy writes the approvals of a bill anew with only what an Approval holds, and what it says of the gates and of goods in date with only what a Checked and an InDate hold, before
+// tidy writes the approvals of a bill anew with only what an Approval holds, what it says of the gates and of goods in date with only what a Checked and an InDate hold, and of customers only their keys, before
 // anything of the bill is kept: what somebody answered must never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the
-// content goes, and it has ApprovalUnreadable, GatesUnreadable or InDateUnreadable. So does that of a ClassProof (tidyProofs).
+// content goes, and it has ApprovalUnreadable, GatesUnreadable, InDateUnreadable or CustomerUnreadable. So does that of a ClassProof (tidyProofs).
 func tidy(body []byte) []byte {
 	var bill map[string]json.RawMessage
 	if json.Unmarshal(body, &bill) != nil || bill == nil {
 		return body
 	}
-	hasProof := false
+	hasProof, customers := false, map[string][]json.RawMessage{}
 	said, checked, inDate, d := []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
 	_, _ = d.Token()
 	for d.More() { // and not over bill, which has only the last of a name
@@ -137,12 +137,18 @@ func tidy(body []byte) []byte {
 		case strings.EqualFold(text, "inDate"):
 			inDate = append(inDate, its)
 			delete(bill, text)
+		case strings.EqualFold(text, "customer"):
+			customers["customer"] = append(customers["customer"], its)
+			delete(bill, text)
+		case strings.EqualFold(text, "buyerCustomer"):
+			customers["buyerCustomer"] = append(customers["buyerCustomer"], its)
+			delete(bill, text)
 		case strings.EqualFold(text, "newProducts"):
 			tidied, isOther := tidyProofs(its)
 			bill[text], hasProof = tidied, hasProof || isOther
 		}
 	}
-	if len(said)+len(checked)+len(inDate) == 0 && !hasProof {
+	if len(said)+len(checked)+len(inDate)+len(customers) == 0 && !hasProof {
 		return body
 	}
 	if len(checked) > 0 {
@@ -152,6 +158,9 @@ func tidy(body []byte) []byte {
 		var its struct{ Lines []json.RawMessage }
 		_ = json.Unmarshal(body, &its) // then it has none, and nothing can be said of them
 		bill["inDate"], _ = json.Marshal(readInDate(inDate, len(its.Lines)))
+	}
+	for name, its := range customers {
+		bill[name], _ = json.Marshal(readCustomer(its))
 	}
 	if len(said) > 0 && (string(said[0]) != "null" || len(said) > 1) {
 		bill["approvals"], _ = json.Marshal(tidyApprovals(said)) // of numbers and texts, which cannot fail

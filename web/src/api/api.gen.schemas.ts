@@ -612,6 +612,30 @@ export interface BillPage {
 }
 
 /**
+ * As BillInList, from any shop. Null is not known
+ */
+export interface CustomerBill {
+  /** getBill opens only one of the shop that the device is in */
+  billId: number;
+  /** @nullable */
+  no: string | null;
+  listedAt: string;
+  /** @nullable */
+  soldAt: string | null;
+  /** @nullable */
+  totalSatang: number | null;
+  shopId: number;
+  shopName: string;
+}
+
+export interface CustomerBillPage {
+  hasFile: boolean;
+  bills: CustomerBill[];
+  /** As in BillPage */
+  next?: string;
+}
+
+/**
  * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
  */
 export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
@@ -6181,6 +6205,14 @@ export type ListBackorderFillsParams = {
   q?: string;
   /** next of the answer before */
   before?: number;
+};
+
+export type ListCustomerBillsParams = {
+  /**
+   * next of the answer before
+   * @maxLength 60
+   */
+  page?: string;
 };
 
 export type ListSuppliersParams = {

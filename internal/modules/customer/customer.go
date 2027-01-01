@@ -161,3 +161,12 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 	}
 	return out, nil
 }
+
+// FileOf gives the number of the file with this key, for the trace of another module. 0: this legal entity has none, and nothing tells whether another one has.
+func FileOf(ctx context.Context, r db.Reader, key pgtype.UUID) (int64, error) {
+	row, err := customerdb.New(r).ReadCustomer(ctx, key)
+	if db.NoRow(err) {
+		return 0, nil
+	}
+	return row.ID, err
+}

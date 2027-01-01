@@ -38,6 +38,7 @@ import type {
   BillReturns,
   BillSeries,
   BillSeriesAsked,
+  CustomerBillPage,
   DrugSet,
   GateReasons,
   GetDrugSetParams,
@@ -47,6 +48,7 @@ import type {
   LabelPrints,
   ListBillQueueParams,
   ListBillsParams,
+  ListCustomerBillsParams,
   ListForOwnerParams,
   ListShiftsParams,
   MergeRefused,
@@ -229,6 +231,161 @@ export function useListMergedProducts<TData = Awaited<ReturnType<typeof listMerg
   const queryOptions = getListMergedProductsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listCustomerBillsResponse200 = {
+  data: CustomerBillPage
+  status: 200
+}
+
+export type listCustomerBillsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listCustomerBillsResponseSuccess = (listCustomerBillsResponse200) & {
+  headers: Headers;
+};
+export type listCustomerBillsResponseError = (listCustomerBillsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listCustomerBillsResponse = (listCustomerBillsResponseSuccess | listCustomerBillsResponseError)
+
+export const getListCustomerBillsUrl = (key: string,
+    params?: ListCustomerBillsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/customers/${key}/bills?${stringifiedParams}` : `/api/customers/${key}/bills`
+}
+
+/**
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
+ */
+export const listCustomerBills = async (key: string,
+    params?: ListCustomerBillsParams, options?: RequestInit): Promise<listCustomerBillsResponse> => {
+
+  const res = await fetch(getListCustomerBillsUrl(key,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listCustomerBillsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listCustomerBillsResponse
+}
+
+
+
+
+
+export const getListCustomerBillsQueryKey = (key: string,
+    params?: ListCustomerBillsParams,) => {
+    const queryKey = [
+    `/api/customers/${key}/bills`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listCustomerBills>>, ProblemResponse>;
+    }
+
+
+export const getListCustomerBillsQueryOptions = <TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(key: string,
+    params?: ListCustomerBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCustomerBillsQueryKey(key,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCustomerBills>>> = ({ signal }) => listCustomerBills(key,params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: key !== null && key !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
+}
+
+export type ListCustomerBillsQueryResult = NonNullable<Awaited<ReturnType<typeof listCustomerBills>>>
+export type ListCustomerBillsQueryError = ProblemResponse
+
+
+/**
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
+ */
+export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
+ key: string,
+    params: undefined |  ListCustomerBillsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCustomerBills>>,
+          TError,
+          Awaited<ReturnType<typeof listCustomerBills>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
+/**
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
+ */
+export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
+ key: string,
+    params?: ListCustomerBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCustomerBills>>,
+          TError,
+          Awaited<ReturnType<typeof listCustomerBills>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
+/**
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
+ */
+export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
+ key: string,
+    params?: ListCustomerBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
+/**
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
+ */
+export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
+ key: string,
+    params?: ListCustomerBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerBills>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> } {
+
+  const queryOptions = getListCustomerBillsQueryOptions(key,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
