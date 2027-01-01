@@ -3918,6 +3918,15 @@ export interface ProductBalances {
   balances: ProductBalance[];
 }
 
+export interface CostOfLot {
+  id: number;
+  cost: LotCost;
+}
+
+export interface LotCosts {
+  lots: CostOfLot[];
+}
+
 /**
  * Null: not known
  */
@@ -6246,6 +6255,14 @@ export type ListEmptyLotsParams = {
 export type ListProductBalancesParams = {
   /**
    * The ids with a comma between them, such as 1,2. Up to 50
+   * @maxLength 1000
+   */
+  ids: string;
+};
+
+export type ListLotCostsParams = {
+  /**
+   * The ids of the lots with a comma between them, such as 1,2. Up to 50
    * @maxLength 1000
    */
   ids: string;

@@ -20,6 +20,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
 import { FirstSteps, type FirstStepsProps } from './first-steps'
+import { CartCosts, type AskCosts } from './cart-costs'
 import { CartLabels, drugKeysOf } from './cart-labels'
 import { CoverageLine } from './gate-coverage'
 import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
@@ -71,12 +72,14 @@ export interface SalePageProps extends SaleInput {
   firstSteps?: FirstStepsProps | undefined
   /** The server is there, so the central data can be searched. pull: get the data to sell with again, now. Missing: it is not there. */
   central?: Central | undefined
+  /** What one of the base unit of each of these lots costs, from the server. Missing: whoever is here may not see that. */
+  askCosts?: AskCosts | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, pictures, central, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, pictures, central, askCosts, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -376,6 +379,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         <div className={beside}>
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
+          {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current}>{scannedNotice}</CartCosts>}
           {cart.lines.length > 0 && <FoundLine result={result} hasDrugs={!!coverage} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
         </div>
         <div className={beside}>
