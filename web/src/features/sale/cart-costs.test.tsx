@@ -3,11 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { expect, test, vi } from 'vitest'
 import { setBillDiscount, setBoxDay, setLot, setPrice } from '@/local/cart'
-import { checkCart, type CheckedCart } from '@/local/cart-check'
+import { checkCart } from '@/local/cart-check'
 import { openBills, type Paid } from '@/local/open-bill'
 import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName } from '@/samples/sale'
 import { click, mount, pass, scan, settled } from '@/ui/testing'
-import file from '../../../../test/cases/line-cost.json'
 import { profitsOf, type AskCosts } from './cart-costs'
 import { SalePage } from './sale-page'
 import type { Sale } from './use-sale'
@@ -107,16 +106,10 @@ test('POS-02/S181 POS-02/S184 who may not see it has no button, and it goes at o
   expect(document.body.textContent).toBe('')
 })
 
-test.each(file.cases)('POS-02/S187 $name', ({ taken, total, off, cost, below }) => {
-  const checked = { lots: new Map([[1, taken.map(([, quantity], i) => ({ lotId: i, quantity }))]]), bill: { lines: [{}] }, checked: { priced: { totalSatang: total - off, lines: [{ totalSatang: total, shareSatang: off }] }, taken: { lines: [[]] } } } as unknown as CheckedCart
-  const [its] = profitsOf(checked, [1], new Map(taken.map(([each], i) => [i, `${each}`])))
-  expect([its!.costSatang, Math.max(0, -its!.profitSatang!)]).toEqual([cost, below])
-})
-
+const sellFor = (satang: number) => act(async () => { sale.run('', (cart, now) => setPrice(cart, now, cart.lines[0]!.key, { price: satang }), () => ({ text: '', line: null })) })
 test('POS-02/S187 a box out of two lots that cost other amounts, sold for as much as it cost and for a satang less', async () => {
   const { open } = await selling(knows({ 11: '666.666667', 12: '333.333333' }))
   await scan(codeOf(1, 2))
-  const sellFor = (satang: number) => act(async () => { sale.run('', (cart, now) => setPrice(cart, now, cart.lines[0]!.key, { price: satang }), () => ({ text: '', line: null })) })
   await sellFor(3666)
   await open()
   expect(rows()).toEqual(['ขาย 36.66 · ทุน 36.66 · กำไร 0.00'])
@@ -124,11 +117,11 @@ test('POS-02/S187 a box out of two lots that cost other amounts, sold for as muc
   expect(rows()).toEqual(['ขาย 36.65 · ทุน 36.66 · ขาดทุน 0.01'])
 })
 
+const told = () => [...document.querySelectorAll('[role=dialog] [role=status]')].map((each) => each.textContent).filter((text) => text.includes('ยังไม่ได้ใส่สินค้าที่ยิง'))
 test('POS-02/S188 what is scanned over it is not in the bill, it says so at once and without a cost, and the next scan after it is', async () => {
   let answer: (() => void) | undefined
   let works = true
   const { open } = await selling(async (ids) => { await new Promise<void>((done) => { answer = done }); if (!works) throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้'); return new Map(ids.map((id) => [id, secret])) }, 1)
-  const told = () => [...document.querySelectorAll('[role=dialog] [role=status]')].map((each) => each.textContent).filter((text) => text.includes('ยังไม่ได้ใส่สินค้าที่ยิง'))
   await scan('0000000000000')
   for (const state of ['loading', 'known', 'failed']) {
     works = state !== 'failed'
@@ -145,10 +138,10 @@ test('POS-02/S188 what is scanned over it is not in the bill, it says so at once
   expect(sale.cart.lines.map((l) => l.productId)).toEqual([1, 3])
 })
 
+const isInside = () => !!document.activeElement?.closest('[role=dialog]')
 test('POS-02/S189 the focus stays in the dialog after another try, as it waits, when that fails and when it works', async () => {
   let [works, answer] = [false, () => {}]
   const { open } = await selling(async (ids) => { await new Promise<void>((done) => { answer = done }); if (!works) throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้'); return new Map(ids.map((id) => [id, secret])) }, 1)
-  const isInside = () => !!document.activeElement?.closest('[role=dialog]')
   await open()
   await act(async () => answer())
   await pass(20)

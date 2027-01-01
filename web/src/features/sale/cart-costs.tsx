@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { marginOf, soldOf, type CheckedCart } from '@/local/cart-check'
+import { costOfLots, marginOf, soldOf, type CheckedCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { bahtOf } from '@/ui/money'
@@ -15,8 +15,7 @@ import type { Sale } from './use-sale'
 /** By the id of each lot that the server knows: satang as text with up to 6 decimals, or null when nobody knows it. */
 export type AskCosts = (lots: number[], signal: AbortSignal) => Promise<ReadonlyMap<number, string | null>>
 
-/** keys: of the lines of the bill. It says of each line what the server compares with what was paid (below in internal/modules/sale/check.go, test/cases/line-cost.json):
- *  the cost of one is rounded to 6 decimals, so half of the last one for each of the base unit belongs to it, and less than a satang is nothing. */
+/** keys: of the lines of the bill. */
 export function profitsOf({ lots, bill: { lines }, checked: { priced, taken: all } }: Pick<CheckedCart, 'lots' | 'bill' | 'checked'>, keys: readonly number[], costs: Awaited<ReturnType<AskCosts>>) {
   const short = all && !all.lines && all.why === 'short' ? all.short : []
   const isUnread = !all || (!all.lines && all.why === 'wrong_input')
@@ -24,15 +23,7 @@ export function profitsOf({ lots, bill: { lines }, checked: { priced, taken: all
     const [taken, soldSatang] = [lots.get(keys[i]!), soldOf(priced, i)]
     // Also of a lot that somebody chose: what is beyond it is of nobody knows which.
     const why = short.some((s) => s.line === i) ? 'ของไม่พอ จึงยังไม่รู้ว่าตัดจาก Lot ใด' : taken ? null : isUnread ? 'เครื่องนี้เลือก Lot ให้บิลนี้ไม่ได้ จึงยังไม่รู้ว่าตัดจาก Lot ใด' : 'วันบนกล่องไม่ตรงกับ Lot ในระบบ จึงยังไม่รู้ว่าเป็น Lot ใด'
-    const notKnown = { soldSatang, ...marginOf(null, soldSatang), why }
-    if (!taken?.length || why) return notKnown
-    let twice = 0n // what it cost, in halves of a millionth of a satang
-    for (const { lotId, quantity } of taken) {
-      const [, whole, part = ''] = /^(\d+)(?:\.(\d{1,6}))?$/.exec(costs.get(lotId) ?? '') ?? []
-      if (whole === undefined) return notKnown
-      twice += (2n * BigInt(`${whole}${part.padEnd(6, '0')}`) + 1n) * BigInt(quantity)
-    }
-    return { soldSatang, ...marginOf(twice / 2_000_000n, soldSatang), why }
+    return { soldSatang, ...marginOf(taken?.length && !why ? costOfLots(taken, costs) : null, soldSatang), why }
   })
 }
 

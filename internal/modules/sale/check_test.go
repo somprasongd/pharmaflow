@@ -268,7 +268,7 @@ func TestHowMuchBelowCost(t *testing.T) {
 	}
 }
 
-// The window of the cart says the same of each of these cases (web/src/features/sale/cart-costs.test.tsx).
+// The window of the cart says the same of each of these cases (web/src/local/cart.test.ts).
 func TestCostOfALine(t *testing.T) {
 	text, err := os.ReadFile("../../../test/cases/line-cost.json")
 	var file struct {
