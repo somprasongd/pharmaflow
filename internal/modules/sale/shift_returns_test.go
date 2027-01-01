@@ -93,7 +93,7 @@ func (s shop) sellsToReturn(t *testing.T) {
 // of a test. What else a case may write to has to be here too: a test compares has before its first case with has after this.
 func (s shop) beginsAgain(t *testing.T) {
 	t.Helper()
-	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade; delete from sale.bill_series where n > 1")
+	s.run(t, "truncate sale.sale, sale.sale_sent, sale.shift_event, stock.lot, stock.backorder, platform.audit_log restart identity cascade; alter table sale.bill_series disable trigger keep; delete from sale.bill_series where n > 1; alter table sale.bill_series enable trigger keep")
 	s.sellsToReturn(t)
 }
 
