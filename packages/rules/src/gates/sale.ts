@@ -2,6 +2,7 @@
 // data comes from a store in the browser. What nobody knows never counts as fine.
 import type { DrugFacts } from '../checks/drug-facts'
 import type { Answers, Gap, KnownCodes, Topic } from '../history/answers'
+import type { FileGap, OnFile } from '../history/on-file'
 import type { BillToTake, PickedLot } from '../lots/take-lots'
 import type { BillToPrice, LineInBill } from '../price/bill-discount'
 import type { ProductToPrice } from '../price/line-price'
@@ -52,6 +53,12 @@ export interface SaleBill {
   isForAnother: boolean | null
   /** Of who takes the drug. They are here for the gates and for an approval. A bill that is kept or sent must not have them (ADR 0039). */
   answers: Answers
+  /** The key of the file of who takes the drug. null or missing: none was chosen, as of the next one. */
+  customer?: string | null | undefined
+  /** Of who buys it, when that is somebody else. */
+  buyerCustomer?: string | null | undefined
+  /** What the file of who takes the drug says, which no answer takes the place of. null or missing: no file was chosen. */
+  onFile?: OnFile | null | undefined
   /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts
    *  only for who said it, on that Thai day, and while no lot of it is held (quarantined or to destroy) that was not then, nor more of one. */
   inDate?: { by: number; on: string; items: readonly InDateItem[] } | null | undefined
@@ -137,6 +144,8 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   patient?: FoundForPatient
   /** What documents say of a drug in the bill, and no rule has yet. First what they say of more than one of them. */
   notCovered?: readonly string[]
+  /** Only the file of who takes the drug says so, as of that Thai day. null: nobody knows the day. isDenied: that person was asked now too, and said none. It is part of what the file says. */
+  onFile?: { on: string | null; isDenied: boolean }
 }
 
 export interface Finding extends Told {
@@ -146,6 +155,8 @@ export interface Finding extends Told {
   lines: number[]
   /** Which answers are missing, for the one finding that is about them. */
   gaps?: readonly Gap[]
+  /** What of the file could not be compared, for the one finding that is about it. */
+  fileGaps?: readonly FileGap[]
   /** What to ask, as drugs of these lines have a warning about it. */
   ask?: readonly Topic[]
 }

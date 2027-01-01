@@ -2624,6 +2624,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/gate-reasons:
+    get:
+      tags: [sale]
+      operationId: getKeptGateReasons
+      x-permission: view-health
+      summary: Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+      description: "Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string, maxLength: 80 }, description: ref of an entry without billId }
+      responses:
+        "200":
+          description: As the device sent them, the first one first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GateReasons" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/close:
     post:
       tags: [sale]
@@ -3411,7 +3428,7 @@ components:
     OwnerListTopic:
       type: string
       enum: [discount, override, in_date, below_cost, new_product]
-      description: "More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it"
+      description: "More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, one that the device could not read, or one that is held or waits to be destroyed. Of a held one it also says that they compared the number on the box. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it"
     OwnerListItem:
       type: object
       description: "Null is not known. One bill can have several"
@@ -3745,6 +3762,8 @@ components:
           description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
           oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
+        hasGateReasons: { type: boolean, description: "true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it" }
+        gateReasonCount: { type: integer, format: int64, description: "How many, with hasGateReasons. Not there for who may not see health data" }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
         receivedAt: { type: string, format: date-time, description: By the clock of the server }

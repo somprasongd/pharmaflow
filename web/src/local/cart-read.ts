@@ -37,7 +37,7 @@ const cart = fields({
   receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), answers: fields(Object.fromEntries([...topics.map((topic) => [topic, is((x) => isAnswer(topic, x))] as const), ['warfarin', is((x) => x === undefined || isOfWarfarin(x))]])),
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'),
   // Who, when and how many is for the rules, which look at it each time.
-  inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })) })) })),
+  inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })), numbers: is((x) => x === undefined || typeof x === 'string') })) })),
 })
 
 /** kept: as it was, also with its answers. Whoever holds on to it must not keep those for longer than withoutOldAnswers does. */

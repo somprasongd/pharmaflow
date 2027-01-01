@@ -40,7 +40,7 @@ func viewerOf(ctx context.Context) viewer {
 }
 
 func viewing(who org.Caller) viewer {
-	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund), who.May(org.Sell) || who.May(org.ViewHealth)}
+	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund), who.May(org.Sell) || who.May(org.ViewHealth), who.May(org.ViewHealth)}
 }
 
 // maySeeBills refuses who may not open bills. The contract names one right for a request, so these ask here.

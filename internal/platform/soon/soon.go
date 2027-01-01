@@ -1,5 +1,5 @@
 // Package soon is for tests that wait for another goroutine. One that waits for ever holds up every gate on the
-// machine until go test gives up after ten minutes, and then nobody knows what it waited for.
+// machine until go test gives up after twenty minutes, and then nobody knows what it waited for.
 package soon
 
 import (

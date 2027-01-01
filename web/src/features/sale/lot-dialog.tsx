@@ -23,7 +23,9 @@ export function LotDialog({ sale, line: { key, productId, unitId, quantity, pick
   const name = sale.nameOf(productId)
   const needs = quantity * (product?.units.find(({ id }) => id === unitId)?.factor ?? NaN)
   const n = (qty: number) => `${qty.toLocaleString('en-US')} ${base}`
-  const lots = around.lots.filter((l) => l.productId === productId)
+  // As the rule chooses: what expires first, and last what nobody knows the day of.
+  const lots = around.lots.filter((l) => l.productId === productId).toSorted((a, b) => (a.expiresOn ?? '9999-99-99').localeCompare(b.expiresOn ?? '9999-99-99') || a.id - b.id)
+  const leftOf = (l: (typeof lots)[number]) => Math.max(0, l.sellable - result.cart.lines.flatMap((other) => (other.key === key ? [] : other.picked ?? [])).reduce((sum, p) => sum + (p.lotId === l.id ? p.quantity : 0), 0))
   const isPast = (on: string | null) => on !== null && on < around.today
   const mayBeSold = (l: (typeof lots)[number]) => l.sellable > 0 && !isPast(l.expiresOn)
   const numberOf = (id: number) => `Lot ${around.lotNos?.get(id) ?? UNKNOWN}`
@@ -39,7 +41,8 @@ export function LotDialog({ sale, line: { key, productId, unitId, quantity, pick
 
   const its = { title: 'Lot และวันบนกล่อง', description: `${name} ${quantity.toLocaleString('en-US')} ${unitName}`, focusAfter, onCancel: onClose }
   if (!result.isSeller) return <NotYours {...its} because="บิลนี้เป็นของคนอื่น จึงเลือก Lot ไม่ได้" />
-  const barred = lots.filter((l) => !mayBeSold(l))
+  // One of which nothing is left is in no list: nothing of it is held, and it is not in anybody's hand.
+  const barred = lots.filter((l) => !mayBeSold(l) && l.sellable + l.quarantined + l.toDestroy > 0)
   return (
     <ConfirmDialog {...its} confirm="ใช้ตามนี้" cancel="ไม่แก้" onConfirm={use}>
       <div className="flex flex-col gap-1">
@@ -49,8 +52,8 @@ export function LotDialog({ sale, line: { key, productId, unitId, quantity, pick
             <RadioCard key={l.id} value={`${l.id}`}>
               <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
                 <span className="font-semibold">{numberOf(l.id)}</span>
-                <span className="text-md">หมดอายุ {formatDate(l.expiresOn)} · เหลือ {n(l.sellable)}</span>
-                {l.sellable < needs && <StatusBadge kind="warn">{`น้อยกว่าที่ขาย ${n(needs - l.sellable)}`}</StatusBadge>}
+                <span className="text-md">หมดอายุ {formatDate(l.expiresOn)} · เหลือ {n(leftOf(l))}</span>
+                {leftOf(l) < needs && <StatusBadge kind="warn">{`น้อยกว่าที่ขาย ${n(needs - leftOf(l))}`}</StatusBadge>}
                 {l.quarantined + l.toDestroy > 0 && <StatusBadge kind="warn">{`Lot นี้มีที่ห้ามขาย ${n(l.quarantined + l.toDestroy)}`}</StatusBadge>}
               </span>
             </RadioCard>

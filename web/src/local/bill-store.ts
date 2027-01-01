@@ -1,6 +1,7 @@
 import { reasonsToSend, type Proven } from './approval'
 import { formKey, onDay, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
-import { contentOf, inOrder, isBill, isOf, isSameSale, lotsOf, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
+import { lotsOf } from './named-lots'
+import { contentOf, inOrder, isBill, isOf, isSameSale, nextNumber, numberOf, codeOf, soldFrom, states, type AroundSale, type KeptBill, type Stuck } from './bill'
 import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'

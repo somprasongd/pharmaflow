@@ -392,6 +392,9 @@ test('POS-02/S178 POS-02/S179 a held lot of a known number may be said, and no n
   const all = knows(62, 63)
   expect([asked(cart, all), checkCart(cart, all).heldLots.map(({ productId, lotNo }) => [productId, lotNo])]).toEqual([['6:3 5:1', false, true], [[6, 'BOX-0062'], [6, 'BOX-0063']]])
   const said = says(cart, all)
+  // Somebody corrected a number since, or took it out: what was compared is not what there is.
+  const other = (no?: string) => ({ ...all, lotNos: new Map([[62, 'BOX-0062'], ...(no ? [[63, no] as const] : [])]) })
+  expect([asked(said, other('BOX-0063')), asked(said, other('BOX-0064')), asked(says(said, other('BOX-0064')), other('BOX-0064')), asked(said, other())]).toEqual([['', true, false], ['6:3', false, true], ['', true, false], ['', false, false]])
   const { bill, facts, mayPay } = checkCart(said, all)
   expect([mayPay, JSON.stringify([said, bill, facts]).includes('BOX-00'), readCart(JSON.parse(JSON.stringify(said)))]).toEqual([true, false, { cart: said, wrong: null }])
 })
@@ -404,6 +407,19 @@ test('POS-02/S173 POS-02/S174 the lots of a line are those that the bill takes, 
   expect([picked.lines[2], lotsOf(ok(setLot(picked, its, 1, 11, null)))]).toMatchObject([{ picked: [{ lotId: 11, quantity: 10 }], newLotExpiresOn: '2027-02-28' }, ['1: 11x3', '3: 11x10']])
   expect([ok(setLot(picked, its, 3, undefined, null)).lines[2], ok(setLot(picked, its, 3, null, null)).lines[2]]).toMatchObject([{ picked: [{ lotId: 11 }], newLotExpiresOn: null }, { picked: null, newLotExpiresOn: null }])
   expect([setLot(cart, its, 9, 11, null).refused, setLot(cart, looks(helper), 1, 11, null).refused]).toEqual(['no_such_line', 'not_the_seller'])
+})
+test('POS-02/S185 whoever sells on, and another day, has no day on a box that somebody else looked at, or on a day before', () => {
+  const [its, other] = [looks(), looks(helper)]
+  const boxed = ok(setBoxDay(cartOf([[5, 3], [1, 1]], its), its, 1, '2027-05-31'))
+  const days = (cart: Cart, at = its) => [checkCart(cart, at).cart.lines[0]!.newLotExpiresOn, checkCart(cart, at).bill.lines[0]!.newLotExpiresOn, ...asked(cart, at)]
+  expect(days(boxed)).toEqual(['2027-05-31', '2027-05-31', '', true, false])
+  expect([days(sellAs(boxed, other), other), days(sellAs(sellAs(boxed, other), its))]).toEqual(Array.from({ length: 2 }, () => [null, null, '5:3', false, true]))
+  // 1970: it is 17:00 in London when the next day begins in Thailand. With another change then, the day does not come back.
+  const [late, next] = [17 * 3_600_000 - 1, 17 * 3_600_000].map((at) => looks({ at })) as [Around, Around]
+  expect([days(boxed, late)[0], days(boxed, next)[0], ok(setQuantity(boxed, next, 2, 2)).lines[0]!.newLotExpiresOn, days({ ...boxed, changedAt: null })[0]]).toEqual(['2027-05-31', null, null, null])
+  // With enough there, nothing has to be done again.
+  const plenty = ok(setBoxDay(cartOf([[1, 1]], its), its, 1, '2027-05-31'))
+  expect(asked(sellAs(plenty, other), other)).toEqual(['', true, false])
 })
 test('POS-02/S122 it is asked again of more, on another day, of another seller and of what comes back', () => {
   const its = looks()

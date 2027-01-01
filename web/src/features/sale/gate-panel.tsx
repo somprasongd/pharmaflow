@@ -201,8 +201,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
-  const held = onInDate ? heldLotsOf(shown, productName) : []
-  const inDateWords = `ของในมือยังไม่หมดอายุ${held.length ? ' ไม่ใช่ Lot ที่ห้ามขาย' : ''}`
+  const [held, someHeld] = [false, true].map((isSome) => (onInDate ? heldLotsOf(shown, productName, isSome) : [])) as [string[], string[]]
+  const inDateWords = `ของในมือยังไม่หมดอายุ${someHeld.length ? ' และไม่มีชิ้นที่ห้ามขาย' : held.length ? ' ไม่ใช่ Lot ที่ห้ามขาย' : ''}`
   const [ofHand, ofDiscount] = [placeOf(({ group, finding }) => group === 'blocked' && finding?.gate === 12), placeOf(({ group, finding }) => group === 'warning' && finding?.gate === 15)]
   const isRounding = then.moved === 'rounding'
   const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
@@ -268,6 +268,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           {items.length === 0 && shown.mayPay && !coverage && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {/* Before all else: the button under it is there without scrolling, also on a phone. */}
           {!asked && held.length > 0 && <Notice kind="block" title="กล่องในมือเป็น Lot เหล่านี้ อย่าขาย" quiet><ul className="list-disc pl-5 wrap-anywhere">{held.map((line, n) => <li key={n}>{line}</li>)}</ul></Notice>}
+          {!asked && someHeld.length > 0 && <Notice kind="block" title="Lot เหล่านี้ขายได้ไม่เกินจำนวนในระบบ ชิ้นที่เกินต้องไม่ใช่เลขนี้" quiet><ul className="list-disc pl-5 wrap-anywhere">{someHeld.map((line, n) => <li key={n}>{line}</li>)}</ul></Notice>}
           {!asked && sections(open)}
           {fold}
           {!isForCoverage && covered}

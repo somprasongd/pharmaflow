@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { expect, test, vi } from 'vitest'
-import { setBillDiscount } from '@/local/cart'
+import { setBillDiscount, setBoxDay, setLot } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName } from '@/samples/sale'
 import { click, mount, pass, scan, settled } from '@/ui/testing'
@@ -52,6 +52,16 @@ test('POS-02/S182 what nobody knows is not known and not 0, for the whole bill t
   expect(dialog()).toContain('รวมทั้งบิล: ทุน ไม่ทราบ · กำไร ไม่ทราบ · ไม่ทราบทุน 2 รายการ')
   const { cart, around } = sale
   for (const [cost, want] of [[null, null], ['', null], ['-5', null], ['1e3', null], ['0', 0], ['0.000001', 1]] as const) expect(profitsOf(checkCart(cart, around), cart.lines.map(({ key }) => key), new Map([[11, cost]]))[0]!.costSatang, `${cost}`).toBe(want)
+})
+
+test('POS-02/S182 with a box of another day, and with too few in the lot that somebody chose, the cost is not known and it says why', async () => {
+  const { open } = await selling(knows({ 11: '3000', 12: '5000', 81: '100' }), 1, 8, 8)
+  await act(async () => {
+    sale.run('', (cart, now) => setBoxDay(cart, now, 1, '2028-01-31'), () => ({ text: '', line: null }))
+    sale.run('', (cart, now) => setLot(cart, now, 2, 81, null), () => ({ text: '', line: null }))
+  })
+  await open()
+  expect(rows()).toEqual([expect.stringMatching(/ · ทุน ไม่ทราบ · กำไร ไม่ทราบวันบนกล่องไม่ตรงกับ Lot ในระบบ จึงยังไม่รู้ว่าเป็น Lot ใด$/), expect.stringMatching(/ · ทุน ไม่ทราบ · กำไร ไม่ทราบของไม่พอ จึงยังไม่รู้ว่าตัดจาก Lot ใด$/)])
 })
 
 test('POS-02/S183 without an answer it says so, shows nothing of before, can be tried again and the sale goes on', async () => {

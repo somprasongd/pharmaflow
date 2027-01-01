@@ -44,3 +44,39 @@ func TestWhoReadsGateReasons(t *testing.T) {
 		t.Errorf("BIL-01/S270 who looked: %q %v", seen, err)
 	}
 }
+
+func TestWhoReadsGateReasonsOfTheQueue(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const pharmacist, own, noQueue, accountant = 5, 6, 7, 8 // event 1 is of this shop, and 2 of a shop of another legal entity
+	const event = "00000000-0000-4000-8000-00000000000"
+	if _, err := owner.Exec(t.Context(), `insert into org.staff (organization_id, name, sales_scope, license_no) values (1, 'สมมติ เภสัชกร', 'all', 'สมมติ 11'), (1, 'สมมติ เห็นบิลตัวเอง', 'own', 'สมมติ 12'), (1, 'สมมติ ไม่เห็นคิว', 'all', 'สมมติ 13'), (1, 'สมมติ บัญชี', 'all', null);
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'pharmacist'), (1, 6, 'pharmacist'), (1, 7, 'pharmacist'), (1, 8, 'accountant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 7, 'refund', false), (1, 8, 'refund', true);
+		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1), (2, 'A', 'หน้าร้าน', 4);
+		insert into sale.sale_sent (shop_id, device_id, device_seq, event_id, why, body) values (1, 1, 1, '`+event+`1', 'failed', '{}'), (2, 2, 1, '`+event+`2', 'failed', '{}');
+		insert into sale.sale_reason (shop_id, bill_event_id, device_id, pin_event_id, gates, staff_id, words, is_late) select shop_id, event_id, device_id, gen_random_uuid(), '{6}', 5, 'typed-reason', false from sale.sale_sent`); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		who, n string
+		staff  int64
+		status int
+	}{
+		{"a pharmacist", "1", pharmacist, 200}, {"an owner", "1", boss, 403}, {"who may not see health data", "1", accountant, 403}, {"who does not see the queue", "1", noQueue, 403}, {"nobody", "1", 0, 401},
+		{"who sees only their own bills", "1", own, 404}, {"of another shop", "2", pharmacist, 404}, {"none", "3", pharmacist, 404},
+	} {
+		status, body := c.send(t, c.as(one.staff), "GET", "/api/bill-queue/gate-reasons?ref="+event+one.n+".0.1", "")
+		if status != one.status || strings.Contains(body, "typed-reason") != (status == 200) {
+			t.Errorf("BIL-01/S301 %s: %d %s", one.who, status, body)
+		}
+	}
+	for staff, want := range map[int64]string{boss: `"hasGateReasons":true`, accountant: `"hasGateReasons":true`, pharmacist: `"gateReasonCount":1`} {
+		if _, body := c.send(t, c.as(staff), "GET", "/api/bill-queue", ""); !strings.Contains(body, want) || strings.Contains(body, "gateReasonCount") != (staff == pharmacist) || strings.Contains(body, "typed-reason") {
+			t.Errorf("BIL-01/S300 %d reads the queue: %s", staff, body)
+		}
+	}
+	var seen string
+	if err := owner.QueryRow(t.Context(), "select string_agg(concat_ws(' ', shop_id, staff_id, entity), ', ' order by id) from platform.audit_log where action = 'bill.reasons_seen'").Scan(&seen); err != nil || seen != "1 5 sale.sale_sent" {
+		t.Errorf("BIL-01/S302 who looked: %q %v", seen, err)
+	}
+}

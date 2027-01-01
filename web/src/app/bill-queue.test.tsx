@@ -22,6 +22,9 @@ let sent: { ref: string; reason: string }[]
 /** What the next presses get. Undefined: the answer is lost. */
 let answers: ([number, unknown] | undefined)[]
 let isDown: number | undefined
+/** Which reasons were asked for, and what comes. */
+let read: string[]
+let reasonsAre: Response
 let waiting: number
 let ahead: number
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -35,6 +38,8 @@ beforeEach(() => {
   sent = []
   answers = []
   isDown = undefined
+  read = []
+  reasonsAre = answer(200, { reasons: [{ gates: [6], staffId: 3, staffName: 'เภสัชกรสมมติ', code: null, text: 'เหตุผลสมมติ', isLate: false }] })
   waiting = 2
   ahead = 0
   const clock = performance.now.bind(performance)
@@ -48,6 +53,7 @@ beforeEach(() => {
       if (!next) throw new TypeError('made-up')
       return answer(...next)
     }
+    if (path.startsWith('/api/bill-queue/gate-reasons')) { read.push(path); return reasonsAre }
     if (!path.startsWith('/api/bill-queue')) return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
     asked.push(path)
     if (isDown) return answer(isDown, { code: isDown === 403 ? 'forbidden' : 'busy', message: 'ไม่ว่าง' })
@@ -380,4 +386,87 @@ test('BIL-03/S88 a bill with more lines than are shown says how many, and that t
     await push('ยังไม่ปิด')
   }
   expect(told).toEqual([['120 บรรทัด เห็นเฉพาะใบคืน RF-1, ใบคืน RF-2 อาจมีใบคืนอื่น', true], ['120 บรรทัด ยังไม่เห็นว่าเป็นใบคืนใด', true], ['ใบคืน RF-1, ใบคืน RF-2', false], ['ใบคืน RF-1, ใบคืน RF-2', false]])
+})
+
+const openIt = 'เปิดดูเหตุผล'
+const reasoned = { ...noBill, no: 'A1-3', hasGateReasons: true, gateReasonCount: 2 }
+test.each<[string, Partial<BillQueueEntry>, string[], string | null, boolean]>([
+  ['one that may be read', {}, ['refund', 'view-health'], 'มีเหตุผลบันทึกไว้ 2 ข้อ เป็นข้อมูลสุขภาพ การเปิดดูลงร่องรอยไว้ว่าใครเปิด', true],
+  ['one for somebody else to read', { gateReasonCount: undefined }, ['refund'], 'คนที่มีสิทธิ์ “ดูข้อมูลสุขภาพทั้งหมด” เช่น เภสัชกร เปิดดูได้', false],
+  ['none', { hasGateReasons: undefined, gateReasonCount: undefined }, ['refund', 'view-health'], null, false],
+  ['a bill', { billId: 3 }, ['refund', 'view-health'], null, false],
+])('BIL-01/S304 an entry with %s: what the box says before anything is asked for', async (_, more, its, says, hasButton) => {
+  rights = its
+  pages = [[{ ...reasoned, ...more } as BillQueueEntry]]
+  await open()
+  await look('A1-3')
+  expect([dialog().includes('เหตุผลที่ข้ามด่านความปลอดภัย'), says === null || dialog().includes(says), !!button(openIt), read]).toEqual([says !== null, true, hasButton, []])
+})
+test.each([['one thing came', false], ['two came', true]])('BIL-01/S304 BIL-01/S305 %s: it is read after a press, and goes when the entry turns out to be a bill', async (_, isMore) => {
+  rights = ['refund', 'view-health', 'sell']
+  pages = [[{ ...reasoned, gateReasonCount: 1, kept: isMore ? [kept('failed'), kept('failed')] : reasoned.kept }]]
+  await open()
+  await look('A1-3', 'ดูแล้ว')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('แพ้ยา: เหตุผลสมมติ'))
+  expect([read, dialog().includes('อาจเป็นของฉบับอื่น')]).toEqual([['/api/bill-queue/gate-reasons?ref=made-up+3'], isMore])
+  pages = [[{ ...reasoned, ref: 'made-up new', billId: 7, hasGateReasons: undefined, gateReasonCount: undefined } as unknown as BillQueueEntry]]
+  answers = [changed]
+  await push('ปิดรายการนี้')
+  expect([document.body.textContent.includes('เหตุผลสมมติ'), !!button(openIt), !!button('เปิดบิลนี้')]).toEqual([false, false, true])
+})
+test('BIL-01/S305 more came to what is still no bill: the reasons are asked for again only by another press, and go with the box', async () => {
+  rights = ['refund', 'view-health']
+  pages = [[reasoned]]
+  await open()
+  await look('A1-3', 'ดูแล้ว')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  pages = [[{ ...reasoned, ref: 'made-up new', gateReasonCount: 3 }]]
+  answers = [changed]
+  await push('ปิดรายการนี้')
+  expect([dialog().includes('เหตุผลสมมติ'), dialog().includes('มีเหตุผลบันทึกไว้ 3 ข้อ'), read.length]).toEqual([false, true, 1])
+  reasonsAre = answer(404, { code: 'not_found', message: 'ไม่พบรายการนี้ในคิวตรวจ' })
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('ไม่พบรายการนี้ในคิวตรวจ'))
+  expect(dialog()).not.toContain('เหตุผลสมมติ')
+  await push('ยังไม่ปิด')
+  expect([isClosed(), document.body.textContent.includes('เหตุผลสมมติ')]).toEqual([true, false])
+})
+test.each<[string, string, () => void]>([['does not come', 'โหลดของล่าสุดไม่ได้', () => { isDown = 503 }], ['is not there', 'หาในคิวที่โหลดใหม่ไม่พบ', () => { pages = [[]] }]])('BIL-01/S305 it turned out to be another one, and the new one %s: the reasons go all the same', async (_, says, next) => {
+  rights = ['refund', 'view-health']
+  pages = [[reasoned]]
+  await open()
+  await look('A1-3', 'ดูแล้ว')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  next()
+  answers = [changed]
+  await push('ปิดรายการนี้')
+  expect([sent.length, dialog().includes(says), dialog().includes('เหตุผลสมมติ'), !!button(openIt), read.length]).toEqual([1, true, false, true, 1])
+})
+test('BIL-01/S305 the right to see health data was withdrawn: the reasons go at once', async () => {
+  rights = ['refund', 'view-health']
+  pages = [[reasoned]]
+  await open()
+  await look('A1-3')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  rights = ['refund']
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect([document.body.textContent.includes('เหตุผลสมมติ'), !!button(openIt), read.length]).toEqual([false, false, 1])
+})
+test.each<[string, Partial<BillQueueEntry>, boolean]>([
+  ['as many as the queue said', { gateReasonCount: 1 }, false],
+  ['another number of them, as more came since', { gateReasonCount: 2 }, true],
+  ['one that somebody closed before', { gateReasonCount: 1, lastClosing: { at: '2026-12-01T05:00:00Z', by: null, isByParty: null } }, true],
+])('BIL-01/S304 %s: whether it says that they may be of another one', async (_, more, says) => {
+  rights = ['refund', 'view-health']
+  pages = [[{ ...reasoned, ...more }]]
+  await open()
+  await look('A1-3')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  expect(dialog().includes('อาจเป็นของฉบับอื่น')).toBe(says)
 })

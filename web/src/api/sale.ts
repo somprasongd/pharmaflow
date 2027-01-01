@@ -41,6 +41,7 @@ import type {
   DrugSet,
   GateReasons,
   GetDrugSetParams,
+  GetKeptGateReasonsParams,
   GetKeptLabelsParams,
   KeptSet,
   LabelPrintResults,
@@ -1651,6 +1652,153 @@ export function useGetKeptLabels<TData = Awaited<ReturnType<typeof getKeptLabels
   const queryOptions = getGetKeptLabelsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getKeptGateReasonsResponse200 = {
+  data: GateReasons
+  status: 200
+}
+
+export type getKeptGateReasonsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getKeptGateReasonsResponseSuccess = (getKeptGateReasonsResponse200) & {
+  headers: Headers;
+};
+export type getKeptGateReasonsResponseError = (getKeptGateReasonsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getKeptGateReasonsResponse = (getKeptGateReasonsResponseSuccess | getKeptGateReasonsResponseError)
+
+export const getGetKeptGateReasonsUrl = (params: GetKeptGateReasonsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bill-queue/gate-reasons?${stringifiedParams}` : `/api/bill-queue/gate-reasons`
+}
+
+/**
+ * Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has
+ * @summary Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+ */
+export const getKeptGateReasons = async (params: GetKeptGateReasonsParams, options?: RequestInit): Promise<getKeptGateReasonsResponse> => {
+
+  const res = await fetch(getGetKeptGateReasonsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getKeptGateReasonsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getKeptGateReasonsResponse
+}
+
+
+
+
+
+export const getGetKeptGateReasonsQueryKey = (params?: GetKeptGateReasonsParams,) => {
+    const queryKey = [
+    `/api/bill-queue/gate-reasons`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, ProblemResponse>;
+    }
+
+
+export const getGetKeptGateReasonsQueryOptions = <TData = Awaited<ReturnType<typeof getKeptGateReasons>>, TError = ProblemResponse>(params: GetKeptGateReasonsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetKeptGateReasonsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getKeptGateReasons>>> = ({ signal }) => getKeptGateReasons(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> }
+}
+
+export type GetKeptGateReasonsQueryResult = NonNullable<Awaited<ReturnType<typeof getKeptGateReasons>>>
+export type GetKeptGateReasonsQueryError = ProblemResponse
+
+
+/**
+ * Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has
+ * @summary Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptGateReasons<TData = Awaited<ReturnType<typeof getKeptGateReasons>>, TError = ProblemResponse>(
+ params: GetKeptGateReasonsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKeptGateReasons>>,
+          TError,
+          Awaited<ReturnType<typeof getKeptGateReasons>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> }
+/**
+ * Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has
+ * @summary Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptGateReasons<TData = Awaited<ReturnType<typeof getKeptGateReasons>>, TError = ProblemResponse>(
+ params: GetKeptGateReasonsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKeptGateReasons>>,
+          TError,
+          Awaited<ReturnType<typeof getKeptGateReasons>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> }
+/**
+ * Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has
+ * @summary Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptGateReasons<TData = Awaited<ReturnType<typeof getKeptGateReasons>>, TError = ProblemResponse>(
+ params: GetKeptGateReasonsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> }
+/**
+ * Health data. As getGateReasons, for who may also see the entry in listBillQueue. 404: there is no such entry, somebody closed it, or it is a bill by now, which getGateReasons has
+ * @summary Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptGateReasons<TData = Awaited<ReturnType<typeof getKeptGateReasons>>, TError = ProblemResponse>(
+ params: GetKeptGateReasonsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptGateReasons>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> } {
+
+  const queryOptions = getGetKeptGateReasonsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptGateReasons>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
