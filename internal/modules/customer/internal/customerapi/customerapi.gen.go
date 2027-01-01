@@ -13,6 +13,14 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// ComparedCustomer defines model for ComparedCustomer.
+type ComparedCustomer struct {
+	Name string `json:"name"`
+
+	// Phone As in Customer
+	Phone *string `json:"phone"`
+}
+
 // Customer defines model for Customer.
 type Customer struct {
 	AddedAt time.Time `json:"addedAt"`
@@ -24,9 +32,15 @@ type Customer struct {
 	Changes []CustomerBefore `json:"changes"`
 
 	// HasOlderChanges true: there are more than these
-	HasOlderChanges bool               `json:"hasOlderChanges"`
-	Key             openapi_types.UUID `json:"key"`
-	Name            string             `json:"name"`
+	HasOlderChanges bool `json:"hasOlderChanges"`
+
+	// IsMerged true: the file that was asked for was merged into this one. Say so, and change this one by its own key
+	IsMerged bool               `json:"isMerged,omitempty"`
+	Key      openapi_types.UUID `json:"key"`
+
+	// Merged The files that count as this one now
+	Merged []MergedCustomer `json:"merged,omitempty"`
+	Name   string           `json:"name"`
 
 	// Phone Only digits. Null: not known
 	Phone *string `json:"phone"`
@@ -73,17 +87,48 @@ type CustomerChange struct {
 
 // CustomerInList defines model for CustomerInList.
 type CustomerInList struct {
-	Key  openapi_types.UUID `json:"key"`
-	Name string             `json:"name"`
+	// FoundAs The name of a file that was merged into this one and is like what was asked, when this one is not. Say so
+	FoundAs *string            `json:"foundAs,omitempty"`
+	Key     openapi_types.UUID `json:"key"`
+	Name    string             `json:"name"`
 
 	// PhoneEnd The last 4 digits. Null: not known
 	PhoneEnd *string `json:"phoneEnd"`
+}
+
+// CustomerMerge defines model for CustomerMerge.
+type CustomerMerge struct {
+	// IntoKey Of the main file
+	IntoKey openapi_types.UUID `json:"intoKey"`
+
+	// Seen Of CustomerMergeRefused, when somebody compared the two and confirms
+	Seen *string `json:"seen,omitempty"`
+}
+
+// CustomerMergeRefused defines model for CustomerMergeRefused.
+type CustomerMergeRefused struct {
+	// Code As in Problem
+	Code string            `json:"code"`
+	File *ComparedCustomer `json:"file,omitempty"`
+	Into *ComparedCustomer `json:"into,omitempty"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+
+	// Seen For CustomerMerge. It is another one once something of the two has changed
+	Seen string `json:"seen,omitempty"`
 }
 
 // CustomerSearch defines model for CustomerSearch.
 type CustomerSearch struct {
 	// Q Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits
 	Q string `json:"q"`
+}
+
+// CustomerSplit defines model for CustomerSplit.
+type CustomerSplit struct {
+	// MergeId Of MergedCustomer
+	MergeId int64 `json:"mergeId"`
 }
 
 // CustomersFound defines model for CustomersFound.
@@ -161,6 +206,25 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// MergedCustomer defines model for MergedCustomer.
+type MergedCustomer struct {
+	Key openapi_types.UUID `json:"key"`
+
+	// MainChanged true: the name or phone of the main file was changed since. That stays there when they are split. Say so before
+	MainChanged bool `json:"mainChanged"`
+
+	// MergeId For CustomerSplit
+	MergeId  int64     `json:"mergeId"`
+	MergedAt time.Time `json:"mergedAt"`
+
+	// MergedBy The name of who merged it. Null: not known
+	MergedBy *string `json:"mergedBy"`
+	Name     string  `json:"name"`
+
+	// Phone As in Customer
+	Phone *string `json:"phone"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code Stable name for the program to act on
@@ -188,6 +252,12 @@ type FindCustomersJSONRequestBody = CustomerSearch
 // ChangeCustomerJSONRequestBody defines body for ChangeCustomer for application/json ContentType.
 type ChangeCustomerJSONRequestBody = CustomerChange
 
+// MergeCustomerJSONRequestBody defines body for MergeCustomer for application/json ContentType.
+type MergeCustomerJSONRequestBody = CustomerMerge
+
+// SplitCustomerJSONRequestBody defines body for SplitCustomer for application/json ContentType.
+type SplitCustomerJSONRequestBody = CustomerSplit
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
@@ -202,6 +272,12 @@ type ServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(c fiber.Ctx, key openapi_types.UUID) error
+	// MergeCustomer Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
+	// (POST /api/customers/{key}/merge)
+	MergeCustomer(c fiber.Ctx, key openapi_types.UUID) error
+	// SplitCustomer Say that a file is not of the same customer as the one that it was merged into
+	// (POST /api/customers/{key}/split)
+	SplitCustomer(c fiber.Ctx, key openapi_types.UUID) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -307,6 +383,64 @@ func (siw *ServerInterfaceWrapper) ChangeCustomer(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// MergeCustomer operation middleware
+func (siw *ServerInterfaceWrapper) MergeCustomer(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.MergeCustomer(c, key)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SplitCustomer operation middleware
+func (siw *ServerInterfaceWrapper) SplitCustomer(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SplitCustomer(c, key)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -337,6 +471,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/customers/:key", wrapper.OpenCustomer)
 
 	router.Post(options.BaseURL+"/api/customers/:key/change", wrapper.ChangeCustomer)
+
+	router.Post(options.BaseURL+"/api/customers/:key/merge", wrapper.MergeCustomer)
+
+	router.Post(options.BaseURL+"/api/customers/:key/split", wrapper.SplitCustomer)
 
 }
 
@@ -457,6 +595,73 @@ func (response ChangeCustomerdefaultJSONResponse) VisitChangeCustomerResponse(ct
 	return ctx.JSON(&response.Body)
 }
 
+type MergeCustomerRequestObject struct {
+	Key  openapi_types.UUID `json:"key"`
+	Body *MergeCustomerJSONRequestBody
+}
+
+type MergeCustomerResponseObject interface {
+	VisitMergeCustomerResponse(ctx fiber.Ctx) error
+}
+
+type MergeCustomer204Response struct {
+}
+
+func (response MergeCustomer204Response) VisitMergeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type MergeCustomer409JSONResponse CustomerMergeRefused
+
+func (response MergeCustomer409JSONResponse) VisitMergeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type MergeCustomerdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MergeCustomerdefaultJSONResponse) VisitMergeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SplitCustomerRequestObject struct {
+	Key  openapi_types.UUID `json:"key"`
+	Body *SplitCustomerJSONRequestBody
+}
+
+type SplitCustomerResponseObject interface {
+	VisitSplitCustomerResponse(ctx fiber.Ctx) error
+}
+
+type SplitCustomer204Response struct {
+}
+
+func (response SplitCustomer204Response) VisitSplitCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SplitCustomerdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SplitCustomerdefaultJSONResponse) VisitSplitCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
@@ -471,6 +676,12 @@ type StrictServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(ctx context.Context, request ChangeCustomerRequestObject) (ChangeCustomerResponseObject, error)
+	// MergeCustomer Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
+	// (POST /api/customers/{key}/merge)
+	MergeCustomer(ctx context.Context, request MergeCustomerRequestObject) (MergeCustomerResponseObject, error)
+	// SplitCustomer Say that a file is not of the same customer as the one that it was merged into
+	// (POST /api/customers/{key}/split)
+	SplitCustomer(ctx context.Context, request SplitCustomerRequestObject) (SplitCustomerResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -632,6 +843,88 @@ func (sh *strictHandler) ChangeCustomer(ctx fiber.Ctx, key openapi_types.UUID) e
 		return err
 	} else if validResponse, ok := response.(ChangeCustomerResponseObject); ok {
 		if err := validResponse.VisitChangeCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// MergeCustomer operation middleware
+func (sh *strictHandler) MergeCustomer(ctx fiber.Ctx, key openapi_types.UUID) error {
+	var request MergeCustomerRequestObject
+
+	request.Key = key
+
+	var body MergeCustomerJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.MergeCustomer(ctx.Context(), request.(MergeCustomerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MergeCustomer")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(MergeCustomerResponseObject); ok {
+		if err := validResponse.VisitMergeCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SplitCustomer operation middleware
+func (sh *strictHandler) SplitCustomer(ctx fiber.Ctx, key openapi_types.UUID) error {
+	var request SplitCustomerRequestObject
+
+	request.Key = key
+
+	var body SplitCustomerJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SplitCustomer(ctx.Context(), request.(SplitCustomerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SplitCustomer")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SplitCustomerResponseObject); ok {
+		if err := validResponse.VisitSplitCustomerResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

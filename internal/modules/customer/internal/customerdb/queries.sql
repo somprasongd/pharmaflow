@@ -7,11 +7,35 @@ with added as (
 insert into customer.customer_access (customer_id) select id from added returning customer_id;
 
 -- name: ReadCustomer :one
-select c.id, c.name, c.phone, c.version, c.created_at, c.created_by from customer.customer c where c.key = sqlc.arg(key);
+-- The file itself. into_key: it was merged, and counts as the file with that key.
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, main.key as into_key from customer.customer c
+  left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
+where c.key = sqlc.arg(key);
 
--- name: LockCustomer :exec
--- Before it is read to be changed.
-select from customer.customer c where c.key = sqlc.arg(key) for no key update;
+-- name: LockCustomers :exec
+-- Before they are read to be changed or merged. The lower number first, as customer.merge_is_right does.
+select from customer.customer c where c.key = any (sqlc.arg(keys)::uuid[]) order by c.id for no key update;
+
+-- name: ListMerged :many
+-- The files that count as this one now, the first that was merged first. main_changed: somebody changed this one since.
+select m.id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
+from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id
+where m.into_id = sqlc.arg(id) and m.undone_at is null order by m.id;
+
+-- name: CountMergeSteps :one
+-- How often one of these was merged or split, or something merged into it or split from it. It only grows.
+select (count(*) + count(m.undone_at))::bigint from customer.customer_merge m where m.customer_id = any (sqlc.arg(ids)::bigint[]) or m.into_id = any (sqlc.arg(ids)::bigint[]);
+
+-- name: MergeCustomer :exec
+insert into customer.customer_merge (customer_id, into_id, into_version, created_by) values (sqlc.arg(id), sqlc.arg(into_id), sqlc.arg(into_version), sqlc.arg(by));
+
+-- name: ReadMerge :one
+-- Lock both files and read it again before it is undone.
+select c.id, main.id as into_id, main.key as into_key, (m.undone_at is not null)::boolean as is_undone
+from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id where m.id = sqlc.arg(merge) and c.key = sqlc.arg(key);
+
+-- name: SplitCustomer :exec
+update customer.customer_merge m set undone_at = now(), undone_by = sqlc.arg(by)::bigint where m.id = sqlc.arg(merge);
 
 -- name: SaveCustomer :exec
 -- PostgreSQL keeps what was there, in customer.customer_change.
@@ -23,8 +47,13 @@ select h.name, h.phone, h.created_at, h.created_by from customer.customer_change
 
 -- name: FindCustomers :many
 -- By name. words: each is in the name, whatever its spaces. Instead of those, phones: one of these is the whole phone, or ending: its last 4 digits.
-select c.key, c.name, c.phone from customer.customer c
-where case when cardinality(sqlc.arg(phones)::text[]) > 0 then c.phone = any (sqlc.arg(phones)::text[])
-  when sqlc.arg(ending)::text <> '' then right(c.phone, 4) = sqlc.arg(ending)::text
-  else not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
+-- A file that was merged gives its main one, once. found_merged: only a merged one is like that, and found_name is of the first such.
+with found as (
+  select distinct on (case when m.id is null then c.id else m.into_id end) case when m.id is null then c.id else m.into_id end as main_id, m.id is not null as is_merged, c.name
+  from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null
+  where case when cardinality(sqlc.arg(phones)::text[]) > 0 then c.phone = any (sqlc.arg(phones)::text[])
+    when sqlc.arg(ending)::text <> '' then right(c.phone, 4) = sqlc.arg(ending)::text
+    else not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
+  order by 1, m.id nulls first)
+select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name from found f join customer.customer c on c.id = f.main_id
 order by lower(c.name), c.id limit sqlc.arg(most)::integer;

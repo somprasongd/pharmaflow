@@ -29,6 +29,7 @@ var notInTrace = map[string]string{
 	"customer.customer":        "a page of the trace never shows anything of a customer (SYS-06/S27)",
 	"customer.customer_access": "as customer.customer",
 	"customer.customer_change": "the names and phones that a customer had",
+	"customer.customer_merge":  "as customer.customer",
 
 	"purchase.supplier":         "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",

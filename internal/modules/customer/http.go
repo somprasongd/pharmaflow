@@ -34,3 +34,15 @@ func (h handlers) OpenCustomer(ctx context.Context, r customerapi.OpenCustomerRe
 	one, err := h.s.open(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true})
 	return customerapi.OpenCustomer200JSONResponse(one), err
 }
+
+func (h handlers) MergeCustomer(ctx context.Context, r customerapi.MergeCustomerRequestObject) (customerapi.MergeCustomerResponseObject, error) {
+	ask, err := h.s.merge(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	if ask.Code != "" {
+		return customerapi.MergeCustomer409JSONResponse(ask), nil
+	}
+	return customerapi.MergeCustomer204Response{}, err
+}
+
+func (h handlers) SplitCustomer(ctx context.Context, r customerapi.SplitCustomerRequestObject) (customerapi.SplitCustomerResponseObject, error) {
+	return customerapi.SplitCustomer204Response{}, h.s.split(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, r.Body.MergeId)
+}
