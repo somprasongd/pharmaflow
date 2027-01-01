@@ -638,6 +638,8 @@ export interface CustomerBill {
 export interface CustomerBillPage {
   hasFile: boolean;
   bills: CustomerBill[];
+  /** The file with this key was merged, and counts as the one with that key. Say so */
+  mainKey?: string;
   /** As in BillPage */
   next?: string;
 }
@@ -5612,6 +5614,9 @@ export interface CustomerBefore {
   changedBy: string | null;
 }
 
+/**
+ * How it was changed before is only in its own file, once they are split
+ */
 export interface MergedCustomer {
   /** For CustomerSplit */
   mergeId: number;
@@ -5630,6 +5635,11 @@ export interface MergedCustomer {
   mergedBy: string | null;
   /** true: the name or phone of the main file was changed since. That stays there when they are split. Say so before */
   mainChanged: boolean;
+  /**
+     * How many bills with the key of the main file were sold since, of those that listCustomerBills gives this person. They stay there when they are split. Say so before. Null: they may see none
+     * @nullable
+     */
+  mainBills: number | null;
 }
 
 export interface Customer {
@@ -5684,6 +5694,13 @@ export interface ComparedCustomer {
      * @nullable
      */
   phone: string | null;
+  /**
+     * How many listCustomerBills gives this person. Null: they may see none
+     * @nullable
+     */
+  bills: number | null;
+  /** How many files are merged into this one already. Say so */
+  files: number;
 }
 
 export interface CustomerMergeRefused {

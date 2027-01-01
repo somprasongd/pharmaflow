@@ -1914,7 +1914,8 @@ paths:
       summary: The numbers of the bills for one customer, the newest first. The trace says who looked
       description: >-
         Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop.
-        hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+        hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one.
+        Of files that were merged the bills of all are there, with the key of any of them
       parameters:
         - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: next of the answer before }
@@ -1984,7 +1985,7 @@ paths:
       operationId: splitCustomer
       x-permission: view-customers
       summary: Say that a file is not of the same customer as the one that it was merged into
-      description: "For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found"
+      description: "For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged and mainBills before. 404 merge_not_found. 409 changed: it was split and merged again since, so read it again"
       parameters:
         - { name: key, in: path, required: true, schema: { type: string, format: uuid }, description: Of the file that was merged }
       requestBody:
@@ -3551,6 +3552,7 @@ components:
       properties:
         hasFile: { type: boolean }
         bills: { type: array, items: { $ref: "#/components/schemas/CustomerBill" } }
+        mainKey: { type: string, format: uuid, description: "The file with this key was merged, and counts as the one with that key. Say so" }
         next: { type: string, description: As in BillPage }
     CustomerBill:
       type: object
@@ -6918,7 +6920,8 @@ components:
         merged: { type: array, items: { $ref: "#/components/schemas/MergedCustomer" }, x-go-type-skip-optional-pointer: true, description: "The files that count as this one now" }
     MergedCustomer:
       type: object
-      required: [mergeId, key, name, phone, mergedAt, mergedBy, mainChanged]
+      description: How it was changed before is only in its own file, once they are split
+      required: [mergeId, key, name, phone, mergedAt, mergedBy, mainChanged, mainBills]
       properties:
         mergeId: { type: integer, format: int64, description: For CustomerSplit }
         key: { type: string, format: uuid }
@@ -6927,6 +6930,7 @@ components:
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "The name of who merged it. Null: not known" }
         mainChanged: { type: boolean, description: "true: the name or phone of the main file was changed since. That stays there when they are split. Say so before" }
+        mainBills: { type: [integer, "null"], format: int64, description: "How many bills with the key of the main file were sold since, of those that listCustomerBills gives this person. They stay there when they are split. Say so before. Null: they may see none" }
     CustomerNotChanged:
       type: object
       required: [code, message]
@@ -6951,10 +6955,12 @@ components:
         into: { $ref: "#/components/schemas/ComparedCustomer" }
     ComparedCustomer:
       type: object
-      required: [name, phone]
+      required: [name, phone, bills, files]
       properties:
         name: { type: string }
         phone: { type: [string, "null"], description: As in Customer }
+        bills: { type: [integer, "null"], format: int64, description: "How many listCustomerBills gives this person. Null: they may see none" }
+        files: { type: integer, description: "How many files are merged into this one already. Say so" }
     CustomerSplit:
       type: object
       required: [mergeId]

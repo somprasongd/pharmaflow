@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -174,5 +175,61 @@ func TestBillsOfACustomer(t *testing.T) {
 	s.run(t, "create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on platform.audit_log for each row execute function public.fail()")
 	if page, got := s.ofCustomer(t, till, patient, nil); !strings.Contains(got, "made up") || len(page.Bills) > 0 || page.Next != nil {
 		t.Errorf("CUS-02/S10 an answer without a trace: %s %s", got, body(page))
+	}
+}
+
+func TestBillsOfMergedFiles(t *testing.T) {
+	s := setup(t)
+	// Shop 3 is of this legal entity too. 1 works there, and 3 sees only their own bills.
+	s.run(t, `insert into org.shop (legal_entity_id, name) values (1, 'three'); insert into org.device (shop_id, code, name, created_by) values (3, 'A', 'x', 1);
+		insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ เห็นบิลตัวเอง', 'own'), (1, 'สมมติ ไม่เห็นบิล', 'all');
+		insert into org.staff_shop (shop_id, staff_id, role) values (3, 1, 'owner'), (1, 3, 'assistant'), (1, 4, 'assistant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'sell', false), (1, 4, 'view-sales-report', false)`)
+	s.addFile(t, 1, 1, patient)
+	s.addFile(t, 1, 1, buyer)
+	s.run(t, listedFor(1, 1, 1, 1, "a", "2026-12-01T01:00Z", patient)+listedFor(3, 1, 4, 1, "b", "2026-12-02T01:00Z", buyer)+listedFor(1, 1, 1, 3, "c", "2026-12-03T01:00Z", patient, buyer))
+	const bills = "select string_agg(b::text, ' ' order by b.sale_id, b.role) from sale.sale_customer b"
+	before := s.rows(t, bills)
+	own, none, always := db.Actor{Shop: 1, Staff: 3, Device: 1}, db.Actor{Shop: 1, Staff: 4, Device: 1}, time.Time{}
+	counts := func(who db.Actor, since time.Time) string {
+		out := ""
+		for _, key := range []string{patient, buyer} {
+			n, err := s.CountCustomerBills(t.Context(), who, idOf(key), since)
+			if err != nil {
+				return err.Error()
+			} else if n == nil {
+				out += "- "
+			} else {
+				out += fmt.Sprint(*n, " ")
+			}
+		}
+		return out
+	}
+	equal(t, "CUS-03/S14 each by itself", counts(till, always), "2 2 ")
+	s.run(t, "insert into customer.customer_merge (legal_entity_id, customer_id, into_id, into_version, created_by) values (1, 1, 2, 1, 1)")
+	equal(t, "CUS-03/S14 of all files, only their own, and who sees none", counts(till, always)+counts(own, always)+counts(none, always), "3 3 1 1 - - ")
+	at := time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC)
+	equal(t, "CUS-03/S17 of one key since a moment", counts(till, at)+counts(till, at.Add(time.Second))+counts(own, at)+counts(none, at), "1 2 1 1 1 1 - - ")
+
+	const all = "one:c three:b one:a true "
+	page, got := s.ofCustomer(t, till, patient, nil)
+	equal(t, "CUS-03/S15 by the key of the merged one", got+" "+body(page.MainKey), all+`"`+buyer+`"`)
+	page, got = s.ofCustomer(t, till, buyer, nil)
+	equal(t, "CUS-03/S15 by that of the main one", got+" "+body(page.MainKey), all+"null")
+	_, got = s.ofCustomer(t, own, patient, nil)
+	equal(t, "CUS-03/S15 only their own", got, "one:c true")
+	_, got = s.ofCustomer(t, none, patient, nil)
+	equal(t, "CUS-03/S15 who sees no bills", got, "problem: forbidden")
+	equal(t, "CUS-03/S15 every file in the trace", s.rows(t, "select string_agg(entity_id || ' ' || staff_id, ', ' order by id) from platform.audit_log where action = 'customer.bills_seen'"), "2 1, 1 1, 2 1, 1 1, 2 3, 1 3")
+
+	late, without := bill(1, pieces(1, 1)), bill(2, pieces(1, 1))
+	equal(t, "CUS-03/S16 a till that does not know it", result(t, s.send(t, 1, event(1), "1", saying(late, `"customer":"`+patient+`",`))), result(t, s.send(t, 1, event(2), "2", body(without))))
+	equal(t, "CUS-03/S16 it is at the main one", counts(till, always), "4 4 ")
+	s.run(t, "update customer.customer_merge set undone_at = now(), undone_by = 1")
+	equal(t, "CUS-03/S17 each has its own again, with the late one", counts(till, always), "3 2 ")
+	_, got = s.ofCustomer(t, till, buyer, nil)
+	equal(t, "CUS-03/S17 the main one", got, "one:c three:b true")
+	if after := s.rows(t, bills); !strings.HasPrefix(after, before) {
+		t.Errorf("CUS-03/S15 a row of a bill changed: %s, before %s", after, before)
 	}
 }

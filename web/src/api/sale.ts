@@ -277,7 +277,7 @@ export const getListCustomerBillsUrl = (key: string,
 }
 
 /**
- * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one. Of files that were merged the bills of all are there, with the key of any of them
  * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
  */
 export const listCustomerBills = async (key: string,
@@ -336,7 +336,7 @@ export type ListCustomerBillsQueryError = ProblemResponse
 
 
 /**
- * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one. Of files that were merged the bills of all are there, with the key of any of them
  * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
  */
 export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
@@ -351,7 +351,7 @@ export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCusto
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
 /**
- * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one. Of files that were merged the bills of all are there, with the key of any of them
  * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
  */
 export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
@@ -366,7 +366,7 @@ export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCusto
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
 /**
- * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one. Of files that were merged the bills of all are there, with the key of any of them
  * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
  */
 export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
@@ -375,7 +375,7 @@ export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCusto
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerBills>>, TError> }
 /**
- * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one
+ * Nothing of what was sold: a name next to a drug is health data. From each shop of the legal entity where this person may see both customers and bills, and only their own bills when they see no others. 403 when there is no such shop. hasFile false: the legal entity has no file with this key, as when a bill came before its customer. It is the same when nobody has one. Of files that were merged the bills of all are there, with the key of any of them
  * @summary The numbers of the bills for one customer, the newest first. The trace says who looked
  */
 export function useListCustomerBills<TData = Awaited<ReturnType<typeof listCustomerBills>>, TError = ProblemResponse>(
