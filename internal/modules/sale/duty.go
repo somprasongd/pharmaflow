@@ -10,25 +10,26 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
-// byDuty are the reasons that say whether a pharmacist was on duty (gate 3). As bySeller no device hears of them: they hang on a PIN.
-var byDuty = []string{NoPharmacist, DutyUnproven}
+// byDuty are the reasons that say whether a pharmacist was on duty (gate 3), and whether that was who confirmed or sold. As bySeller no device hears of them: they hang on a PIN.
+var byDuty = []string{NoPharmacist, DutyUnproven, PharmacistNotOnDuty, PharmacistDutyUnknown}
 
 // onDuty is how to find out whether a pharmacist was on duty when a bill was sold, by what its number and its time say. Nobody can tell when one of the two cannot be
-// compared, or it is of a database of before: people look at the bill for that already, and it does not say that somebody was there.
-func onDuty(b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) func(context.Context, db.Reader) (org.DutyState, error) {
-	return func(ctx context.Context, r db.Reader) (org.DutyState, error) {
+// compared, or it is of a database of before: people look at the bill for that already, and it does not say that somebody was there. who: see pharmacistsOf. It gives the reasons.
+func onDuty(b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) func(ctx context.Context, r db.Reader, who []int64) ([]string, error) {
+	return func(ctx context.Context, r db.Reader, who []int64) ([]string, error) {
+		unproven := []string{DutyUnproven}
 		at, isMoment := moment(time.RFC3339, b.SoldAt)
 		if isClockOther || !isMoment || row.Series == nil || row.Seq == nil {
-			return org.DutyUnknown, nil
+			return unproven, nil
 		}
 		q, shop := saledb.New(r), r.Actor().Shop
 		use := org.Use{Device: r.Actor().Device, Series: row.Series, Seq: *row.Seq, At: at}
 		isGood, err := q.IsNumberGood(ctx, saledb.IsNumberGoodParams{Shop: shop, Device: use.Device, Series: *row.Series, Seq: use.Seq, Event: row.Event})
 		if err != nil || !isGood {
-			return org.DutyUnknown, err
+			return unproven, err
 		}
 		if before, err := with.before(ctx, r); err != nil || before != nil {
-			return org.DutyUnknown, err
+			return unproven, err
 		}
 		// A device gets another series when it was cleared, or when nobody could read its last number. Of the end of the one before nobody can tell what did not come.
 		hasAll := func(device int64, series string, after int64) (bool, error) {
@@ -53,10 +54,35 @@ func onDuty(b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) 
 			lacks, err := lacksBetween(ctx, r, device, last.Name, after, until)
 			return !lacks, err
 		}
-		if first, err := org.PharmacistAt(ctx, r, use, hasAll); err != nil || first == org.DutyUnknown {
-			return first, err
+		// All that was counted is in the second answer.
+		twice := func(ask func() (org.DutyState, error)) (org.DutyState, error) {
+			if first, err := ask(); err != nil || first == org.DutyUnknown {
+				return first, err
+			}
+			return ask()
 		}
-		return org.PharmacistAt(ctx, r, use, hasAll) // all that was counted is in this answer
+		switch is, err := twice(func() (org.DutyState, error) { return org.PharmacistAt(ctx, r, use, hasAll) }); {
+		case err != nil || is == org.DutyUnknown:
+			return unproven, err
+		case is == org.DutyOff:
+			return []string{NoPharmacist}, nil
+		}
+		found := map[org.DutyState]bool{}
+		for _, one := range who {
+			is, err := twice(func() (org.DutyState, error) { return org.ThisPharmacistAt(ctx, r, use, one, hasAll) })
+			if err != nil {
+				return nil, err
+			}
+			found[is] = true
+		}
+		var all []string
+		if found[org.DutyOff] {
+			all = append(all, PharmacistNotOnDuty)
+		}
+		if found[org.DutyUnknown] {
+			all = append(all, PharmacistDutyUnknown)
+		}
+		return all, nil
 	}
 }
 
@@ -70,16 +96,18 @@ func isTaken(ctx context.Context, r db.Reader, use org.Use) (bool, error) {
 }
 
 // ofDuty is what people have to look at then. When it fails the bill stays: an error is only that the transaction is lost.
-func (by proof) ofDuty(ctx context.Context, tx *db.Tx) (all []ask, err error) {
-	var is org.DutyState
+func (by proof) ofDuty(ctx context.Context, tx *db.Tx, who []int64) (all []ask, err error) {
+	var found []string
 	failed, err := tx.Try(ctx, func() (err error) {
-		is, err = by.duty(ctx, tx)
+		found, err = by.duty(ctx, tx, who)
 		return err
 	})
 	if failed != nil {
 		log.Error(ctx, "a bill could not be compared with the duties", log.Err(failed))
-		is = org.DutyUnknown
+		found = []string{DutyUnproven}
 	}
-	all = addTo(all, is == org.DutyOff, 0, NoPharmacist)
-	return addTo(all, is == org.DutyUnknown, 0, DutyUnproven), err
+	for _, why := range found {
+		all = append(all, ask{0, why})
+	}
+	return all, err
 }

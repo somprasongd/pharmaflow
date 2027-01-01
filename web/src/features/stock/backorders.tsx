@@ -13,6 +13,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { ChooseLot } from './backorder-lot'
 import { whyOf, whys } from './backorder-words'
+import { FilledBackorders } from './filled-backorders'
 
 type BackordersProps = {
   why: string | null
@@ -20,15 +21,29 @@ type BackordersProps = {
   staffId: number
   /** Opens another page of the program. */
   onGo: (address: string) => void
-  /** May open the page of what is kept apart. */
+  /** May correct what there is in stock, so also open the page of what is kept apart. */
   mayHold: boolean
   /** Not there: this person opens no bills. */
   onBill?: (id: number) => void
 }
 const all = 'all'
+const closed = 'closed'
 
-/** What was sold and nobody knows from which lot (test/scenarios/BUY-04.md, from S42 on). */
-export function Backorders({ why: typed, onWhy, staffId, onGo, mayHold, onBill }: BackordersProps) {
+/** What was sold before anybody knew from which lot: what still waits, or what has one now (test/scenarios/BUY-04.md, from S42 and from S83 on). */
+export function Backorders(props: BackordersProps) {
+  const isClosed = props.why === closed
+  return (
+    <>
+      <div role="group" aria-label="รายการที่จะดู" className="flex flex-wrap gap-2">
+        <Button variant={isClosed ? 'outline' : 'secondary'} aria-pressed={!isClosed} onClick={() => props.onWhy('')}>ยังค้าง</Button>
+        <Button variant={isClosed ? 'secondary' : 'outline'} aria-pressed={isClosed} onClick={() => props.onWhy(closed)}>ปิดแล้ว</Button>
+      </div>
+      {isClosed ? <FilledBackorders staffId={props.staffId} mayUndo={props.mayHold} onBill={props.onBill} /> : <Waiting {...props} />}
+    </>
+  )
+}
+
+function Waiting({ why: typed, onWhy, staffId, onGo, mayHold, onBill }: BackordersProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   const opener = useRef<Element>(null)

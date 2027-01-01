@@ -106,7 +106,7 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 		if err != nil {
 			return nil, err
 		}
-		switch isOn := row.Kind == string(SealDuty); {
+		switch isOn := SealKind(row.Kind).isDuty(); {
 		case !isWhole:
 			d.Is = DutyUnknown
 		case !isOn:
@@ -131,6 +131,23 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 // such a drug only when somebody is on duty on it. Something may come
 // after the duties were read and before hasAll counts it. So ask again when it is not DutyUnknown: that answer has all that was counted.
 func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64, series string, after int64) (bool, error)) (DutyState, error) {
+	return pharmacistAt(ctx, r, u, 0, hasAll)
+}
+
+// ThisPharmacistAt is the same of one person, whoever else was on duty. One who could not be on duty then was not, whatever did not come.
+func ThisPharmacistAt(ctx context.Context, r db.Reader, u Use, staff int64, hasAll func(device int64, series string, after int64) (bool, error)) (DutyState, error) {
+	no, err := whyNoDuty(ctx, r, staff, u.At)
+	if err != nil {
+		return DutyUnknown, err
+	}
+	if no != "" && no != dutyUnknown {
+		return DutyOff, nil
+	}
+	return pharmacistAt(ctx, r, u, staff, hasAll)
+}
+
+// pharmacistAt: only is whom it is about. 0: anybody.
+func pharmacistAt(ctx context.Context, r db.Reader, u Use, only int64, hasAll func(device int64, series string, after int64) (bool, error)) (DutyState, error) {
 	why, isKnown := map[int64]string{}, map[[2]int64]bool{} // whoever could not be on duty then, whatever any device says, and of whom which device told the last
 	for _, isAlone := range []bool{true, false} {
 		all, err := DutiesAt(ctx, r, u, func(device int64, series string, after int64) (bool, error) {
@@ -144,6 +161,9 @@ func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device in
 		}
 		isOpen := false
 		for _, d := range all {
+			if only != 0 && d.Staff != only {
+				continue
+			}
 			isKnown[[2]int64{d.Device, d.Staff}] = true
 			if d.Is == DutyOff || isAlone && d.Device != u.Device {
 				continue
@@ -167,6 +187,9 @@ func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device in
 	inCharge, err := inChargeAt(ctx, r, u.At)
 	if err != nil {
 		return DutyUnknown, err
+	}
+	if only != 0 {
+		inCharge = []int64{only}
 	}
 	devices, err := orgdb.New(r).DevicesAt(ctx, orgdb.DevicesAtParams{Device: u.Device, At: pgtype.Timestamptz{Time: u.At, Valid: true}})
 	if err != nil {

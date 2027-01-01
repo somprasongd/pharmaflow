@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import type { CheckPin } from '@/local/approve'
 import { thaiDay } from '@/local/clock'
 import { saleKeys, watchSaleKeys } from '@/local/sale-keys'
-import type { DutyHere, OnDuty } from '@/local/unlock-store'
+import type { DutyHere, GoesOnDuty, OnDuty } from '@/local/unlock-store'
 import { useAttempt, type Attempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { formatTime } from '@/ui/dates'
@@ -28,8 +28,8 @@ export interface Duty extends DutyHere {
   pharmacists: readonly { id: number; name: string; why?: string | undefined }[]
   /** Why nothing is known of anybody. */
   whyNobody?: string | undefined
-  /** After the PIN of this person, at that time by the clock that bills are sold by. Gives why they are not on duty, or null: they are. isNew: as in goOnDuty. */
-  goOn: (staffId: number, at: number, isNew: boolean) => Promise<string | null>
+  /** After the PIN of this person, at that time by the clock that bills are sold by. Gives why they are not on duty, or null: they are. isNew: as in goOnDuty, where kept never comes. */
+  goOn: (staffId: number, at: number, isNew: GoesOnDuty) => Promise<string | null>
   /** Gives why they still are, or null. */
   goOff: (staffId: number) => Promise<string | null>
 }
