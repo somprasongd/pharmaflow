@@ -2,7 +2,7 @@
 // (gate/S60), and make merge does not wait for GitHub, so a test that is right only in UTC would be found on main.
 import { existsSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { Refused, run, testDatabase, testZone } from './run.mjs'
+import { goTimeout, Refused, run, testDatabase, testZone } from './run.mjs'
 import { checks } from './steps.mjs'
 import { isWebTest, realVitest } from './web-tests.mjs'
 
@@ -19,7 +19,7 @@ async function goTests(root, files) {
     .map((f) => [f, [...readFileSync(join(root, f), 'utf8').matchAll(/^func ((?:Test(?!Main\()|Fuzz|Example)\w*)\(/gm)].map(([, name]) => name)])
     .filter(([, found]) => found.length))
   // -count=1: Go does not notice another time zone and would take the result in UTC.
-  if (names.size) await run(root, 'go', ['test', '-count=1', `-run=^(${[...new Set([...names.values()].flat())].join('|')})$`, ...folders([...names.keys()])], { env: { ...process.env, ...thai, PF_TEST_DATABASE_URL: testDatabase().address() } })
+  if (names.size) await run(root, 'go', ['test', goTimeout, '-count=1', `-run=^(${[...new Set([...names.values()].flat())].join('|')})$`, ...folders([...names.keys()])], { env: { ...process.env, ...thai, PF_TEST_DATABASE_URL: testDatabase().address() } })
   const left = files.filter((f) => !names.has(f))
   return [names.size && `รัน ${[...names.values()].flat().length} ข้อใน ${[...names.keys()].join(', ')}`, left.length && `ไม่มีการทดสอบให้เครื่องนี้รันใน ${left.join(', ')}`].filter(Boolean).join('\n')
 }

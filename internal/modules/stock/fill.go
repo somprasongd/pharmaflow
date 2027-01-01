@@ -14,6 +14,7 @@ type Unfit string
 
 const (
 	UnfitMerged    Unfit = "merged"              // the goods were sold as a product that counts as another one now
+	UnfitUndone    Unfit = "undone_by_hand"      // somebody said that it was not this lot, or one that says the same
 	UnfitOtherLot  Unfit = "named_other_lot"     // the seller said which lot it was
 	UnfitWasHeld   Unfit = "named_lot_was_held"  // the seller said that it was this one, and it was kept apart when the bill came
 	UnfitBoxDay    Unfit = "box_day_differs"     // from the last day on the box, as the seller typed it
@@ -41,6 +42,7 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 		is  bool
 	}{
 		{UnfitMerged, b.ProductID != l.ProductID},
+		{UnfitUndone, slices.ContainsFunc(b.Undone, func(lot string) bool { return plain(lot) == plain(l.LotNo+"\n"+l.Expires) })},
 		{UnfitOtherLot, Why(b.Why) != LacksStock && !isItsRest && !wasHeld},
 		{UnfitWasHeld, wasHeld},
 		{UnfitBoxDay, b.OnBox != "" && l.Expires != "" && b.OnBox != l.Expires},
@@ -55,15 +57,18 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 	return all
 }
 
+// fits is for what fills by itself.
+func fits(all []Unfit) bool { return len(all) == 0 }
+
 // share gives what waits the lots that may be it, as FillReceived says.
-func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, give func(backorder, lot int64, qty int32)) {
+func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, may func([]Unfit) bool, give func(backorder, lot int64, qty int32)) {
 	of, left := map[int64][]stockdb.LotsToFillRow{}, map[int64]int32{} // by product, so that a long receipt is not read again for each
 	for _, l := range lots {
 		of[l.ProductID], left[l.ID] = append(of[l.ProductID], l), l.Qty
 	}
 	for _, b := range waiting {
 		for _, l := range of[b.ProductID] {
-			if some := min(b.Qty, left[l.ID]); some > 0 && unfit(b, l) == "" {
+			if some := min(b.Qty, left[l.ID]); some > 0 && may(unfits(b, l)) {
 				b.Qty, left[l.ID] = b.Qty-some, left[l.ID]-some
 				give(b.ID, l.ID, some)
 			}
@@ -90,7 +95,7 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 		return err
 	}
 	fills := stockdb.AddFillsParams{Shop: shop, By: by(tx)}
-	share(waiting, lots, func(backorder, lot int64, qty int32) {
+	share(waiting, lots, fits, func(backorder, lot int64, qty int32) {
 		fills.Lots, fills.Backorders, fills.Quantities = append(fills.Lots, lot), append(fills.Backorders, backorder), append(fills.Quantities, qty)
 	})
 	if len(fills.Lots) == 0 {

@@ -247,6 +247,7 @@ export function gatesFor(root, change, needs, remember, does = real) {
   const goReads = (f) => reads.go(f) || needs.goNames?.(f)
   const thai = does.inThaiTime(root, change, step, goReads)
   const webSees = change.changed.some((f) => seenByWeb(f) || texts.some((text) => text.includes(f)))
+  const testsGo = goTests.length > 0 && step('การทดสอบ Go', goReads, () => does.goTests(root, remember.key('name of the Go results', () => false), needs.go), needs.go)
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
     [{ name: 'เครื่องนี้ตรงกับ repo', run: () => does.sameAsRepo(root) }],
@@ -257,12 +258,14 @@ export function gatesFor(root, change, needs, remember, does = real) {
       left.length > 0 && { name: 'การทดสอบของเครื่องมือที่ไม่ได้รัน', run: () => `ไม่ได้รัน ${left.length} ไฟล์ เพราะงานนี้ไม่ได้แก้ไฟล์ที่การทดสอบเหล่านี้อ่าน: ${left.map((c) => c.name).join(', ')}` },
     ].filter(Boolean),
     [
-      goTests.length > 0 && step('การทดสอบ Go', goReads, () => does.goTests(root, remember.key('name of the Go results', () => false), needs.go), needs.go),
+      !webSees && testsGo,
       // Again after a change in any file: a web test may read it.
       webSees && step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
       (!goTests.length || !webSees) && { name: 'การทดสอบที่ไม่ได้รัน', run: () => `งานนี้ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: ${[!goTests.length && 'Go', !webSees && 'เว็บ'].filter(Boolean).join(' และ ')}` },
       !needs.docsOnly && step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
     ].filter(Boolean),
+    // After those of the web, which took three times as long beside them and failed because of it. They take the shorter time, so a mistake shows early.
+    webSees && testsGo && [testsGo],
     thai.length > 0 && thai,
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
   ].filter(Boolean)

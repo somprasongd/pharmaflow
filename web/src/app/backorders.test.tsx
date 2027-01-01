@@ -151,6 +151,7 @@ test.each<[string, string, string[]]>([
   ['merged', 'สินค้านี้รวมเข้ากับสินค้าอื่นแล้ว', []],
   ['not_received', 'ในระบบไม่มีของสินค้านี้เหลือ', [receive]],
   ['only_held', 'ที่เหลืออยู่ถูกกักหรือรอทำลาย', [receive, heldPage]],
+  ['undone_by_hand', 'คนถอนออกจาก Lot ที่มีแล้ว', [pick, receive]],
   ['named_other_lot', 'คนขายบอกว่าหยิบ Lot อื่น', [pick]],
   ['named_lot_was_held', 'คนขายบอก Lot นี้เอง แต่ตอนบิลมาถึง Lot ถูกกักอยู่', [pick]],
   ['box_day_differs', 'ถ้าคีย์วันของ Lot ผิด แก้ได้จากใบรับของ Lot นั้น', [pick]],
@@ -335,6 +336,17 @@ test.each<[string, Reply, Reply, string[]]>([
   if (document.querySelector('[role=dialog] [role=checkbox]')) await tick()
   await push('มาจาก Lot นี้ 1 เม็ด')
   expect([sent.length, sent[0]!.key === sent[1]!.key]).toEqual([2, false])
+})
+
+test('BUY-04/S47 the focus stays on the page when what opened the dialog is gone with what somebody did first', async () => {
+  await open()
+  await push('เลือก Lot')
+  await take('MADE-UP 1')
+  ;[replies, lots, pages['']] = [[refusal('backorder_filled', { available: 0 })], refusal('backorder_filled'), { backorders: [] }]
+  await push('มาจาก Lot นี้ 5 เม็ด')
+  expect(button('เลือก Lot')).toBeUndefined()
+  await push('ปิด')
+  expect([dialogs().length, document.activeElement?.textContent]).toEqual([0, 'แสดง 0 รายการ ครบแล้ว'])
 })
 
 test('BUY-04/S47 lots that cannot be loaded, or that are not there, are not a choice', async () => {

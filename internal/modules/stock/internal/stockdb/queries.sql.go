@@ -75,6 +75,33 @@ func (q *Queries) AddBackorderFill(ctx context.Context, arg AddBackorderFillPara
 	return i, err
 }
 
+const addBackorderUndo = `-- name: AddBackorderUndo :one
+insert into stock.backorder_undo (event_id, fill_id, qty, to_status, reason) values ($1, $2, $3, $4, $5)
+on conflict (shop_id, event_id) do nothing returning created_at
+`
+
+type AddBackorderUndoParams struct {
+	Event    pgtype.UUID
+	Fill     int64
+	Qty      int32
+	ToStatus string
+	Reason   string
+}
+
+// No row: this shop has another one with this event.
+func (q *Queries) AddBackorderUndo(ctx context.Context, arg AddBackorderUndoParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, addBackorderUndo,
+		arg.Event,
+		arg.Fill,
+		arg.Qty,
+		arg.ToStatus,
+		arg.Reason,
+	)
+	var created_at pgtype.Timestamptz
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const addFills = `-- name: AddFills :exec
 insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, look, backorder_id, filled_by, created_by)
 select l.id, 'sellable', -f.qty, 'sale', b.ref, case when stock.is_expired(l.exp_date) then 'expired_since' end, b.id, r.ref, $1::bigint
@@ -101,6 +128,54 @@ func (q *Queries) AddFills(ctx context.Context, arg AddFillsParams) error {
 		arg.Shop,
 	)
 	return err
+}
+
+const addLateFills = `-- name: AddLateFills :many
+with made as (
+  insert into stock.backorder_fill (event_id, backorder_id, lot_id, qty, unfit)
+  select f.event, f.backorder, f.lot, f.qty, array['received_after_sale']
+  from (select unnest($1::uuid[]) as event, unnest($2::bigint[]) as backorder, unnest($3::bigint[]) as lot, unnest($4::integer[]) as qty) f
+  on conflict (shop_id, event_id) do nothing returning shop_id, id, backorder_id, lot_id, qty),
+moved as (
+  insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, in_hand, look, backorder_id, filled_by, created_by)
+  select l.id, 'sellable', -m.qty, 'sale', b.ref, true, case when stock.is_expired(l.exp_date) then 'expired_since' end, b.id, 'stock.backorder_fill:' || m.id, $5::bigint
+  from made m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id)
+select m.id from made m
+`
+
+type AddLateFillsParams struct {
+	Events     []pgtype.UUID
+	Backorders []int64
+	Lots       []int64
+	Quantities []int32
+	By         *int64
+}
+
+// AddBackorderFill and its movement for many at once, of lots that came in on a day after the sale. No row for an event that this shop has already.
+func (q *Queries) AddLateFills(ctx context.Context, arg AddLateFillsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, addLateFills,
+		arg.Events,
+		arg.Backorders,
+		arg.Lots,
+		arg.Quantities,
+		arg.By,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const addLot = `-- name: AddLot :one
@@ -462,17 +537,18 @@ const filledAtReceipt = `-- name: FilledAtReceipt :one
 with came as (select l.product_id, m.id, l.created_at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and m.type = 'receive'),
 mine as (select m.backorder_id, max(m.id) as last from stock.stock_movement m where m.shop_id = $1::bigint and m.filled_by = any ($2::text[]) and m.type = 'sale' group by m.backorder_id),
-then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, (select max(c.created_at) from came c) as at)
+then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, coalesce((select max(c.created_at) from came c), $3::timestamptz) as at)
 select count(*) filter (where x.open = 0 and x.is_mine) as closed, count(*) filter (where x.open > 0) as still_open, count(*) filter (where x.open > 0 and x.is_mine) as partly
 from (select (n.backorder_id is not null)::boolean as is_mine, b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id and m.id <= t.last), 0)
     - coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= t.at), 0) as open
   from stock.backorder b cross join then_ t left join mine n on n.backorder_id = b.id
-  where b.shop_id = $1::bigint and (b.product_id in (select c.product_id from came c) or b.product_id = any ($3::bigint[])) and (b.created_at <= t.at or n.backorder_id is not null)) x
+  where b.shop_id = $1::bigint and (b.product_id in (select c.product_id from came c) or b.product_id = any ($4::bigint[])) and (b.created_at <= t.at or n.backorder_id is not null)) x
 `
 
 type FilledAtReceiptParams struct {
 	Shop   int64
 	Refs   []string
+	At     pgtype.Timestamptz
 	Others []int64
 }
 
@@ -482,12 +558,76 @@ type FilledAtReceiptRow struct {
 	Partly    int64
 }
 
-// How the backorders of what these lines brought in, and of others, were right after that. Who moves a product waits for its lock, so of its movements those after that have higher numbers.
+// How the backorders of what these lines brought in, and of others, were right after that. at: when that was, if the lines are requests, which bring nothing in. Who moves a product waits for its lock, so of its movements those after that have higher numbers.
 func (q *Queries) FilledAtReceipt(ctx context.Context, arg FilledAtReceiptParams) (FilledAtReceiptRow, error) {
-	row := q.db.QueryRow(ctx, filledAtReceipt, arg.Shop, arg.Refs, arg.Others)
+	row := q.db.QueryRow(ctx, filledAtReceipt,
+		arg.Shop,
+		arg.Refs,
+		arg.At,
+		arg.Others,
+	)
 	var i FilledAtReceiptRow
 	err := row.Scan(&i.Closed, &i.StillOpen, &i.Partly)
 	return i, err
+}
+
+const filledByEvents = `-- name: FilledByEvents :many
+select f.id, f.lot_id, f.created_at from stock.backorder_fill f where f.shop_id = $1::bigint and f.event_id = any ($2::uuid[]) order by f.id
+`
+
+type FilledByEventsParams struct {
+	Shop   int64
+	Events []pgtype.UUID
+}
+
+type FilledByEventsRow struct {
+	ID        int64
+	LotID     int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) FilledByEvents(ctx context.Context, arg FilledByEventsParams) ([]FilledByEventsRow, error) {
+	rows, err := q.db.Query(ctx, filledByEvents, arg.Shop, arg.Events)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FilledByEventsRow
+	for rows.Next() {
+		var i FilledByEventsRow
+		if err := rows.Scan(&i.ID, &i.LotID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const filledProducts = `-- name: FilledProducts :many
+select distinct b.product_id from stock.stock_movement m join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id where m.shop_id = $1::bigint and m.backorder_id is not null and m.type = 'sale'
+`
+
+func (q *Queries) FilledProducts(ctx context.Context, shop int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, filledProducts, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var product_id int64
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const filledSince = `-- name: FilledSince :many
@@ -574,6 +714,36 @@ func (q *Queries) FindBackorderFill(ctx context.Context, arg FindBackorderFillPa
 		&i.CreatedAt,
 		&i.Undone,
 		&i.Waits,
+	)
+	return i, err
+}
+
+const findBackorderUndo = `-- name: FindBackorderUndo :one
+select u.fill_id, u.qty, u.to_status, u.reason, u.created_at from stock.backorder_undo u where u.shop_id = $1::bigint and u.event_id = $2
+`
+
+type FindBackorderUndoParams struct {
+	Shop  int64
+	Event pgtype.UUID
+}
+
+type FindBackorderUndoRow struct {
+	FillID    int64
+	Qty       int32
+	ToStatus  string
+	Reason    string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) FindBackorderUndo(ctx context.Context, arg FindBackorderUndoParams) (FindBackorderUndoRow, error) {
+	row := q.db.QueryRow(ctx, findBackorderUndo, arg.Shop, arg.Event)
+	var i FindBackorderUndoRow
+	err := row.Scan(
+		&i.FillID,
+		&i.Qty,
+		&i.ToStatus,
+		&i.Reason,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -1754,7 +1924,7 @@ func (q *Queries) NamesOfLots(ctx context.Context, arg NamesOfLotsParams) ([]Nam
 }
 
 const openBackorders = `-- name: OpenBackorders :many
-select b.id, b.ref, b.product_id, o.qty from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
+select b.id, b.ref, b.product_id, o.qty, coalesce(b.claimed_lot, 0)::bigint as claimed from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
 where b.shop_id = $1::bigint and b.ref = any ($2::text[]) and o.qty > 0 order by b.why <> 'short', b.id
 `
 
@@ -1768,9 +1938,10 @@ type OpenBackordersRow struct {
 	Ref       string
 	ProductID int64
 	Qty       int32
+	Claimed   int64
 }
 
-// What still waits of these lines of bills, first that of which the seller named no lot.
+// What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then.
 func (q *Queries) OpenBackorders(ctx context.Context, arg OpenBackordersParams) ([]OpenBackordersRow, error) {
 	rows, err := q.db.Query(ctx, openBackorders, arg.Shop, arg.Refs)
 	if err != nil {
@@ -1785,6 +1956,7 @@ func (q *Queries) OpenBackorders(ctx context.Context, arg OpenBackordersParams) 
 			&i.Ref,
 			&i.ProductID,
 			&i.Qty,
+			&i.Claimed,
 		); err != nil {
 			return nil, err
 		}
@@ -1906,6 +2078,96 @@ func (q *Queries) ReadBackorder(ctx context.Context, arg ReadBackorderParams) ([
 			&i.Filled,
 			&i.Look,
 			&i.UnitCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readFills = `-- name: ReadFills :many
+select m.id, b.id as backorder_id, coalesce(m.filled_by, '')::text as filled_by, m.lot_id, (-m.qty_delta)::integer as qty, m.created_at, m.created_by, b.ref, b.product_id, b.sold_at,
+  coalesce(l.lot_no, '')::text as lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, h.is_held::boolean as is_held,
+  coalesce(v.qty_delta, 0)::integer as undone, v.created_at as undone_at, v.created_by as undone_by, (u.fill_id is not null)::boolean as is_by_hand, coalesce(u.reason, '')::text as reason
+from stock.stock_movement m join stock.backorder b on b.shop_id = m.shop_id and b.id = m.backorder_id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+  cross join lateral (select coalesce(bool_and(s.status <> 'sellable'), false) as is_held from stock.stock_balance s where s.shop_id = m.shop_id and s.lot_id = m.lot_id and s.qty > 0) h
+  left join stock.stock_movement v on v.shop_id = m.shop_id and v.backorder_id = m.backorder_id and v.filled_by = m.filled_by and v.type = 'void'
+  left join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id
+where m.shop_id = $1::bigint and m.backorder_id is not null and m.type = 'sale' and ($2::bigint is null or m.id = $2::bigint) and ($3::bigint is null or m.id < $3::bigint)
+  and ($4::bigint[] is null or b.product_id = any ($4::bigint[])) order by m.id desc limit $5::integer
+`
+
+type ReadFillsParams struct {
+	Shop     int64
+	ID       *int64
+	Before   *int64
+	Products []int64
+	Most     int32
+}
+
+type ReadFillsRow struct {
+	ID          int64
+	BackorderID int64
+	FilledBy    string
+	LotID       int64
+	Qty         int32
+	CreatedAt   pgtype.Timestamptz
+	CreatedBy   *int64
+	Ref         string
+	ProductID   int64
+	SoldAt      pgtype.Timestamptz
+	LotNo       string
+	Expires     string
+	IsExpired   bool
+	IsHeld      bool
+	Undone      int32
+	UndoneAt    pgtype.Timestamptz
+	UndoneBy    *int64
+	IsByHand    bool
+	Reason      string
+}
+
+// What filled backorders, the newest first, and what was undone of it since: by_hand with one of stock.backorder_undo, and otherwise because the receipt of the lot was voided. is_held: all that is left of the lot is kept apart or waits
+// to be destroyed. An empty text: not known. All products when none are named.
+func (q *Queries) ReadFills(ctx context.Context, arg ReadFillsParams) ([]ReadFillsRow, error) {
+	rows, err := q.db.Query(ctx, readFills,
+		arg.Shop,
+		arg.ID,
+		arg.Before,
+		arg.Products,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadFillsRow
+	for rows.Next() {
+		var i ReadFillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BackorderID,
+			&i.FilledBy,
+			&i.LotID,
+			&i.Qty,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.Ref,
+			&i.ProductID,
+			&i.SoldAt,
+			&i.LotNo,
+			&i.Expires,
+			&i.IsExpired,
+			&i.IsHeld,
+			&i.Undone,
+			&i.UndoneAt,
+			&i.UndoneBy,
+			&i.IsByHand,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}
@@ -2070,7 +2332,7 @@ const takenBySameLines = `-- name: TakenBySameLines :many
 select m.ref, m.lot_id, coalesce(m.backorder_id, 0)::bigint as backorder, coalesce(m.filled_by, '')::text as filled_by, (-sum(m.qty_delta))::integer as qty
 from stock.stock_movement m where m.shop_id = $1::bigint and m.lot_id = any ($2::bigint[]) and (m.type = 'sale' or m.backorder_id is not null)
   and exists (select from stock.stock_movement f where f.shop_id = m.shop_id and f.lot_id = m.lot_id and f.ref = m.ref and f.backorder_id is not null)
-group by m.ref, m.lot_id, m.backorder_id, m.filled_by having sum(m.qty_delta) <> 0 order by 1, 2, 3, 4
+group by m.ref, m.lot_id, m.backorder_id, m.filled_by having sum(m.qty_delta) <> 0 order by 1, 2, m.backorder_id is not null, bool_or(m.type = 'void') desc, 3, 4
 `
 
 type TakenBySameLinesParams struct {
@@ -2086,7 +2348,7 @@ type TakenBySameLinesRow struct {
 	Qty       int32
 }
 
-// What each line of a bill that filled a backorder from one of these lots took of that lot in all, less what was undone. Backorder 0: when the bill came.
+// What each line of a bill that filled a backorder from one of these lots took of that lot in all, less what was undone. Backorder 0: when the bill came. Of what was undone only what customers brought back is left, so those come before the others.
 func (q *Queries) TakenBySameLines(ctx context.Context, arg TakenBySameLinesParams) ([]TakenBySameLinesRow, error) {
 	rows, err := q.db.Query(ctx, takenBySameLines, arg.Shop, arg.Lots)
 	if err != nil {
@@ -2111,6 +2373,30 @@ func (q *Queries) TakenBySameLines(ctx context.Context, arg TakenBySameLinesPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const takenOutAgain = `-- name: TakenOutAgain :one
+select count(*) as lines, count(*) filter (where o.qty > 0) as waits
+from (select distinct m.backorder_id from stock.stock_movement m where m.shop_id = $1::bigint and m.filled_by = any ($2::text[]) and m.type = 'void') v
+  left join stock.backorder_left o on o.shop_id = $1::bigint and o.backorder_id = v.backorder_id
+`
+
+type TakenOutAgainParams struct {
+	Shop int64
+	Refs []string
+}
+
+type TakenOutAgainRow struct {
+	Lines int64
+	Waits int64
+}
+
+// Of the backorders that these requests filled: how many had some of it taken out of its lot again, and how many of those wait now.
+func (q *Queries) TakenOutAgain(ctx context.Context, arg TakenOutAgainParams) (TakenOutAgainRow, error) {
+	row := q.db.QueryRow(ctx, takenOutAgain, arg.Shop, arg.Refs)
+	var i TakenOutAgainRow
+	err := row.Scan(&i.Lines, &i.Waits)
+	return i, err
 }
 
 const undoFills = `-- name: UndoFills :exec
@@ -2164,7 +2450,9 @@ func (q *Queries) WaitAgain(ctx context.Context, arg WaitAgainParams) (int64, er
 
 const waitingFor = `-- name: WaitingFor :many
 select b.id, b.ref, b.product_id, o.qty, b.why, b.sold_at, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box, ((b.sold_at at time zone 'Asia/Bangkok')::date::text)::text as sold_on,
-  coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires
+  coalesce(c.lot_no, '')::text as claimed_no, coalesce(c.exp_date::text, '')::text as claimed_expires,
+  array(select coalesce(l.lot_no, '') || chr(10) || coalesce(l.exp_date::text, '') from stock.stock_movement m join stock.backorder_undo u on u.shop_id = m.shop_id and u.fill_id = m.id join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+    where m.shop_id = b.shop_id and m.backorder_id = b.id)::text[] as undone
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot c on c.shop_id = b.shop_id and c.id = b.claimed_lot and c.product_id = b.product_id
 where b.shop_id = $1::bigint and b.product_id = any ($2::bigint[]) and o.qty > 0 order by b.sold_at, b.id
 `
@@ -2186,9 +2474,10 @@ type WaitingForRow struct {
 	SoldOn         string
 	ClaimedNo      string
 	ClaimedExpires string
+	Undone         []string
 }
 
-// What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. An empty text: not known.
+// What still waits for a lot of these products, what was sold first in front. sold_on is the Thai day, and the claims are of the lot that the seller named, when it is one of the product. undone: the number and the last day of each lot that somebody said it was not. An empty text: not known.
 func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]WaitingForRow, error) {
 	rows, err := q.db.Query(ctx, waitingFor, arg.Shop, arg.Products)
 	if err != nil {
@@ -2210,6 +2499,7 @@ func (q *Queries) WaitingFor(ctx context.Context, arg WaitingForParams) ([]Waiti
 			&i.SoldOn,
 			&i.ClaimedNo,
 			&i.ClaimedExpires,
+			&i.Undone,
 		); err != nil {
 			return nil, err
 		}

@@ -68,9 +68,12 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ManageCash}, Count: sale.CountShiftsKept},
 }
 
+// comparing is how long that may take for the names of them. A test has its own.
+var comparing = catalog.CompareWithin
+
 // fromTill tells of each product, and which of them its address opens. The address has them all, so the page can go on to the next.
 func fromTill(ctx context.Context, r db.Reader) (out report.Listed, err error) {
-	found, err := catalog.ListFromTill(ctx, r, 20)
+	found, err := catalog.ListFromTill(ctx, r, 20, comparing)
 	all, isAway := found.All, false
 	mayPrice, ids := org.CallerOf(ctx).May(org.EditPrices), make([]string, len(all))
 	for i, one := range all {

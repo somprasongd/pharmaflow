@@ -4017,7 +4017,7 @@ export const LotPart = {
 } as const;
 
 /**
- * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From named_other_lot to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
+ * The first of these that is true of every lot that the ones before it leave. merged: the product counts as another one now. not_received: nothing of it is here. only_held: what is here is kept apart or waits to be destroyed. From undone_by_hand to received_after_sale: as LotUnfit, of lots that can be sold. not_enough: there are lots that may be it, and they have too few when what was sold before comes first. fits_now: they have enough
  */
 export type BackorderWhy = typeof BackorderWhy[keyof typeof BackorderWhy];
 
@@ -4026,6 +4026,7 @@ export const BackorderWhy = {
   merged: 'merged',
   not_received: 'not_received',
   only_held: 'only_held',
+  undone_by_hand: 'undone_by_hand',
   named_other_lot: 'named_other_lot',
   named_lot_was_held: 'named_lot_was_held',
   box_day_differs: 'box_day_differs',
@@ -4037,12 +4038,13 @@ export const BackorderWhy = {
 } as const;
 
 /**
- * Why the program does not take a lot by itself. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
+ * Why the program does not take a lot by itself. undone_by_hand: somebody said with undoBackorderFill that it was not this lot, or not one with the same number and last day. named_other_lot: the seller said that it was another lot. named_lot_was_held: they said that it was this one, and it was kept apart when the bill came. box_day_differs: from the day on the box that the seller typed. lot_day_unknown: they typed one, and nobody knows that of the lot. expired_before_sale: it was over on the day of the sale. received_after_sale: it came in on a later day
  */
 export type LotUnfit = typeof LotUnfit[keyof typeof LotUnfit];
 
 
 export const LotUnfit = {
+  undone_by_hand: 'undone_by_hand',
   named_other_lot: 'named_other_lot',
   named_lot_was_held: 'named_lot_was_held',
   box_day_differs: 'box_day_differs',
@@ -4135,7 +4137,7 @@ export interface BackorderFillRequest {
   qty: number;
   /**
      * What the lot had there when they chose it, all of which they accept
-     * @maxItems 5
+     * @maxItems 6
      */
   unfit: LotUnfit[];
 }
@@ -4145,12 +4147,89 @@ export interface BackorderFilled {
   at: string;
 }
 
+/**
+ * The program filled it when this receipt was confirmed
+ */
+export interface BackorderFillReceipt {
+  receiptId: number;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  receiptNo: string | null;
+}
+
+export interface BackorderFillWasUndone {
+  qty: number;
+  at: string;
+  /** Not there: not known */
+  byName?: string;
+  /** false: the receipt of the lot was voided */
+  isByHand: boolean;
+  /** Only for who may adjust stock, and of what was undone by hand */
+  reason?: string;
+}
+
+export interface BackorderFill {
+  id: number;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  /** What was filled then, in the base unit */
+  qty: number;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** Now */
+  isExpired: boolean;
+  soldAt: string;
+  filledAt: string;
+  receipt?: BackorderFillReceipt;
+  /** Who chose the lot. Not there: nobody did, see receipt, or it is not known */
+  byName?: string;
+  bill?: BackorderBill;
+  /** So many undoBackorderFill puts back now. 0: it was undone, or customers brought all of it back into the lot */
+  canUndo: number;
+  /** Where they would go: quarantined when the lot has expired, or all that is left of it is kept apart */
+  undoesTo: LotPart;
+  undone?: BackorderFillWasUndone;
+}
+
+export interface BackorderFillPage {
+  fills: BackorderFill[];
+  /** For before. Not there: this is the last one */
+  next?: number;
+}
+
+export interface BackorderUndoRequest {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+  /** canUndo as they saw it: all of it or nothing */
+  qty: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface BackorderFillUndone {
+  at: string;
+  to: LotPart;
+}
+
 export interface BackorderConflict {
   /** As in Problem */
   code: string;
   /** Thai text for the user */
   message: string;
-  /** Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has */
+  /** Of backorder_filled and fill_undone: what still waits. Of not_enough: what the lot has. Of undo_other: what can be undone */
   available?: number;
   /** Of unfit_other: what the lot has now */
   unfit?: LotUnfit[];
@@ -5113,6 +5192,18 @@ export interface GoodsReceiptSoldBefore {
   toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
+/**
+ * What was sold and still waits for a lot, and nothing but the day of this receipt speaks against its lots. In lines of bills, as it is now. What something else speaks against is not counted: see listBackorders
+ */
+export interface GoodsReceiptToFill {
+  /** So many one request fills, never more than 200 */
+  lines: number;
+  /** Of lines: too little is left for all of it */
+  partly: number;
+  /** So many more are left for the next request */
+  later: number;
+}
+
 export interface GoodsReceiptUnkept {
   productId: number;
   /**
@@ -5169,6 +5260,8 @@ export interface GoodsReceipt {
   lots?: GoodsReceiptLot[];
   /** As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited */
   soldBefore?: GoodsReceiptSoldBefore;
+  /** Not there: it is not confirmed, or voided, or there is nothing that fillSoldFromGoodsReceipt can fill now */
+  toFill?: GoodsReceiptToFill;
   /** As in GoodsReceiptConfirmed */
   unkept?: GoodsReceiptUnkept[];
   voided?: GoodsReceiptVoiding;
@@ -5280,6 +5373,23 @@ export interface GoodsReceiptConfirmed {
   soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
+}
+
+export interface GoodsReceiptFillSold {
+  /** Who asked for it, as in LotMoveRequest */
+  staffId: number;
+}
+
+/**
+ * In lines of bills, as it was right after the request
+ */
+export interface GoodsReceiptSoldFilled {
+  /** Filled by the request, and nothing of them waits any more */
+  closed: number;
+  /** The request filled some of them */
+  partly: number;
+  /** All that still waited of the products of the receipt, whatever the reason, with partly */
+  stillOpen: number;
 }
 
 export interface GoodsReceiptPage {
@@ -5992,6 +6102,16 @@ export type ListBackordersParams = {
    * @maxLength 40
    */
   page?: string;
+};
+
+export type ListBackorderFillsParams = {
+  /**
+   * As in listBackorders
+   * @maxLength 100
+   */
+  q?: string;
+  /** next of the answer before */
+  before?: number;
 };
 
 export type ListSuppliersParams = {

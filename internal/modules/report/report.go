@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -15,6 +16,8 @@ import (
 type Service struct {
 	db      *db.DB
 	sources []Source
+
+	patience, patienceForAll time.Duration
 }
 
 // New takes the sources in the order to show them. The urgent ones come first in any case. It panics
@@ -34,5 +37,12 @@ func New(d *db.DB, sources ...Source) *Service {
 		}
 		return 1
 	}
-	return &Service{d, slices.SortedStableFunc(slices.Values(sources), func(a, b Source) int { return cmp.Compare(first(a), first(b)) })}
+	return &Service{d, slices.SortedStableFunc(slices.Values(sources), func(a, b Source) int { return cmp.Compare(first(a), first(b)) }), patience, patienceForAll}
+}
+
+// Waiting is the service that waits so long for one source and for all of them. It is for tests that are not about the time:
+// a busy machine needs more than a shop waits for.
+func (s Service) Waiting(one, all time.Duration) *Service {
+	s.patience, s.patienceForAll = one, all
+	return &s
 }

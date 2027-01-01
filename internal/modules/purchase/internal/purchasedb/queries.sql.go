@@ -1192,6 +1192,42 @@ func (q *Queries) ReadSupplier(ctx context.Context, id int64) (ReadSupplierRow, 
 	return i, err
 }
 
+const receiptsOfLines = `-- name: ReceiptsOfLines :many
+select l.id, l.receipt_id, r.receipt_no from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+`
+
+type ReceiptsOfLinesParams struct {
+	Shop  int64
+	Lines []int64
+}
+
+type ReceiptsOfLinesRow struct {
+	ID        int64
+	ReceiptID int64
+	ReceiptNo *string
+}
+
+func (q *Queries) ReceiptsOfLines(ctx context.Context, arg ReceiptsOfLinesParams) ([]ReceiptsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, receiptsOfLines, arg.Shop, arg.Lines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReceiptsOfLinesRow
+	for rows.Next() {
+		var i ReceiptsOfLinesRow
+		if err := rows.Scan(&i.ID, &i.ReceiptID, &i.ReceiptNo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const receivedBefore = `-- name: ReceivedBefore :many
 with one as materialized (
   select l.product_id, l.receipt_id, r.confirmed_at, sum((l.qty + l.free_qty)::bigint * l.unit_factor) as qty, array_agg(l.unit_id) as units,

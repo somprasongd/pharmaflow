@@ -297,8 +297,8 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 	return out, err
 }
 
-// addReturn writes a return of b and moves its goods. without: what is in no line of the return, as it has no lot. each is what each of the parts comes to, or nil when nobody knows. missing: as stock.TakeBack. errReused: this shop has a return with this event.
-func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int64, err error) {
+// addReturn writes a return of b and moves its goods. without: what is in no line of the return, as it has no lot. named: those of parts without a lot that came back as of one. each is what each of the parts comes to, or nil when nobody knows. missing: as stock.TakeBack. errReused: this shop has a return with this event.
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64, named ...stock.UnfilledOf) (added saledb.AddReturnRow, missing int64, err error) {
 	q := saledb.New(tx)
 	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
 	added, err = q.AddReturn(ctx, row)
@@ -341,10 +341,15 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 				}
 			}
 		}
+		for _, n := range named {
+			if n.Ref == one.Ref {
+				one.Qty, one.Apart = one.Qty-n.Qty, one.Apart-n.Apart
+			}
+		}
 		if one.Qty > 0 {
 			unfilled = append(unfilled, one)
 		}
 	}
-	missing, err = s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.sale_return:%d", added.ID), moves, unfilled)
+	missing, err = s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.sale_return:%d", added.ID), moves, unfilled, named...)
 	return added, missing, err
 }

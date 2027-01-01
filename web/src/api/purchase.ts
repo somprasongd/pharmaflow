@@ -32,7 +32,9 @@ import type {
   GoodsReceiptConfirmed,
   GoodsReceiptCorrect,
   GoodsReceiptCorrected,
+  GoodsReceiptFillSold,
   GoodsReceiptPage,
+  GoodsReceiptSoldFilled,
   GoodsReceiptStart,
   GoodsReceiptStarted,
   GoodsReceiptState,
@@ -2068,6 +2070,108 @@ export const useVoidGoodsReceipt = <TError = GoodsReceiptVoidConflict | ProblemR
         TContext
       > => {
       return useMutation(getVoidGoodsReceiptMutationOptions(options), queryClient);
+    }
+    export type fillSoldFromGoodsReceiptResponse200 = {
+  data: GoodsReceiptSoldFilled
+  status: 200
+}
+
+export type fillSoldFromGoodsReceiptResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type fillSoldFromGoodsReceiptResponseSuccess = (fillSoldFromGoodsReceiptResponse200) & {
+  headers: Headers;
+};
+export type fillSoldFromGoodsReceiptResponseError = (fillSoldFromGoodsReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export type fillSoldFromGoodsReceiptResponse = (fillSoldFromGoodsReceiptResponseSuccess | fillSoldFromGoodsReceiptResponseError)
+
+export const getFillSoldFromGoodsReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/goods-receipts/${id}/fill-sold`
+}
+
+/**
+ * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and this recorded nothing: nothing_to_fill when nothing is left that this can fill. fill_undone: it was recorded before, and somebody undid some of it since. The message says of how many lines, and how many of those wait now. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
+ * @summary Say that what was sold before the day of a confirmed receipt came from it
+ */
+export const fillSoldFromGoodsReceipt = async (id: number,
+    goodsReceiptFillSold: GoodsReceiptFillSold, options?: RequestInit): Promise<fillSoldFromGoodsReceiptResponse> => {
+
+  const res = await fetch(getFillSoldFromGoodsReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(goodsReceiptFillSold)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: fillSoldFromGoodsReceiptResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as fillSoldFromGoodsReceiptResponse
+}
+
+
+
+
+
+export const getFillSoldFromGoodsReceiptMutationKey = () => ['fillSoldFromGoodsReceipt'] as const;
+
+export const getFillSoldFromGoodsReceiptMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>, TError,FillSoldFromGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>, TError,FillSoldFromGoodsReceiptMutationVariables, TContext> => {
+
+const mutationKey = getFillSoldFromGoodsReceiptMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>, FillSoldFromGoodsReceiptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  fillSoldFromGoodsReceipt(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FillSoldFromGoodsReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>>
+    export type FillSoldFromGoodsReceiptMutationBody = GoodsReceiptFillSold
+    export type FillSoldFromGoodsReceiptMutationError = ProblemResponse
+    export type FillSoldFromGoodsReceiptMutationVariables = {id: number;data: GoodsReceiptFillSold}
+
+    /**
+ * Fills what toFill of the receipt counts, as it is now and not as the page showed it. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 409, and this recorded nothing: nothing_to_fill when nothing is left that this can fill. fill_undone: it was recorded before, and somebody undid some of it since. The message says of how many lines, and how many of those wait now. receipt_draft. receipt_voided, also when it was voided after this request, which undid what it filled. request_reused: the key is of another receipt. asked_before: staffId is not who works here now, and nothing was recorded with this key
+ * @summary Say that what was sold before the day of a confirmed receipt came from it
+ */
+export const useFillSoldFromGoodsReceipt = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>, TError,FillSoldFromGoodsReceiptMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof fillSoldFromGoodsReceipt>>,
+        TError,
+        FillSoldFromGoodsReceiptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFillSoldFromGoodsReceiptMutationOptions(options), queryClient);
     }
     export type correctGoodsReceiptResponse200 = {
   data: GoodsReceiptCorrected

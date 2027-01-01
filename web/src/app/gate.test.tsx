@@ -3,7 +3,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, StrictMode, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Me } from '@/api/api.gen.schemas'
-import { choose, click, find, mount, press } from '@/ui/testing'
+import { choose, click, find, mount, press, until } from '@/ui/testing'
 import { Devices } from '@/features/org/devices'
 import { Gate } from './gate'
 import { Program } from './program'
@@ -718,6 +718,5 @@ test('SYS-03/S111 while nobody knows yet the form is there', async () => {
   await open(signedOut)
   expect(title()).toBe('เข้าใช้ร้าน')
   answer()
-  await settle()
-  expect(title()).toBe('ยังไม่มีร้านในเซิร์ฟเวอร์นี้')
+  await until(() => expect(title()).toBe('ยังไม่มีร้านในเซิร์ฟเวอร์นี้'))
 })
