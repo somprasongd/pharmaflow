@@ -2262,7 +2262,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/vnd.pharmaflow.bill+json: { schema: { type: string, format: binary, description: "JSON with every name that test/cases/sent-bill.json has. A bill that was made before there were payments and rounding has cash in place of them, with amount, tendered and change. null for what is not known, but a bill without its no, soldAt, rulesVersion, or the product, name, unit, unitName, factor, qty or from of a line, or the lot or qty of one in hand, is only kept and not recorded. At most 1000 lines, lots, payments and newProducts together, and 1000 letters in a text. The bill may also have approvals, as next to it in that file: at most 10, each with the event of POST /api/device/events that had the PIN, staff, gates (4, 6, 7 or 15, each once: those of the ones in content for which it still holds), and content, the text whose SHA-256 is the contentHash of that event. [] says that nobody approved anything. An approval that has another field, or cannot be read, does not count, and its content is not kept. The bill may also have checked, as in that file: lines, one for each of the bill and null for what cannot have an ingredient, with gates, those of 5, 6, 7, 8, 25 and 26 that the rules of the device could look at for this product, each once, and known, how many ingredients it knew to be in it (at most 99), and asked, which is all, some or none of the history of who takes the drugs. It has no other field, or nothing of it counts and none of it is kept. The bill may also have inDate, as in that file: by, who said that what was in hand had not expired, and lines, the lines of the bill that could not have been sold without that, from 1, each once. Without such a line it is not there. It has no other field, or nothing of it counts and none of it is kept. The bill may also have newProducts, as in that file: each product that somebody added at the till and that a line sells, in every bill that sells it. It is no drug, unless it has drug, as newDrug in that file: class, by and at, who said when that it is one of that legal class. drug may have proof, as newDrugProof there: the event of POST /api/device/events that had their PIN, and content, the text whose SHA-256 is the contentHash of that event, with newProduct, name, unit, barcode, class, by and at just as in this product and no other field. The same proof goes with every bill that sells it. The class counts as confirmed only when that PIN was right and they might say so then. A content that says anything else is not kept. The server adds it with the bill, once for this device and its id, and the line names that id in newProduct. When it cannot be added the bill is recorded without it, and people have to look at it. Never a PIN, or what a customer answered" } }
+          application/vnd.pharmaflow.bill+json: { schema: { type: string, format: binary, description: "JSON with every name that test/cases/sent-bill.json has. A bill that was made before there were payments and rounding has cash in place of them, with amount, tendered and change. null for what is not known, but a bill without its no, soldAt, rulesVersion, or the product, name, unit, unitName, factor, qty or from of a line, or the lot or qty of one in hand, is only kept and not recorded. At most 1000 lines, lots, payments and newProducts together, and 1000 letters in a text. The bill may also have approvals, as next to it in that file: at most 10, each with the event of POST /api/device/events that had the PIN, staff, gates (4, 6, 7 or 15, each once: those of the ones in content for which it still holds), and content, the text whose SHA-256 is the contentHash of that event. [] says that nobody approved anything. An approval that has another field, or cannot be read, does not count, and its content is not kept. The bill may also have checked, as in that file: lines, one for each of the bill and null for what cannot have an ingredient, with gates, those of 5, 6, 7, 8, 25 and 26 that the rules of the device could look at for this product, each once, and known, how many ingredients it knew to be in it (at most 99), and asked, which is all, some or none of the history of who takes the drugs. It has no other field, or nothing of it counts and none of it is kept. The bill may also have inDate, as in that file: by, who said that what was in hand had not expired, and lines, the lines of the bill that could not have been sold without that, from 1, each once. Without such a line it is not there. It has no other field, or nothing of it counts and none of it is kept. The bill may also have newProducts, as in that file: each product that somebody added at the till and that a line sells, in every bill that sells it. It is no drug, unless it has drug, as newDrug in that file: class, by and at, who said when that it is one of that legal class. drug may have proof, as newDrugProof there: the event of POST /api/device/events that had their PIN, and content, the text whose SHA-256 is the contentHash of that event, with newProduct, name, unit, barcode, class, by and at just as in this product and no other field. The same proof goes with every bill that sells it. The class counts as confirmed only when that PIN was right and they might say so then. A content that says anything else is not kept. The server adds it with the bill, once for this device and its id, and the line names that id in newProduct. When it cannot be added the bill is recorded without it, and people have to look at it. Next to all of that there may be reasons, as in that file: why somebody went past gate 6 or 7, at most 10, each with event, the same as of its approval, gates, and either code, one of those that are ready, or text, at most 200 letters, and null for the other. It is taken out before the bill is kept or compared, and is no part of it. What cannot be read of it is not kept, and is no reason to look at the bill. Never a PIN, or what a customer answered" } }
       responses:
         "200":
           description: The server has it
@@ -2380,6 +2380,23 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillLabels" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/bills/{id}/gate-reasons:
+    get:
+      tags: [sale]
+      operationId: getGateReasons
+      x-permission: view-health
+      summary: Why a pharmacist went past a gate about the health of the patient in one bill
+      description: "Health data. 404 as in getBill. When there is any in the answer, the trace says who looked, and not what it said"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: As the device sent them, the first one first. Empty when hasGateReasons of the bill is not true
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GateReasons" }
         default:
           $ref: "#/components/responses/Problem"
   /api/label-prints:
@@ -3322,6 +3339,22 @@ components:
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
         reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
+        hasGateReasons: { type: boolean, description: "Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did" }
+    GateReasons:
+      type: object
+      required: [reasons]
+      properties:
+        reasons: { type: array, items: { $ref: "#/components/schemas/GateReason" } }
+    GateReason:
+      type: object
+      required: [gates, staffId, staffName, code, text, isLate]
+      properties:
+        gates: { type: array, items: { type: integer, format: int32 }, description: "6: an allergy. 7: drugs that must not be taken together, or one that this patient must not take. Empty: it could not be read" }
+        staffId: { type: [integer, "null"], format: int64, description: "Who approved, as the bill says. Null: not known" }
+        staffName: { type: [string, "null"] }
+        code: { type: [string, "null"], description: "One of the reasons that are ready. Null: it was typed, or could not be read" }
+        text: { type: [string, "null"], description: "As somebody typed it. Null with code null: something came, and could not be read" }
+        isLate: { type: boolean, description: "true: it came after the bill, with something else that has the same event" }
     BillLine:
       type: object
       description: "Null: not known"

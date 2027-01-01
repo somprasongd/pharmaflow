@@ -29,8 +29,8 @@ const lock = 'pharmaflow-send-bills'
 type Answer = { is: 'sent'; isThere: boolean; serverId?: number } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
-async function send({ id, series, seq, soldWith, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
-  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }), clock: thaiTime(Date.now()) }), { ...sentAs(content), cache: 'no-store', signal })
+async function send({ id, series, seq, soldWith, content, reasons }: KeptBill, signal: AbortSignal): Promise<Answer> {
+  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }), clock: thaiTime(Date.now()) }), { ...sentAs(reasons ? { ...content, reasons } : content), cache: 'no-store', signal })
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
   const serverId = isObject(data) && isWhole(data.billId, 1) ? data.billId : undefined
   if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same', ...(serverId !== undefined && { serverId }) }

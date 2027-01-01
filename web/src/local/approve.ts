@@ -1,5 +1,5 @@
 import { isPharmacistHere, wholeOf, whyLost, type Approval, type Finding, type Lost, type Seal } from '@pharmaflow/rules'
-import { approvedText, isInTime, type Proof, type Proven, type ToApprove } from './approval'
+import { approvedText, gatesWithReason, isInTime, type Proof, type Proven, type ToApprove } from './approval'
 import type { Around, Cart } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import type { TriedToApprove } from './unlock-store'
@@ -39,12 +39,11 @@ export function withPins<Its extends Around>(around: Its, pins: Readonly<Record<
   return { ...around, person: { ...person, sellerPinAt: mine } }
 }
 
-/** Whoever goes past what a drug may do to the person who takes it says why: an allergy, or two that must not be taken together. */
-export const gatesWithReason: readonly number[] = [6, 7]
+export { gatesWithReason }
 /** What a pharmacist confirms. */
 export const gatesOfDrugs: readonly number[] = [4, ...gatesWithReason, 8]
 
-/** The same as in the rules (isText): not only spaces. Of health too: it stays with the approval, and is never kept or logged. */
+/** The same as in the rules (isText): not only spaces. Of health too: it stays with the approval until the bill is sold, goes to the server next to it, and is never logged. */
 export const isReason = (words: string) => /[^\s\p{C}]/u.test(words)
 
 /** What comes of the PIN of this person. approval null: the bill would not be as it was seen. */
