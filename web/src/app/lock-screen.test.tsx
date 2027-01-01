@@ -908,11 +908,11 @@ test('SYS-04/S52 whoever cannot leave as this device has no numbers hears that i
   await see('จึงเก็บการออกเวรไม่ได้')
   expect([text().includes('เก็บการยืนยัน'), (await duties()).length]).toEqual([false, 1])
 })
+const waits = () => ['ไม่มีเภสัชกรลงเวร', 'รอคนอนุญาต', 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว'].map((words) => panel().includes(words))
 test('SYS-04/S34 SYS-04/S72 one PIN on the panel puts the pharmacist on duty and confirms the bill', async () => {
   await withPharmacist()
   await scan(codeOf(10))
   await looks()
-  const waits = () => ['ไม่มีเภสัชกรลงเวร', 'รอคนอนุญาต', 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว'].map((words) => panel().includes(words))
   expect(waits()).toEqual([true, true, false])
   await push(given)
   await pass(750)
