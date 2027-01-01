@@ -55,15 +55,18 @@ func unfits(b stockdb.WaitingForRow, l stockdb.LotsToFillRow) (all []Unfit) {
 	return all
 }
 
+// fits is for what fills by itself.
+func fits(all []Unfit) bool { return len(all) == 0 }
+
 // share gives what waits the lots that may be it, as FillReceived says.
-func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, give func(backorder, lot int64, qty int32)) {
+func share(waiting []stockdb.WaitingForRow, lots []stockdb.LotsToFillRow, may func([]Unfit) bool, give func(backorder, lot int64, qty int32)) {
 	of, left := map[int64][]stockdb.LotsToFillRow{}, map[int64]int32{} // by product, so that a long receipt is not read again for each
 	for _, l := range lots {
 		of[l.ProductID], left[l.ID] = append(of[l.ProductID], l), l.Qty
 	}
 	for _, b := range waiting {
 		for _, l := range of[b.ProductID] {
-			if some := min(b.Qty, left[l.ID]); some > 0 && unfit(b, l) == "" {
+			if some := min(b.Qty, left[l.ID]); some > 0 && may(unfits(b, l)) {
 				b.Qty, left[l.ID] = b.Qty-some, left[l.ID]-some
 				give(b.ID, l.ID, some)
 			}
@@ -90,7 +93,7 @@ func (s *Service) FillReceived(ctx context.Context, tx *db.Tx, products []int64,
 		return err
 	}
 	fills := stockdb.AddFillsParams{Shop: shop, By: by(tx)}
-	share(waiting, lots, func(backorder, lot int64, qty int32) {
+	share(waiting, lots, fits, func(backorder, lot int64, qty int32) {
 		fills.Lots, fills.Backorders, fills.Quantities = append(fills.Lots, lot), append(fills.Backorders, backorder), append(fills.Quantities, qty)
 	})
 	if len(fills.Lots) == 0 {
