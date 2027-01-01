@@ -198,6 +198,16 @@ func showUnkept(ctx context.Context, r db.Reader, id int64) (out []purchaseapi.G
 	return out, err
 }
 
+// ReceiptsOf is for the module of the stock (stock.Receipts), which shows what the program filled when a receipt was confirmed.
+func ReceiptsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock.CameWith, error) {
+	rows, err := purchasedb.New(r).ReceiptsOfLines(ctx, purchasedb.ReceiptsOfLinesParams{Shop: r.Actor().Shop, Lines: lines})
+	all := map[int64]stock.CameWith{}
+	for _, row := range rows {
+		all[row.ID] = stock.CameWith{ID: row.ReceiptID, No: row.ReceiptNo}
+	}
+	return all, err
+}
+
 // KeptFrom is for the module of the stock (stock.Sources), which shows why goods were kept apart before their receipt was corrected. It places them
 // once more as confirmReceipt did: nothing that this looks at changes after that. It asks the same few times however many receipts there are.
 func KeptFrom(ctx context.Context, r db.Reader, lines []int64) (map[stock.Place]stock.Source, error) {
