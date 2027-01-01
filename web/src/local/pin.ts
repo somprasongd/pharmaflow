@@ -24,6 +24,8 @@ export type SealedFor = { deviceId: number; eventId: string } & (
   /** contentHash is SHA-256 of the very bytes that were approved. With other bytes the seal does not open, nor with the place in the order: the server knows of none
    *  when it opens it, and would say that the PIN is wrong. */
   | { kind: 'approve'; deviceSeq?: null; contentHash: Bytes }
+  /** One PIN for an approval and a duty: for all that the two are sealed for. */
+  | { kind: 'duty_approve'; deviceSeq: number; contentHash: Bytes }
 )
 
 // HPKE (RFC 9180) in base mode for one message, with these three: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM.
@@ -46,7 +48,7 @@ const expand = async (suite: Bytes, key: Bytes, label: string, info: Bytes, size
 
 /** Gives base64: the key made for this one seal, and then the PIN, which only the server can read and only for this. */
 export async function sealPin(key: PinKey, use: SealedFor, pin: string) {
-  if ((use.contentHash?.length ?? 0) !== (use.kind === 'approve' ? 32 : 0)) throw new Error('pin: an approval needs the hash of what is approved, and nothing else has one')
+  if ((use.contentHash?.length ?? 0) !== (use.kind === 'approve' || use.kind === 'duty_approve' ? 32 : 0)) throw new Error('pin: an approval needs the hash of what is approved, and nothing else has one')
   const theirs = bytes(key.publicKey)
   const to = await crypto.subtle.importKey('raw', theirs, P256, false, [])
   const mine = await crypto.subtle.generateKey(P256, false, ['deriveBits'])

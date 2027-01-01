@@ -477,6 +477,46 @@ test.each([[{ status: 200, body: { results: ['ok', 'cannot_check'] } }, []], ['n
   const both = ['sealed 1', 'sealed 2']
   expect([screens, sent.lastIndexOf(eventsUrl) < sent.indexOf('/api/device/sign-out')]).toEqual([[both, both], true])
 })
+const reasons = [{ event: 'made-up', gates: [6], code: null, text: 'เหตุผลสมมติ' }]
+const box = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const boxIs = (check: () => void) => until(async () => { await act(async () => {}); check() })
+test('BIL-01/S277 BIL-01/S278 the box to leave the shop account tries the bills once more, and tells only of those that are left', async () => {
+  const db = await bills(1, 2)
+  await db.table('bills').update('made-up-2', { reasons })
+  await open(locked)
+  const tried = (seq: number) => sent.filter((path) => path === url(seq)).length
+  await until(() => expect(tried(1)).toBeGreaterThan(0))
+  await act(settled)
+  const before = tried(1)
+  replies[url(1)] = { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } }
+  await push('ออกจากบัญชีร้าน')
+  await boxIs(() => { expect(box()).toContain('มีบิล 1 ใบที่ยังไม่ถึงเซิร์ฟเวอร์'); expect(box()).not.toContain('กำลังลองส่ง') })
+  expect(tried(1)).toBe(before + 1)
+  expect(box()).toContain('เหตุผลของเภสัชกรในบิล 1 ใบจะหายไป')
+  await db.table('bills').update('made-up-2', { reasons: undefined })
+  await boxIs(() => expect(box()).not.toContain('เหตุผลของเภสัชกร'))
+  expect(box()).toContain('บิลยังอยู่ในเบราว์เซอร์นี้')
+  await db.table('bills').update('made-up-2', { state: 'sent' })
+  await boxIs(() => expect(box()).not.toContain('มีบิล'))
+})
+test('BIL-01/S279 without an answer whoever leaves does not wait for the bills, and only the reasons go', async () => {
+  const db = await bills(1)
+  await db.table('bills').update('made-up-1', { reasons })
+  holds[url(1)] = new Promise(() => {})
+  await open(locked)
+  await leave({ status: 204 }, signedOut)
+  await isCleared()
+  expect(await db.table('bills').get('made-up-1')).toMatchObject({ state: 'waiting', seq: 1 })
+  expect(await db.table('bills').get('made-up-1')).not.toHaveProperty('reasons')
+})
+test('BIL-01/S278 a browser whose bills cannot be read does not say that there are none', async () => {
+  await open(locked)
+  const real = IDBObjectStore.prototype.count
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'count').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'bills') throw new DOMException('', 'UnknownError'); return real.apply(this, its) })
+  onTestFinished(() => broken.mockRestore())
+  await push('ออกจากบัญชีร้าน')
+  await boxIs(() => expect(box()).toContain('ไม่ทราบว่ามีบิลที่ยังไม่ถึงเซิร์ฟเวอร์หรือไม่'))
+})
 test('OFF-01/S164 it finds out by itself that the server was restored, when nobody had to sign in, and asks nothing without bills', async () => {
   const db = await restored()
   await db.table('bills').toCollection().modify({ state: 'sent', sentAt: 1 })
