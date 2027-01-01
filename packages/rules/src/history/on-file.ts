@@ -39,7 +39,9 @@ export function asIfAnswered(bill: SaleBill, topic: FileTopic, today: string): F
     const { on, answer } = (isObject(each) ? each : {}) as Record<string, unknown>
     const day = isDay(on) ? (on as string) : null
     // What cannot be read is no answer, and not one that nobody asked for. Of allergies it may hide one, so it counts as one that nobody can compare.
-    const its = topic === 'allergies' && !isAnswer(topic, answer) ? { is: 'yes', these: [] } : (answer ?? {})
+    // With a yes the gates do that by themselves, and still tell what of it can be read.
+    const isYes = isObject(answer) && (answer as Record<string, unknown>).is === 'yes'
+    const its = topic === 'allergies' && !isYes && !isAnswer(topic, answer) ? { is: 'yes', these: [] } : (answer ?? {})
     return { on: day, isOld: isOld(day, today), bill: { ...bill, answers: { ...bill.answers, [topic]: its } } }
   }).toSorted((a, b) => ((a.on ?? '') < (b.on ?? '') ? 1 : (a.on ?? '') > (b.on ?? '') ? -1 : 0))
 }
