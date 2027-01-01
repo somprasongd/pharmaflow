@@ -120,6 +120,14 @@ func TestReceiptsThroughHTTP(t *testing.T) {
 			t.Errorf("%s: the assistant got costs: %s", step.scenario, body)
 		}
 	}
+	// Something of the lot of receipt 3 filled what line 1 of a made-up bill sold before.
+	exec(`insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) values (1, 'sale.sale_line:1', 1, 2, 'short', now());
+		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select shop_id, lot_id, status, -2, 'sale', 'sale.sale_line:1', 1, ref from stock.stock_movement where type = 'receive' and lot_id = 1`)
+	for _, step := range []struct{ method, want string }{{"GET", `"canVoid":true,"prices":[],"short":[],"waitAgain":1`}, {"POST", `"waitAgain":1`}} {
+		if status, body := c.send(t, at(1, boss, ""), step.method, "/api/goods-receipts/3/void", `{"reason":"สมมติ"}`); status != http.StatusOK || !strings.Contains(body, step.want) {
+			t.Errorf("BUY-04/S61 %s: %d %s", step.method, status, body)
+		}
+	}
 	for _, path := range []string{list, one + "/change", one + "/discard", one + "/confirm"} {
 		for who, want := range map[int64]int{seller: http.StatusForbidden, 0: http.StatusUnauthorized} {
 			if status, body := c.send(t, at(1, who, firstKey), "POST", path, "{}"); status != want {

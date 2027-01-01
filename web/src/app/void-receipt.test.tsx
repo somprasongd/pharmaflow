@@ -13,6 +13,8 @@ let receipts: GoodsReceipt[]
 let short: GoodsReceiptShortLine[]
 /** What the receipt set the shop asks for since. */
 let prices: GoodsReceiptSetPrice[]
+/** How many of what was sold before the goods came in wait again when somebody voids it now. */
+let waitAgain: number | undefined
 /** Instead of what the server would say, once each. after: it does it all the same. */
 let replies: Record<string, (Reply | { after: Reply } | Promise<Reply>)[]>
 let sent: { path: string; key: string | null; body: { reason?: string } }[]
@@ -38,12 +40,12 @@ function answer(method: string, url: URL, reason?: string): Reply {
   const [, id, what] = /^\/api\/goods-receipts\/(\d+)\/?(\w*)/.exec(url.pathname) ?? []
   const it = receipts.find((each) => `${each.id}` === id)
   if (it && !what) return { status: 200, body: it }
-  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices } }
+  if (it && method === 'GET') return it.voided ? refuse('receipt_voided') : { status: 200, body: { canVoid: short.length === 0, short, prices, waitAgain } }
   if (it) {
     if (!it.voided && short.length) return refuse('goods_gone', 409, { short })
     const isAgain = !!it.voided
     if (isAgain && reason && it.voided?.reason !== reason) return refuse('receipt_voided')
-    if (!isAgain) Object.assign(it, { status: 'voided', voided: { ...voided, reason } })
+    if (!isAgain) Object.assign(it, { status: 'voided', voided: { ...voided, reason, waitAgain } })
     if (what === 'void') return { status: 200, body: { isAgain, voided: it.voided, prices } }
     const isNew = !it.replacedBy
     const draft = it.replacedBy ?? linkOf(replaced(it))
@@ -61,6 +63,7 @@ beforeEach(() => {
   receipts = [one(1)]
   short = []
   prices = []
+  waitAgain = undefined
   replies = {}
   sent = []
   shopRate = 700
@@ -160,13 +163,35 @@ test.each(['when it opens', 'when it is sent'])('BUY-05/S27 goods that are gone,
   expect(button(correctIt)).toBeDefined()
 })
 
-test('BUY-04/S24 of a line that is short it says what was sold before the goods came in', async () => {
-  short = [{ ...lacks, soldBefore: 20 }, { ...lacks, line: 0, productId: 1 }]
+test('BUY-04/S24 of a line that is short it says only what is short', async () => {
+  short = [lacks]
   await open('/stock/receipts?receipt=1')
   await push('ยกเลิกใบ')
-  const [first, second] = [...dialog()!.querySelectorAll('[role=alert] li')].map((each) => each.textContent)
-  expect(first).toContain('ขาด 2 กล่อง 3 เม็ด (23 เม็ด) · ตอนรับเข้าตัดให้ของที่ขายไปก่อนแล้ว 2 กล่อง (20 เม็ด)')
-  expect(second).not.toContain('ขายไปก่อน')
+  expect(dialog()!.querySelector('[role=alert] li')!.textContent).toBe('2. Made-up 2 1 สมมติ · Lot MADE-UP 2 · ขาด 2 กล่อง 3 เม็ด (23 เม็ด)')
+  expect(dialog()?.textContent).not.toContain('ค้างรับเข้า')
+})
+
+test('BUY-04/S61 BUY-04/S64 in the same dialog it says how many wait again, and after it how many did', async () => {
+  const soldBefore = { closed: 2, stillOpen: 3, partly: 1 }
+  receipts = [one(1, { soldBefore }), one(2, { soldBefore })]
+  waitAgain = 3
+  await open('/stock/receipts?receipt=1')
+  await begin('ยกเลิกใบ')
+  expect(dialog()?.textContent).toContain('ตอนนี้จะมี 3 รายการกลับไปค้างรับเข้า')
+  waitAgain = 2 // a customer brought some back meanwhile
+  await push(voidIt)
+  expect([dialog(), sent.length]).toEqual([null, 1])
+  for (const said of ['ยกเลิกใบแล้ว ของออกจากสต็อก 2 บรรทัด · ของที่ขายไปก่อนรับเข้า 2 รายการกลับไปค้างรับเข้า', 'ใบนี้ตัดให้ของที่ค้างรับเข้า 3 รายการ · ตอนยกเลิกใบ กลับไปค้าง 2 รายการ']) expect(main()).toContain(said)
+
+  await act(async () => { at('/stock/receipts?receipt=2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await settle()
+  waitAgain = undefined
+  await begin('แก้ใบ')
+  expect(dialog()?.textContent).not.toContain('ค้างรับเข้า')
+  waitAgain = 1
+  await push(correctIt)
+  await settle()
+  expect(main()).toContain('ตอนยกเลิกใบเดิม 1 รายการกลับไปค้างรับเข้า')
 })
 
 test.each([

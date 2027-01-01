@@ -83,6 +83,8 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 			at = slices.IndexFunc(l.lots, func(lot returnableLot) bool { return lot.Lot == *a.LotId })
 			if at < 0 && *a.LotId == 0 { // it had one when somebody asked
 				return nil, conflict(a.Line, returnedTooMany, nothingWaits)
+			} else if at < 0 && l.lacks > 0 { // that receipt was voided since
+				return nil, conflict(a.Line, returnedTooMany, lotsChanged)
 			}
 		case len(l.lots) == 1 && l.lacks == 0:
 			at = 0
@@ -260,6 +262,11 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if err := b.lockSellable(ctx, tx, parts); err != nil {
 			return err
 		}
+		if b, err = b.locked(ctx, tx, bill); err != nil {
+			return err
+		} else if parts, err = b.partsOf(in.Lines); err != nil { // it was right a moment ago
+			return conflict(0, returnedTooMany, lotsChanged)
+		}
 		total, each := b.comesTo(parts)
 		up, cash := in.AmountSatang-total, int64(0)
 		for _, p := range in.Payments { // paysBack refuses those that are too much to add
@@ -291,7 +298,7 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 }
 
 // addReturn writes a return of b and moves its goods. without: what is in no line of the return, as it has no lot. each is what each of the parts comes to, or nil when nobody knows. missing: as stock.TakeBack. errReused: this shop has a return with this event.
-func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int32, err error) {
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int64, err error) {
 	q := saledb.New(tx)
 	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
 	added, err = q.AddReturn(ctx, row)

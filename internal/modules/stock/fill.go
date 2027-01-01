@@ -112,32 +112,42 @@ func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int
 	}
 	lots, err := q.LotsCameSince(ctx, stockdb.LotsCameSinceParams{Shop: shop, Products: products, Since: back[0].CreatedAt})
 	type said struct {
-		voided, qty int64
-		of          *stockdb.CameBackApartRow
+		lot *stockdb.LotsCameSinceRow
+		of  *stockdb.CameBackApartRow
+		qty int64
+	}
+	// It came back before the lot did, and the lot was in the shop by the day of the sale.
+	fits := func(l *stockdb.LotsCameSinceRow, b *stockdb.CameBackApartRow) bool {
+		return b.ProductID == l.ProductID && !b.CreatedAt.Time.After(l.CreatedAt.Time) && l.ReceivedOn <= b.SoldOn
 	}
 	// What was sold first is for the fewest documents, so it goes first: whatever came back first, no later one is left with goods that it cannot speak for.
 	slices.SortStableFunc(back, func(a, b stockdb.CameBackApartRow) int { return strings.Compare(a.SoldOn, b.SoldOn) })
-	all, open := map[int64]int64{}, []said{} // open: what a lot said that is voided later
-	for _, l := range lots {
-		open = slices.DeleteFunc(open, func(s said) bool {
-			if s.voided > l.Came {
-				return false
+	all, now := map[int64]int64{}, []said{} // now: what each lot said, until it is voided
+	for n := range lots {
+		l, isFree := &lots[n], false
+		now = slices.DeleteFunc(now, func(s said) bool {
+			isOver := s.lot.Voided > 0 && s.lot.Voided < l.Came
+			if isOver {
+				s.of.Qty, isFree = s.of.Qty+s.qty, true
 			}
-			s.of.Qty += s.qty
-			return true
+			return isOver
 		})
+		for i := 0; isFree && i < len(back); i++ { // the others say as many as before, but of what was sold first, which a later lot may not fit
+			for j := range now {
+				s, b := now[j], &back[i]
+				if some := min(b.Qty, s.qty); some > 0 && b.SoldOn < s.of.SoldOn && fits(s.lot, b) {
+					b.Qty, s.of.Qty, now[j].qty = b.Qty-some, s.of.Qty+some, s.qty-some
+					now = append(now, said{s.lot, b, some})
+				}
+			}
+		}
 		for i := range back {
 			b := &back[i]
-			some := min(b.Qty, l.Qty)
-			if some <= 0 || b.ProductID != l.ProductID || b.CreatedAt.Time.After(l.CreatedAt.Time) || l.ReceivedOn > b.SoldOn { // it came into the shop after the sale
-				continue
-			}
-			b.Qty, l.Qty = b.Qty-some, l.Qty-some
-			if l.Voided > 0 {
-				open = append(open, said{l.Voided, some, b})
-			}
-			if slices.Contains(refs, l.Ref) {
-				all[l.ProductID] += some
+			if some := min(b.Qty, l.Qty); some > 0 && fits(l, b) {
+				b.Qty, l.Qty, now = b.Qty-some, l.Qty-some, append(now, said{l, b, some})
+				if slices.Contains(refs, l.Ref) {
+					all[l.ProductID] += some
+				}
 			}
 		}
 	}
@@ -154,14 +164,4 @@ type Filled struct {
 func FilledAtReceipt(ctx context.Context, r db.Reader, refs []string, others []int64) (Filled, error) {
 	n, err := stockdb.New(r).FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: r.Actor().Shop, Refs: refs, Others: others})
 	return Filled(n), err
-}
-
-// SoldBefore says how many of what these lines brought in were sold before that, by Receipt.Ref. A line without any has no entry.
-func SoldBefore(ctx context.Context, r db.Reader, refs []string) (map[string]int64, error) {
-	rows, err := stockdb.New(r).SoldBefore(ctx, stockdb.SoldBeforeParams{Shop: r.Actor().Shop, Refs: refs})
-	all := map[string]int64{}
-	for _, row := range rows {
-		all[row.Ref] = row.Qty
-	}
-	return all, err
 }

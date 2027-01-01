@@ -8,9 +8,9 @@ import (
 )
 
 // VoidReceived takes out again all that these lines of documents brought in, from wherever in the shop it is now: also what
-// is kept apart or waits to be destroyed. With a *ShortError nothing was moved. A line that is voided already moves nothing.
+// is kept apart or waits to be destroyed. What filled backorders from their lots is undone first, and waits again. With a *ShortError nothing was moved. A line that is voided already moves nothing.
 func (s *Service) VoidReceived(ctx context.Context, tx *db.Tx, refs []string, reason string) error {
-	b, err := broughtIn(ctx, tx, refs) // a line never gets another lot, so this may be read before the locks
+	b, err := s.broughtIn(ctx, tx, refs) // a line never gets another lot, so this may be read before the locks
 	if err != nil {
 		return err
 	}
@@ -20,10 +20,12 @@ func (s *Service) VoidReceived(ctx context.Context, tx *db.Tx, refs []string, re
 	if err := stockdb.New(tx).LockLots(ctx, stockdb.LockLotsParams{Shop: tx.Actor().Shop, Lots: b.lots}); err != nil {
 		return err
 	}
-	if b, err = broughtIn(ctx, tx, refs); err != nil {
+	if b, err = s.broughtIn(ctx, tx, refs); err != nil {
 		return err
 	} else if len(b.short) > 0 {
 		return &ShortError{b.short}
+	} else if err := s.unfill(ctx, tx, b.filled, reason); err != nil {
+		return err
 	}
 	for _, ref := range refs {
 		if err := write(ctx, tx, line{ref, Void}, &reason, b.back[ref]); err != nil {
@@ -33,20 +35,25 @@ func (s *Service) VoidReceived(ctx context.Context, tx *db.Tx, refs []string, re
 	return nil
 }
 
-// Missing is what VoidReceived would lack now. Nothing: it would go through.
-func Missing(ctx context.Context, r db.Reader, refs []string) ([]Short, error) {
-	b, err := broughtIn(ctx, r, refs)
-	return b.short, err
+// Voiding is what VoidReceived would lack now, and how many backorders would wait again. Nothing short: it would go through.
+func (s *Service) Voiding(ctx context.Context, r db.Reader, refs []string) (short []Short, waitAgain int, err error) {
+	b, err := s.broughtIn(ctx, r, refs)
+	backorders := map[int64]bool{}
+	for _, u := range b.filled {
+		backorders[u.backorder] = true
+	}
+	return b.short, len(backorders), err
 }
 
 // brought is what lines of documents brought in, and how it can go out again.
 type brought struct {
 	products, lots []int64
 	back           map[string][]moved
+	filled         []unfill // comes back into the lots first
 	short          []Short
 }
 
-func broughtIn(ctx context.Context, r db.Reader, refs []string) (b brought, err error) {
+func (s *Service) broughtIn(ctx context.Context, r db.Reader, refs []string) (b brought, err error) {
 	q, shop := stockdb.New(r), r.Actor().Shop
 	rows, err := q.MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: shop, Refs: refs})
 	if err != nil {
@@ -68,6 +75,12 @@ func broughtIn(ctx context.Context, r db.Reader, refs []string) (b brought, err 
 	left := map[moved]int32{} // by lot and status
 	for _, one := range balances {
 		left[moved{lot: one.LotID, status: Status(one.Status)}] = one.Qty
+	}
+	if b.filled, err = s.canUnfill(ctx, r, b.lots); err != nil {
+		return b, err
+	}
+	for _, u := range b.filled {
+		left[moved{lot: u.lot, status: Sellable}] += u.qty
 	}
 	b.back = map[string][]moved{}
 	for _, ref := range refs {

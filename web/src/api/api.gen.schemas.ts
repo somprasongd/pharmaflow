@@ -4968,6 +4968,8 @@ export interface GoodsReceiptVoiding {
      */
   by: string | null;
   reason: string;
+  /** How many things that were sold before the goods came in waited for goods again right then. It stays the same, whatever comes in later. Not there: none */
+  waitAgain?: number;
 }
 
 /**
@@ -4995,7 +4997,7 @@ export interface GoodsReceipt {
   details: GoodsReceiptDetails;
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
-  /** Not there: it is not confirmed, or voided, or nothing of these products waited */
+  /** As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited */
   soldBefore?: GoodsReceiptSoldBefore;
   /** As in GoodsReceiptConfirmed */
   unkept?: GoodsReceiptUnkept[];
@@ -5075,15 +5077,16 @@ export interface GoodsReceiptShortLine {
   lotNo: string | null;
   /** In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets */
   missing: number;
-  /** In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing */
-  soldBefore?: number;
   unit: GoodsReceiptUnit;
 }
 
 export interface GoodsReceiptVoidPreview {
   /** false: short is not empty */
   canVoid: boolean;
+  /** Not what was sold before the goods came in and then taken from them: that waits again */
   short: GoodsReceiptShortLine[];
+  /** How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none */
+  waitAgain?: number;
   prices: GoodsReceiptSetPrice[];
 }
 

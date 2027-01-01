@@ -110,7 +110,7 @@ type Unfilled struct {
 
 // TakeBack is Move for a return, which document names, such as sale.sale_return:17. Of the unfilled goods nothing waits for a lot any more. missing: so many of them
 // did not wait, as somebody filled them at the same moment. All that is locked is locked at once, so that two returns never wait for each other.
-func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int32, err error) {
+func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int64, err error) {
 	if len(unfilled) == 0 {
 		return 0, s.Move(ctx, tx, movements)
 	}
@@ -152,7 +152,7 @@ func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, move
 				u.Qty, u.Apart = u.Qty-some, u.Apart-apart
 			}
 		}
-		missing += u.Qty
+		missing += int64(u.Qty)
 	}
 	return missing, s.Move(ctx, tx, movements)
 }

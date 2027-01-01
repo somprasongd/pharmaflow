@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"math/big"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
@@ -27,6 +29,7 @@ const (
 const (
 	returnedTooMany = "returned_too_many"
 	nothingWaits    = "ของส่วนที่ไม่ทราบล็อตมีคนคืนไปแล้ว หรือมีล็อตแล้ว ดูจำนวนใหม่แล้วลองอีกครั้ง"
+	lotsChanged     = "ล็อตของรายการที่คืนเพิ่งเปลี่ยน ดูจำนวนใหม่แล้วลองอีกครั้ง"
 )
 
 // smallestCoin is what cash comes back in at a shop that does not round, in satang.
@@ -166,6 +169,36 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason), IsReasonUnknown: isUnknown(row.IsReasonUnknown)}
 	}
 	return all, err
+}
+
+// CameBack is for the module of the stock (stock.CameBack), which undoes what filled a backorder. It is a number, so it does not matter who asks.
+func CameBack(ctx context.Context, r db.Reader, refs []string, lots []int64) (map[stock.TookFrom]int32, error) {
+	lines := []int64{}
+	for _, ref := range refs {
+		line, err := strconv.ParseInt(strings.TrimPrefix(ref, refOfLine), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	rows, err := saledb.New(r).ReturnedToLots(ctx, saledb.ReturnedToLotsParams{Shop: r.Actor().Shop, Lines: lines, Lots: lots})
+	all := map[stock.TookFrom]int32{}
+	for _, row := range rows {
+		all[stock.TookFrom{Ref: refOf(row.LineID), Lot: row.LotID}] = row.Qty
+	}
+	return all, err
+}
+
+// locked is b as it is once nobody else moves what the bill sold: somebody may just have voided the receipt that one of its lots came with (BUY-04/S63).
+func (b returnable) locked(ctx context.Context, tx *db.Tx, bill int64) (returnable, error) {
+	refs, products := []string{}, []int64{}
+	for _, l := range b.lines {
+		refs, products = append(refs, refOf(l.id)), append(products, amount(l.product))
+	}
+	if err := stock.LockSold(ctx, tx, refs, products); err != nil {
+		return b, err
+	}
+	return readReturnable(ctx, tx, bill)
 }
 
 // isUnknown is there only when it is so.
