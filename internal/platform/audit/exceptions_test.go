@@ -22,6 +22,8 @@ var untraced = map[string]string{
 	"stock.lot_change: insert":                   "the row itself says who, when, why and what was there before. The change of stock.lot that it makes leaves an entry (STK-11/S11)",
 	"stock.stock_movement: insert update delete": "the row itself says who, when and why, and the server may only add (STK-02/S2)",
 	"stock.backorder: insert update delete":      "the row itself says who, when and why, the server may only add, and stock.stock_movement keeps what filled it (BUY-04/S2, S4)",
+	"stock.backorder_drop: insert update delete": "the row itself says who, when and which document, and the server may only add (BUY-04/S8, S12)",
+	"stock.backorder_left: insert update delete": "stock.backorder, stock.backorder_drop and stock.stock_movement keep each change. Only stock.count_left writes it (BUY-04/S12)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
 	"purchase.supplier_change: insert":    "the row itself says who and when. Only purchase.keep_old_supplier writes it, with every change of what it holds (BUY-03/S16)",
@@ -257,6 +259,8 @@ var shown = map[string]string{
 	"catalog.till_product.confirmed_at": "when a pharmacist first confirmed the product",
 	"catalog.till_product.looked_at":    "when",
 	"catalog.till_product.looked_by":    "a number: who saved it first",
+	"catalog.till_product.made_for":     "a number: the line of the bill from which somebody made it",
+	"catalog.till_product.barcode_drug": "a number: the product that had the barcode that the till sent",
 
 	"label.own_label.product_id":      "a number",
 	"label.own_label.ended_at":        "when",

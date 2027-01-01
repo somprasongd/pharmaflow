@@ -169,6 +169,7 @@ test('POS-03/S170 nothing is said of a main product that somebody said was a dru
 test.each<[string, Partial<ProductDetails>, Partial<Product>, number, boolean]>([
   ['a drug into what is none', { kind: 'drug', legalClass: 'general' }, {}, 2, false],
   ['what may be a drug into what is none', {}, { needsPharmacist: true }, 2, false],
+  ['what waits only for its barcode, as only the server knows of which drug', {}, { needsPharmacist: true, fromTill: { saidAt: null, saidBy: null, isBarcodeOfDrug: true } }, 3, true],
   ['of a kind that nobody knows', { kind: null }, {}, 2, false],
   ['a drug into one of another class', { kind: 'drug', legalClass: 'dangerous' }, {}, 3, false],
   ['a drug that somebody at a till said to be of another class', { kind: 'drug', legalClass: 'general' }, { fromTill: { saidAt: null, saidBy: null, classSaid: { legalClass: 'dangerous', saidAt: null, saidBy: null } } }, 3, false],

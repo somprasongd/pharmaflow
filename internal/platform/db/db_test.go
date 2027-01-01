@@ -261,6 +261,12 @@ var (
 		109: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, removed, unanswered, user_check, settled) select 1, min(d.id), 'd', '00000000-0000-4000-8000-000000000109', gen_random_uuid(), 109, 'close', 5, 1, '{}', 'staff_unproven', array[gen_random_uuid()] from org.device d where d.shop_id = 1;`,
 		113: `insert into label.own_warning (legal_entity_id, text_th, added_by, ended_at, ended_by) values (1, 'x', 1, now(), 1);
 			insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by, copied_from, copied_version, copied_details) select 1, 1, 2, 'made up', 'x', 'any', 1, min(id), 1, '{}' from catalog.product;`,
+		115: `do $$ begin if (select array_agg(qty) from stock.backorder_left) is distinct from '{4}' then raise 'BIL-03/S133 of the 5 of version 53, 1 is filled and 4 wait'; end if; end $$;
+			insert into stock.backorder_drop (shop_id, backorder_id, qty, ref, created_by) select 1, id, 1, 'sale.made_up:1', 1 from stock.backorder;`,
+		116: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
+			insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, series, device_seq, device_id) select 1, legal_entity_id, id, 4, 'RF4', gen_random_uuid(), 'x', 'made up', 1, 'A', 9, device_id from sale.sale where shop_id = 1 order by id limit 1;
+			insert into sale.sale_return_line (shop_id, return_id, line_id, qty_base, condition, amount) select 1, r.id, l.id, 1, 'unsellable', 1 from (select max(id) as id from sale.sale_return where shop_id = 1) r, (select min(id) as id from sale.sale_line where shop_id = 1) l;`,
+		117: `update catalog.till_product set made_for = 'sale.sale_line:1', barcode_drug = product_id`,
 	}
 )
 

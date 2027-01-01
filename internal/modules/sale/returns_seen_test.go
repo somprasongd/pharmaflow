@@ -78,9 +78,11 @@ func TestReturnsWithoutALot(t *testing.T) {
 		}
 		equal(t, "BIL-03/S96 "+when, text, want)
 	}
-	sees("before the goods", "left 2000 | lacks 0 no lot - lot 1 back 0 | lacks 3 no lot 2")
+	sees("before the goods", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 1 no lot 2 lot 0 back 0")
+	s.run(t, "delete from stock.backorder_drop; update stock.backorder_left set qty = 3") // as one that came before 00115 was
+	sees("before the goods, of an older server", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 1 no lot 2 lot 0 back 0")
 	s.receive(t, 2, 1, 5, nil, nil)
-	for i, want := range []string{"left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 2 no lot 2 lot 2 back 0", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 0 no lot - lot 2 back 2"} {
+	for i, want := range []string{"left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 0 no lot 2 lot 2 back 0", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 0 no lot - lot 2 back 2"} {
 		if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
 			_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: 1, By: fmt.Sprint("purchase.goods_receipt_line:", i+2), Lot: 2, Qty: []int32{1, 2}[i]})
 			return err
@@ -96,7 +98,7 @@ func TestCancelsWhatIsLeftOfABill(t *testing.T) {
 	s := withClosers(t)
 	s.record(t, till, 1, bill(1, soaps(2, 1000), pieces(1, 3))) // product 1 has not come in
 	all := voids(asks(2000, back(1, 1, 2, unchecked)))
-	equal(t, "BIL-03/S96 some of it waits for its goods", s.gives(t, till, 1, 90, all), "goods_not_received 2")
+	equal(t, "BIL-03/S96 some of it waits for its goods", s.gives(t, till, 1, 90, all), "bill_not_whole 2")
 	equal(t, "BIL-03/S96 it came back", s.brings(t, 1, "", took(1, 1, fields{"lines": lines(back(2, 0, 3, unchecked)), "amountSatang": 3000, "payments": inWays(3000)})), "ok")
 	equal(t, "BIL-03/S96 the rest", s.gives(t, till, 1, 91, all), "RF-RX-2569-12-A-000001-2 2000")
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -15,6 +17,41 @@ var errMerged = problem.New(problem.Conflict, "merged", "สินค้าน�
 type Main struct {
 	Product, Unit int64 // one base unit of the merged product is as much as one Unit of this one
 	Factor        int32 // of Unit
+}
+
+// TillProduct is a product from a till as it is now.
+type TillProduct struct {
+	Product          int64
+	Main             *Main // without Unit. Nil: it counts as itself
+	MainName, InUnit string
+	WasChecked       bool // as in AddedFromTill
+	Whys             []TillWhy
+}
+
+// FindFromTill gives what in.Device of this shop added, when it is there, with why people look at the next bill that says in of it. Nil: it is not there.
+func FindFromTill(ctx context.Context, r db.Reader, in FromTill) (*TillProduct, error) {
+	t, err := catalogdb.New(r).FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: r.Actor().Shop, Device: in.Device, TillID: pgtype.UUID{Bytes: in.ID, Valid: true}})
+	if db.NoRow(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	its := TillProduct{Product: t.ProductID, WasChecked: t.WasChecked, Whys: in.whysAgain(t)}
+	if t.MainID != nil {
+		its.Main, its.MainName, its.InUnit = &Main{Product: *t.MainID, Factor: *t.MainFactor}, *t.MainName, *t.MainUnit
+	}
+	return &its, nil
+}
+
+// isOtherDrug: the main one is or may be a drug, and the till sold it as something else. Sold as a drug nothing was left out when that is none.
+func isOtherDrug(kind, class *string, said *TillDrug) bool {
+	return (kind == nil || *kind == drugKind) && (said == nil || !said.is(kind, class))
+}
+
+// CanMake reports whether AddFromTill could make a product of this, but for its barcode.
+func (s *Service) CanMake(ctx context.Context, r db.Reader, in FromTill) (bool, error) {
+	whys, err := s.cannotMake(ctx, r, in)
+	return len(whys) == 0, err
 }
 
 // Replaced is a product that was merged, as a device that may still have it needs it.

@@ -790,6 +790,42 @@ export const BillDetailsAsked = {
 } as const;
 
 /**
+ * What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+ */
+export interface BillMadeProduct {
+  tradeName: string;
+  unitName: string;
+  /** For one of the unit */
+  priceSatang: number;
+}
+
+/**
+ * What productId counts as. Not there: as itself
+ */
+export interface BillMainProduct {
+  productId: number;
+  tradeName: string;
+  /** One that the device sold is as much as one of this unit */
+  unitName: string;
+  /** How many of the base unit are in that */
+  factor: number;
+}
+
+/**
+ * Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
+ */
+export interface BillAddedProduct {
+  /** mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product */
+  canMerge: boolean;
+  /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
+  productId?: number;
+  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
+  nextWhys: string[];
+  makesOther?: BillMadeProduct;
+  mergedInto?: BillMainProduct;
+}
+
+/**
  * As the server made it. Not there: as in BillCheck
  */
 export interface BillLineCheck {
@@ -803,6 +839,7 @@ export interface BillLineCheck {
   kindNow?: string;
   /** The same of its legal class. Not there also when it is no drug */
   legalClassNow?: string;
+  addedProduct?: BillAddedProduct;
 }
 
 /**
@@ -951,7 +988,7 @@ export interface BillReturnableLot {
      */
   lotNo: string | null;
   /**
-     * As it is now, such as 2026-12-31. Null: not known
+     * As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named
      * @nullable
      */
   expiresOn: string | null;
@@ -967,7 +1004,7 @@ export interface BillReturnable {
   /** That of BillLine */
   line: number;
   /**
-     * Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
+     * Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing
      * @nullable
      */
   why: string | null;
@@ -981,14 +1018,14 @@ export interface BillReturnable {
      * @nullable
      */
   netSatang: number | null;
-  /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
+  /** What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below */
   lacksQty: number;
   /**
-     * What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+     * What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
      * @minimum 1
      */
   returnedNoLotQty?: number;
-  /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
+  /** Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back */
   lots: BillReturnableLot[];
 }
 
@@ -1006,6 +1043,7 @@ export const BillReturnedLineCondition = {
 
 export interface BillReturnedLine {
   line: number;
+  /** 0: it never had one, so it moved nothing in the stock */
   lotId: number;
   qty: number;
   condition: BillReturnedLineCondition;
@@ -1102,7 +1140,7 @@ export interface BillReturnLine {
   /** That of BillLine */
   line: number;
   /**
-     * The lot that came back. Null only when all of the line was sold from one
+     * The lot that came back. 0: what still waits for its goods, so no lot moves. Null only when all of the line was sold from one
      * @nullable
      */
   lotId: number | null;
@@ -2987,6 +3025,8 @@ export interface ProductFromTill {
   saidBy: string | null;
   /** true: another shop of the group added it, so both are null here though that shop knows them */
   isElsewhere?: boolean;
+  /** true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one */
+  isBarcodeOfDrug?: boolean;
   classSaid?: ClassSaid;
 }
 
@@ -3161,6 +3201,18 @@ export interface ProductMerge {
   /** Of the main product */
   intoVersion: number;
   /** The unit of the main product that is as much as one base unit of this one. A person chooses it */
+  unitId: number;
+}
+
+/**
+ * Only which product it is. What was sold the server reads in the bill
+ */
+export interface BillLineMerge {
+  /** The main product */
+  intoId: number;
+  /** Of the main product, as this person saw it */
+  intoVersion: number;
+  /** The unit of the main product that is as much as one that the device sold. A person chooses it */
   unitId: number;
 }
 

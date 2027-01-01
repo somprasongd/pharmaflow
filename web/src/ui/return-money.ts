@@ -24,11 +24,10 @@ export const goodsOf = (lines: readonly Goods[]) => (n: number) => {
   const isTwice = its && lines.some((each) => each !== its && called(each.name) === name)
   return { name: isTwice ? `${name} (รายการที่ ${n}: ${count(its.qty)} ${called(its.unitName)} ยอด ${satang(its.totalSatang)})` : name, unit: its ? unitIn(its) : { name: base, per: 1 } }
 }
-/** How many of a line are not back yet and cannot come back now, as they are in no lot. */
-export const stuckOf = ({ why, qtyBase, lacksQty, returnedNoLotQty = 0 }: BillReturnable) => Math.max(0, (lacksQty || (why ? qtyBase ?? Infinity : 0)) - returnedNoLotQty)
+/** How many of a line are not back yet and cannot come back, as they never were in the stock. */
+export const stuckOf = ({ why, qtyBase, returnedNoLotQty = 0 }: BillReturnable) => (why ? Math.max(0, (qtyBase ?? Infinity) - returnedNoLotQty) : 0)
 /** Why that is, and what to do. */
-export const whyStuck = (its: BillReturnable) => (its.why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้ และรับของเข้าไม่ช่วย ให้ถามเจ้าของก่อนจ่ายเงินคืน'
-  : its.why && its.why !== 'goods_not_received' ? `คืนไม่ได้ (${its.why})` : `${its.why && !its.returnedNoLotQty ? '' : `${count(stuckOf(its))} ${base}`}ขายไปก่อนรับของเข้า ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้`)
+export const whyStuck = ({ why }: BillReturnable) => (why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้ และรับของเข้าไม่ช่วย ให้ถามเจ้าของก่อนจ่ายเงินคืน' : `คืนไม่ได้ (${why})`)
 /** 15 tablets of strips of 10: 1 strip and 5, and always how many base units that is. */
 export function qtyWords(qty: number, { name, per }: Unit) {
   const [whole, rest] = [Math.floor(qty / per), qty % per]

@@ -298,7 +298,7 @@ const (
 	NewClassNoRight   = "new_class_no_right"  // who said the class might not then, or was not here. With this one and the next nobody has confirmed the product
 	NewClassUnproven  = "new_class_unproven"  // nobody can tell whether they said it and might: no PIN that is right proves it, the bill does not say who or when, that time cannot be right, somebody saved the person or a right since, or the server was restored since
 	NewClassDiffers   = "new_class_differs"   // the product, or the one that has the barcode, is not what the bill says. It stays as it is
-	NewBarcodeOfDrug  = "new_barcode_of_drug" // with NewBarcodeTaken: what has it is a drug, or may be one
+	NewBarcodeOfDrug  = "new_barcode_of_drug" // what has it is a drug, or may be one. Alone when somebody made the product from a bill and split it again
 	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes
 )
 
@@ -339,7 +339,7 @@ const (
 	ReturnNoLot         = "return_no_lot"         // the line has no lot, as it was sold before the goods came in, or never took anything from the stock. So nothing went back to it
 	ReturnLineWrong     = "return_line_wrong"     // the bill has no such line
 	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
-	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, nothing proves it, or some of the lot is apart, or was since. So it is kept apart
+	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, nothing proves it, or some of the lot is apart, or was since, or its day is over. So it is kept apart, but for what has no lot: that moves nothing
 	ReturnNotWhole      = "return_not_whole"      // it says that all of the bill was cancelled, and something is left
 	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it
 	ReturnPaidOther     = "return_paid_other"     // the ways do not make what was paid, or one cannot be read

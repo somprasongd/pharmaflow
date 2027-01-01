@@ -2224,6 +2224,34 @@ paths:
               schema: { $ref: "#/components/schemas/BillDetails" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bills/{id}/lines/{line}/merge:
+    post:
+      tags: [sale]
+      operationId: mergeBillLine
+      x-permission: edit-products
+      summary: Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+      description: "For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. Also pharmacist_only when that barcode is of another product than the main one, which is a drug or may be one. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: line, in: path, required: true, schema: { type: integer, format: int32 }, description: "From 1, one with addedProduct" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillLineMerge" }
+      responses:
+        "200":
+          description: Merged, also when it was already into the same unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductMerged" }
+        "409":
+          description: "As mergeProduct, about the main product. merged: into another one already. Or about the line: line_has_product, not_added (no device added what it sells), cannot_be_made (canMerge is false), product_exists (merge it with mergeProduct) and bill_unreadable"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRefused" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bills/{id}/returns:
     get:
       tags: [sale]
@@ -2265,8 +2293,8 @@ paths:
               schema: { $ref: "#/components/schemas/BillReturned" }
         "409":
           description: >-
-            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
-            sold before the goods were received, so receive them first. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
+            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet, or of lot 0 more than still
+            waits for its goods. lot_expired: the day of the lot is over, or of lot 0 a day that the seller said, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
             not add up. request_reused: the key is of another request. asked_before: nothing is recorded with this key, and who asked for it is somebody else (staffId), or it was before the server was restored (epoch), or the device said since that it is unused (ShiftEvents)
           content:
             application/json:
@@ -3239,6 +3267,34 @@ components:
         hasBarcode: { type: string, description: "The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode" }
         kindNow: { type: string, description: "What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known" }
         legalClassNow: { type: string, description: "The same of its legal class. Not there also when it is no drug" }
+        addedProduct: { $ref: "#/components/schemas/BillAddedProduct" }
+    BillAddedProduct:
+      type: object
+      description: "Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged"
+      required: [canMerge, nextWhys]
+      properties:
+        canMerge: { type: boolean, description: "mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product" }
+        productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it" }
+        nextWhys: { type: array, items: { type: string }, description: "Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it" }
+        makesOther: { $ref: "#/components/schemas/BillMadeProduct" }
+        mergedInto: { $ref: "#/components/schemas/BillMainProduct" }
+    BillMadeProduct:
+      type: object
+      description: "What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false"
+      required: [tradeName, unitName, priceSatang]
+      properties:
+        tradeName: { type: string }
+        unitName: { type: string }
+        priceSatang: { type: integer, format: int64, description: For one of the unit }
+    BillMainProduct:
+      type: object
+      description: "What productId counts as. Not there: as itself"
+      required: [productId, tradeName, unitName, factor]
+      properties:
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        unitName: { type: string, description: One that the device sold is as much as one of this unit }
+        factor: { type: integer, format: int32, description: How many of the base unit are in that }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]
@@ -3275,19 +3331,19 @@ components:
       required: [line, why, qtyBase, netSatang, lacksQty, lots]
       properties:
         line: { type: integer, format: int32, description: That of BillLine }
-        why: { type: [string, "null"], description: "Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing" }
+        why: { type: [string, "null"], description: "Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing" }
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
-        lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in. That cannot come back yet" }
-        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
-        lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back" }
+        lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below" }
+        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
+        lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back" }
     BillReturnableLot:
       type: object
       required: [lotId, lotNo, expiresOn, isExpired, soldQty, returnedQty, leftQty]
       properties:
         lotId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "As on the box, as it is now. Null: not known" }
-        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known" }
+        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named" }
         isExpired: { type: boolean, description: "That day is over, so it cannot be sold again. False also when the day is not known" }
         soldQty: { type: integer, format: int32 }
         returnedQty: { type: integer, format: int32 }
@@ -3323,7 +3379,7 @@ components:
       required: [line, lotId, qty, condition, amountSatang]
       properties:
         line: { type: integer, format: int32 }
-        lotId: { type: integer, format: int64 }
+        lotId: { type: integer, format: int64, description: "0: it never had one, so it moved nothing in the stock" }
         qty: { type: integer, format: int32 }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
         amountSatang: { type: [integer, "null"], format: int64, description: "Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known" }
@@ -3352,7 +3408,7 @@ components:
       required: [line, lotId, qty, condition]
       properties:
         line: { type: integer, format: int32, description: That of BillLine }
-        lotId: { type: [integer, "null"], format: int64, description: "The lot that came back. Null only when all of the line was sold from one" }
+        lotId: { type: [integer, "null"], format: int64, description: "The lot that came back. 0: what still waits for its goods, so no lot moves. Null only when all of the line was sold from one" }
         qty: { type: integer, format: int32, description: In the base unit }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
     BillReturned:
@@ -4693,6 +4749,7 @@ components:
         saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
         saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
         isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: another shop of the group added it, so both are null here though that shop knows them" }
+        isBarcodeOfDrug: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one" }
         classSaid: { $ref: "#/components/schemas/ClassSaid" }
     ClassSaid:
       type: object
@@ -4756,6 +4813,14 @@ components:
         intoId: { type: integer, format: int64, description: The main product }
         intoVersion: { type: integer, format: int32, description: Of the main product }
         unitId: { type: integer, format: int64, description: "The unit of the main product that is as much as one base unit of this one. A person chooses it" }
+    BillLineMerge:
+      type: object
+      description: "Only which product it is. What was sold the server reads in the bill"
+      required: [intoId, intoVersion, unitId]
+      properties:
+        intoId: { type: integer, format: int64, description: The main product }
+        intoVersion: { type: integer, format: int32, description: "Of the main product, as this person saw it" }
+        unitId: { type: integer, format: int64, description: "The unit of the main product that is as much as one that the device sold. A person chooses it" }
     ProductMerged:
       type: object
       required: [isNowDrug]
