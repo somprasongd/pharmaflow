@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sendBillsOnce, watchQueue } from '@/local/bill-send'
-import { lostCustomers } from '@/local/new-customer'
+import { lostCustomers, newCustomerStore } from '@/local/new-customer'
 import { lostLabels } from '@/local/sale-store'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
@@ -75,4 +75,15 @@ export function LeavingBills() {
       {its.withReasons > 0 && <p className="font-semibold">เหตุผลของเภสัชกรในบิล {its.withReasons.toLocaleString('en-US')} ใบจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอจนบิลส่งถึง</p>}
     </Notice>
   )
+}
+/** In the same box: unlike the bills, these go with the shop account. Never who. */
+export function LeavingCustomers() {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const opened = openStore()
+    const store = newCustomerStore(opened)
+    const stop = store.watchEvents(() => void store.unsent().then((now) => { if (typeof now === 'number') setN(now) }))
+    return () => { stop(); opened.db.close() }
+  }, [])
+  return n > 0 && <Notice kind="warn" title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${n.toLocaleString('en-US')} รายยังไม่ถึงเซิร์ฟเวอร์`}><p className="font-semibold">ถ้าออกจากบัญชีก่อนส่งถึง ชื่อจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอให้ส่งถึง หรือดูในหน้างานค้าง</p></Notice>
 }

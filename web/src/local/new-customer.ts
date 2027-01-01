@@ -100,6 +100,8 @@ export function newCustomerStore({ db, inOne, watch }: Store) {
       const its = await stuckHere()
       return { n: its.length, ...(maySee && { customers: its.map(({ key, name, typed, state }) => ({ key, name: `${name}`, phone: typed ?? '', mayFix: state === 'refused' })) }) }
     }),
+    /** How many go when this browser leaves the shop account now. */
+    unsent: () => inOne('r', all, async () => { const is = await whose(); return is ? (await added.toArray()).filter((r) => isSameHere(r, is) && r.state !== 'sent').length : 0 }),
     /** It goes again, with the same key, as bills may have that. */
     async fix(key: string, name: string, phone: string): Promise<{ wrong: WrongCustomer } | Failed | null> {
       const its = cleanCustomer(name, phone)
