@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 	"testing"
 
@@ -300,11 +302,14 @@ func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
 		"released before":                       {"Made-up 1", 4, hold, "release void", "sellable"},
 		"apart in the one in its place too":     {"Made-up 1", 4, hold, "void correct", "quarantined same_lot_held"},
 		"and released there":                    {"Made-up 1", 4, hold, "void correct release", "sellable"},
+		"or what was of two lots":               {"Made-up 1", 4, hold, "void correct2 release", was},
 		"another one was released":              {"Made-up 1", 4, hold, "void other", was},
 		"another number":                        {"Made-up 2", 4, hold, "void", "sellable"},
 		"and another is now":                    {"Made-up 1", 4, hold, "void again", "quarantined same_lot_held"},
 	} {
 		s, pool, _ := mistaken(t)
+		from := map[Place]Source{{3, Quarantined}: {map[bool][]int64{false: {2}, true: {2, 1}}[strings.Contains(c.then, "correct2")], true}} // what "correct" does
+		s = s.Tracing(func(context.Context, db.Reader, []int64) (map[Place]Source, error) { return from, nil })
 		first, left := int64(0), int32(2)
 		s.soldOn(t, "2026-03-10", out(1, 1, 3))
 		if strings.HasPrefix(c.then, "sell") {
@@ -332,7 +337,7 @@ func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
 					of = 3
 				}
 				moves(druggist, of, key, hold, sell, 1, "ตรวจแล้ว สมมติ")
-			case "correct":
+			case "correct", "correct2": // in place of this lot, or also of another one
 				goods := []Receipt{lot(3, 4, c.no)}
 				if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
 					lots, err := s.Receive(ctx, tx, goods)
@@ -374,6 +379,18 @@ func TestUndoWhenTheSameLotWasHeld(t *testing.T) {
 			t.Errorf("BUY-04/S115 why the other one was: %s: %q", what, said)
 		}
 	}
+}
+
+func TestOnlyOnePlaceAsksForTheSameLot(t *testing.T) {
+	sql, _ := os.ReadFile("internal/stockdb/queries.sql")
+	here, asks := os.DirFS("."), 0
+	files, _ := fs.Glob(here, "*.go")
+	for _, name := range files {
+		if text, _ := fs.ReadFile(here, name); !strings.HasSuffix(name, "_test.go") {
+			asks += strings.Count(string(text), ".SameHeld(")
+		}
+	}
+	equal(t, "BUY-04/S118 queries, and who uses them: stock.same_held does not know of what was released since", fmt.Sprint(strings.Count(string(sql), "stock.same_held("), asks), "1 1")
 }
 
 func TestUndoneLotsWithoutANumber(t *testing.T) {

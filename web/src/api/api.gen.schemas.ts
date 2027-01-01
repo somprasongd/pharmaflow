@@ -4496,8 +4496,10 @@ export interface HeldLot {
   moves: LotMove[];
   /** listLotMoves has the others */
   hasMoreMoves: boolean;
-  /** Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released */
+  /** Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released */
   sameLotMoves?: LotMove[];
+  /** There are more of sameLotMoves, which nothing lists */
+  hasMoreSameLotMoves?: boolean;
 }
 
 export interface HeldLotPage {
@@ -5642,6 +5644,15 @@ export interface Customer {
   isMerged?: boolean;
   /** The files that count as this one now */
   merged?: MergedCustomer[];
+}
+
+export interface CustomerNotChanged {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** Only with merged */
+  mainKey?: string;
 }
 
 export interface CustomerMerge {

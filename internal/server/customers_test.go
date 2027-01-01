@@ -16,8 +16,8 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	// Of the three who unlocked a device, 1 may see customers, 2 may not, and nobody unlocked the third.
 	token := func(n string) string { return strings.Repeat(n, 43) }
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name) values (1, 'a');
-		insert into org.shop (legal_entity_id, name) values (1, 'one'); insert into org.staff (organization_id, name) values (1, 'สมมติ หนึ่ง'), (1, 'สมมติ บัญชี');
-		insert into org.staff_shop (shop_id, staff_id, role) values (1, 1, 'owner'), (1, 2, 'accountant'); insert into org.device (shop_id, code, name, created_by) select 1, n, 'เครื่อง ' || n, 1 from unnest(array['A', 'B', 'C']) n;
+		insert into org.shop (legal_entity_id, name) values (1, 'one'); insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ หนึ่ง', 'ภ.00000'), (1, 'สมมติ บัญชี', null);
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 1, 'owner'), (1, 1, 'pharmacist'), (1, 2, 'accountant'); insert into org.device (shop_id, code, name, created_by) select 1, n, 'เครื่อง ' || n, 1 from unnest(array['A', 'B', 'C']) n;
 		insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (1, 1, 1, sha256('`+token("a")+`')), (1, 2, 1, sha256('`+token("b")+`')), (1, 3, 1, sha256('`+token("c")+`'));
 		insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (1, 1, 1, 1), (1, 2, 2, 2)`); err != nil {
 		t.Fatal(err)
@@ -70,6 +70,38 @@ func TestCustomersThroughHTTP(t *testing.T) {
 			// The same whether there is such a file or not, and whatever is wrong with the request.
 			if status, body := ask(who, one.method, one.path, one.body); status != want || strings.Contains(body, "customer") {
 				t.Errorf("CUS-01/S7 CUS-01/S19 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
+			}
+		}
+	}
+	// Both have a phone that ends the same, and the first one is merged into the second.
+	merge, split, into := "/api/customers/"+first+"/merge", "/api/customers/"+first+"/split", `{"intoKey":"`+second+`"`
+	status, body := ask("a", "POST", merge, into+"}")
+	_, seen, _ := strings.Cut(body, `"seen":"`)
+	if status != 409 || !strings.Contains(body, "confirm_required") || !strings.Contains(body, `"file":{"name":"`+madeUp[1]) || !strings.Contains(body, `"into":{"name":"`+madeUp[0]) || len(seen) < 64 {
+		t.Fatalf("CUS-03/S1 %d %s", status, body)
+	}
+	sure := into + `,"seen":"` + seen[:64] + `"}`
+	for _, one := range []struct {
+		scenario, method, path, body string
+		status                       int
+		want                         string
+	}{
+		{"CUS-03/S4", "POST", "/api/customers/" + none + "/merge", sure, 404, "customer_not_found"},
+		{"CUS-03/S4", "POST", split, `{"mergeId":1}`, 404, "merge_not_found"},
+		{"CUS-03/S2", "POST", merge, sure, 204, ""},
+		{"CUS-03/S10", "POST", merge, sure, 204, ""},
+		{"CUS-03/S5", "POST", "/api/customers/" + second + "/merge", `{"intoKey":"` + first + `"}`, 409, "main_merged"},
+		{"CUS-03/S6", "GET", "/api/customers/" + first, "", 200, `"isMerged":true`},
+		{"CUS-03/S7", "POST", "/api/customers/search", search, 200, `"foundAs":"` + madeUp[1]},
+		{"CUS-03/S8", "POST", "/api/customers/" + first + "/change", change("1", madeUp[0]), 409, `"mainKey":"` + second},
+		{"CUS-03/S9", "POST", split, `{"mergeId":1}`, 204, ""},
+	} {
+		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) || status >= 400 && (strings.Contains(body, madeUp[0]) || strings.Contains(body, madeUp[1]) || strings.Contains(body, "0800000000")) {
+			t.Errorf("%s CUS-03/S12 %s %s: %d %s", one.scenario, one.method, one.path, status, body)
+		}
+		for who, want := range map[string]int{"b": http.StatusForbidden, "c": http.StatusUnauthorized} {
+			if status, body := ask(who, one.method, one.path, one.body); status != want || strings.Contains(body, "customer") {
+				t.Errorf("CUS-03/S3 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
 			}
 		}
 	}

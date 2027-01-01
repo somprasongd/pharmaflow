@@ -1943,7 +1943,12 @@ paths:
             schema: { $ref: "#/components/schemas/CustomerChange" }
       responses:
         "204":
-          description: "Saved, or the file is like this already. 409 changed when somebody saved after the form was read. 409 merged: it counts as another file now, and nothing was saved. Open it again and change that one. 404 customer_not_found as with openCustomer"
+          description: "Saved, or the file is like this already. 404 customer_not_found as with openCustomer"
+        "409":
+          description: "Nothing was saved. changed: somebody saved after the form was read. merged: it counts as the file with mainKey now. Open that one and change it"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerNotChanged" }
         default:
           $ref: "#/components/responses/Problem"
   /api/customers/{key}/merge:
@@ -6133,7 +6138,8 @@ components:
         toDestroy: { type: integer, format: int32 }
         moves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, description: "Up to 5, the newest first. Nobody knows which of them what is left came with" }
         hasMoreMoves: { type: boolean, description: "listLotMoves has the others" }
-        sameLotMoves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, x-go-type-skip-optional-pointer: true, description: "Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of each such lot, the newest first. Read why before this lot is released" }
+        sameLotMoves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, x-go-type-skip-optional-pointer: true, description: "Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released" }
+        hasMoreSameLotMoves: { type: boolean, x-go-type-skip-optional-pointer: true, description: "There are more of sameLotMoves, which nothing lists" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]
@@ -6912,6 +6918,13 @@ components:
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "The name of who merged it. Null: not known" }
         mainChanged: { type: boolean, description: "true: the name or phone of the main file was changed since. That stays there when they are split. Say so before" }
+    CustomerNotChanged:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        mainKey: { type: string, format: uuid, description: Only with merged }
     CustomerMerge:
       type: object
       required: [intoKey]

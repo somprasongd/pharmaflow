@@ -121,6 +121,18 @@ type CustomerMergeRefused struct {
 	Seen string `json:"seen,omitempty"`
 }
 
+// CustomerNotChanged defines model for CustomerNotChanged.
+type CustomerNotChanged struct {
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// MainKey Only with merged
+	MainKey *openapi_types.UUID `json:"mainKey,omitempty"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+}
+
 // CustomerSearch defines model for CustomerSearch.
 type CustomerSearch struct {
 	// Q Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits
@@ -583,6 +595,15 @@ type ChangeCustomer204Response struct {
 func (response ChangeCustomer204Response) VisitChangeCustomerResponse(ctx fiber.Ctx) error {
 	ctx.Status(204)
 	return nil
+}
+
+type ChangeCustomer409JSONResponse CustomerNotChanged
+
+func (response ChangeCustomer409JSONResponse) VisitChangeCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
 }
 
 type ChangeCustomerdefaultJSONResponse struct {
