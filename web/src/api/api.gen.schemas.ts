@@ -5644,6 +5644,15 @@ export interface Customer {
   merged?: MergedCustomer[];
 }
 
+export interface CustomerNotChanged {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** Only with merged */
+  mainKey?: string;
+}
+
 export interface CustomerMerge {
   /** Of the main file */
   intoKey: string;

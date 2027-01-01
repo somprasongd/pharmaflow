@@ -1942,7 +1942,12 @@ paths:
             schema: { $ref: "#/components/schemas/CustomerChange" }
       responses:
         "204":
-          description: "Saved, or the file is like this already. 409 changed when somebody saved after the form was read. 409 merged: it counts as another file now, and nothing was saved. Open it again and change that one. 404 customer_not_found as with openCustomer"
+          description: "Saved, or the file is like this already. 404 customer_not_found as with openCustomer"
+        "409":
+          description: "Nothing was saved. changed: somebody saved after the form was read. merged: it counts as the file with mainKey now. Open that one and change it"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerNotChanged" }
         default:
           $ref: "#/components/responses/Problem"
   /api/customers/{key}/merge:
@@ -6911,6 +6916,13 @@ components:
         mergedAt: { type: string, format: date-time }
         mergedBy: { type: [string, "null"], description: "The name of who merged it. Null: not known" }
         mainChanged: { type: boolean, description: "true: the name or phone of the main file was changed since. That stays there when they are split. Say so before" }
+    CustomerNotChanged:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        mainKey: { type: string, format: uuid, description: Only with merged }
     CustomerMerge:
       type: object
       required: [intoKey]

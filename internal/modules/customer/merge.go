@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/customer/internal/customerapi"
@@ -35,6 +36,14 @@ var (
 	errIsMain         = problem.New(problem.Conflict, "is_main", "มีแฟ้มอื่นรวมอยู่กับแฟ้มนี้ แยกแฟ้มนั้นออกก่อน หรือใช้แฟ้มนี้เป็นแฟ้มหลัก")
 	errNoMerge        = problem.New(problem.NotFound, "merge_not_found", "ไม่พบการรวมนี้")
 )
+
+// mergedInto is errMerged with the key of the main file, for who wanted to change the other one.
+type mergedInto struct {
+	error
+	main uuid.UUID
+}
+
+func (m mergedInto) Unwrap() error { return m.error }
 
 // readMain reads the file that the one with this key counts as. isMerged: that is another one.
 func readMain(ctx context.Context, r db.Reader, key pgtype.UUID) (row customerdb.ReadCustomerRow, isMerged bool, err error) {

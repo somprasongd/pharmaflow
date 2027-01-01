@@ -29,6 +29,7 @@ import type {
   CustomerChange,
   CustomerMerge,
   CustomerMergeRefused,
+  CustomerNotChanged,
   CustomerSearch,
   CustomerSplit,
   CustomersFound,
@@ -412,15 +413,20 @@ export type changeCustomerResponse204 = {
   status: 204
 }
 
+export type changeCustomerResponse409 = {
+  data: CustomerNotChanged
+  status: 409
+}
+
 export type changeCustomerResponseDefault = {
   data: ProblemResponse
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 204 | 409>
 }
 
 export type changeCustomerResponseSuccess = (changeCustomerResponse204) & {
   headers: Headers;
 };
-export type changeCustomerResponseError = (changeCustomerResponseDefault) & {
+export type changeCustomerResponseError = (changeCustomerResponse409 | changeCustomerResponseDefault) & {
   headers: Headers;
 };
 
@@ -463,7 +469,7 @@ export const changeCustomer = async (key: string,
 
 export const getChangeCustomerMutationKey = () => ['changeCustomer'] as const;
 
-export const getChangeCustomerMutationOptions = <TError = ProblemResponse,
+export const getChangeCustomerMutationOptions = <TError = CustomerNotChanged | ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
 ): UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext> => {
 
@@ -492,14 +498,14 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
     export type ChangeCustomerMutationResult = NonNullable<Awaited<ReturnType<typeof changeCustomer>>>
     export type ChangeCustomerMutationBody = CustomerChange
-    export type ChangeCustomerMutationError = ProblemResponse
+    export type ChangeCustomerMutationError = CustomerNotChanged | ProblemResponse
     export type ChangeCustomerMutationVariables = {key: string;data: CustomerChange}
 
     /**
  * Another file may have the same phone, as with addCustomer
  * @summary Save the name and the phone of a customer as the form shows them. What was there stays in the file
  */
-export const useChangeCustomer = <TError = ProblemResponse,
+export const useChangeCustomer = <TError = CustomerNotChanged | ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changeCustomer>>,

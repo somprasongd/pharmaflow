@@ -2,6 +2,7 @@ package customer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,7 +23,11 @@ func (h handlers) AddCustomer(ctx context.Context, r customerapi.AddCustomerRequ
 }
 
 func (h handlers) ChangeCustomer(ctx context.Context, r customerapi.ChangeCustomerRequestObject) (customerapi.ChangeCustomerResponseObject, error) {
-	return customerapi.ChangeCustomer204Response{}, h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	err := h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	if it, isMerged := errors.AsType[mergedInto](err); isMerged {
+		return customerapi.ChangeCustomer409JSONResponse{Code: errMerged.Code, Message: errMerged.Message, MainKey: &it.main}, nil
+	}
+	return customerapi.ChangeCustomer204Response{}, err
 }
 
 func (h handlers) FindCustomers(ctx context.Context, r customerapi.FindCustomersRequestObject) (customerapi.FindCustomersResponseObject, error) {

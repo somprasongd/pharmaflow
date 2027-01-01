@@ -172,7 +172,7 @@ func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in 
 		case err != nil:
 			return err
 		case now.IntoKey.Valid: // the form shows this file, and not the one that it counts as
-			return errMerged
+			return mergedInto{errMerged, now.IntoKey.Bytes}
 		case isLike(now, name, phone): // also sent again, because the first answer was lost
 			return nil
 		case in.Version != now.Version:
