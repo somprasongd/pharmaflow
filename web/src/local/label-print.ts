@@ -32,12 +32,12 @@ interface Printed extends Words { edited: LabelLineField[]; code: string | null;
 /** line: of the bill, from 1. null: of a cart, so the bill tells it. spot: not there: of a bill that this device may not have. isReprint: this device need not know of the one before. */
 type ToPrint = Printed & { line: number | null; spot?: Spot; isReprint?: true }
 export interface Sheet extends Record<'shopName' | 'shopAddress' | 'shopPhone' | 'day' | 'pharmacist', string | null> { staffId: number | null; epoch: string; setAt: string; person: { name: string | null; years: number | null; months: number | null } | null }
-/** at: by the clock that bills are sold by. round: of a cart, for whom it was (roundOf in open-bill.ts). It goes with the bill only when that was sold in the same one. no: of a bill that this device may not have. */
-export interface Print { bill: string; no?: string; round?: string | undefined; at: number; isBeforeSale: boolean; sheet: Sheet; labels: ToPrint[] }
+/** at: by the clock that bills are sold by. round: of a cart, for whom it was (roundOf in open-bill.ts). It goes with the bill only when that was sold in the same one. no: of a bill that this device may not have. isNamed: the cart was for somebody with a name, also when the label says none. */
+export interface Print { bill: string; no?: string; round?: string | undefined; isNamed?: boolean | undefined; at: number; isBeforeSale: boolean; sheet: Sheet; labels: ToPrint[] }
 
-type Kept = Omit<Print, 'bill' | 'no' | 'round' | 'labels'> & { labels: (Omit<ToPrint, 'isReprint'> & { isReprint: boolean })[] }
+type Kept = Omit<Print, 'bill' | 'no' | 'round' | 'isNamed' | 'labels'> & { labels: (Omit<ToPrint, 'isReprint'> & { isReprint: boolean })[] }
 /** bill: the id of it, which is that of its cart. keptAt: by the clock of this device. text: what is sent, always the same, from when the bill is here. isSent: the server has it, and only what tells that a line was printed is left. isOpening: nobody knows yet whether the page to print on opened. goneAt: when it was first seen that the bill is not here any more. */
-interface PrintRow extends Here, Rounds { id: string; bill: string; round?: string | undefined; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
+interface PrintRow extends Here, Rounds { id: string; bill: string; round?: string | undefined; isNamed?: true; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
 
 /** was: those before round, of the same person who was not named yet then. A payment that began in one of them may still sell the bill in it. isLate: what it says is too old to keep, and its cart still waits. Without print it only tells that there was one. */
 interface Rounds { was?: string[]; isLate?: true }
@@ -101,11 +101,11 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
       if (!isSame((await db.table<Till, string>('sale').get('till')) ?? null, of)) throw new DOMException('', 'InvalidStateError')
       const before = (await printed.where('bill').equals(its.bill).toArray()).flatMap(({ spots }) => spots)
       const { shopId, deviceId, installation, deviceAddedAt } = of
-      const { bill, no, round, ...print } = its
+      const { bill, no, round, isNamed, ...print } = its
       const rows = Array.from({ length: Math.ceil(labels.length / mostLabels) }, (_, i): PrintRow => {
         const [id, mine] = [newKey(), labels.slice(i * mostLabels, (i + 1) * mostLabels).map((l) => ({ ...l, isReprint: l.isReprint ?? before.some((s) => !!l.spot && isSpot(s, l.spot)) }))]
         const whole = { ...print, labels: mine }
-        return { id, bill, round, isOpening: true, shopId, deviceId, installation, deviceAddedAt, keptAt: Date.now(), spots: mine.flatMap(({ spot }) => spot ?? []), print: whole, ...(no && { no }), ...(!its.isBeforeSale && { text: textOf(id, bill, whole, []) }) }
+        return { id, bill, round, isOpening: true, shopId, deviceId, installation, deviceAddedAt, keptAt: Date.now(), spots: mine.flatMap(({ spot }) => spot ?? []), print: whole, ...(no && { no }), ...(isNamed && { isNamed }), ...(!its.isBeforeSale && { text: textOf(id, bill, whole, []) }) }
       })
       await printed.bulkAdd(rows)
       return rows.map(({ id }) => id)
@@ -118,8 +118,8 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
         if (typeof how !== 'object') { if (how) r.isLate = true; else delete r.isLate; return }
         const its = r.print?.sheet.person?.name
         if (r.text || r.round !== how.from || (its && its !== how.name.trim())) return
-        // For nobody, and somebody was named since. That is not known here any more once the page was loaded again.
-        if (r.was && !its) delete r.print
+        // For nobody, and somebody was named then or since. That is not known here any more once the page was loaded again.
+        if ((r.was || r.isNamed) && !its) delete r.print
         r.was = [...(r.was ?? []), how.from]
         r.round = how.to
       }))

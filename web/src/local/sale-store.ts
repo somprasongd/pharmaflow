@@ -35,7 +35,7 @@ export interface Asked { till: Till | null; first?: number | null; point: Point 
 
 export { isSame }
 type NoteLost = (goes: (row: Here) => boolean) => Promise<void>
-/** Of how many bills labels went before the server had them, until somebody was told. */
+/** Of how many bills labels went before the server had them, until somebody was told. Also the event that says so in the same tab, which no storage event does. */
 export const lostLabels = 'pharmaflow-labels-lost'
 const isOther = (set: SetInfo) => (r: Here) => !!tillIn(r) && !isSameHere(r, set)
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
@@ -67,7 +67,7 @@ export function saleStore({ db, inOne, watch }: Store) {
   async function inOneTold(tables: Table[], act: (noteLost: NoteLost) => Promise<Saved>): Promise<Saved> {
     const lost = { n: 0 }
     const did = await inOne('rw', tables, () => act((goes) => countLost(goes, lost)))
-    if (lost.n && did.is === 'saved') try { localStorage.setItem(lostLabels, `${lost.n + (Number(localStorage.getItem(lostLabels)) || 0)}`) } catch { /* Then nobody is told. */ }
+    if (lost.n && did.is === 'saved') try { localStorage.setItem(lostLabels, `${lost.n + (Number(localStorage.getItem(lostLabels)) || 0)}`); dispatchEvent(new Event(lostLabels)) } catch { /* Then nobody is told. */ }
     return did
   }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>

@@ -34,5 +34,5 @@ export function CartLabels({ sale: { cart, names, result }, set, bills, only, no
   const draft = useSyncExternalStore(bills.watch, () => bills.draftOf(cart.id))
   const round = useSyncExternalStore(bills.watch, () => bills.roundOf(cart.id))
   const spots = spotsOf(linesOf(cart, set)).filter((_, i) => isAsked(cart.lines[i]!))
-  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), spots, round, draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
+  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), spots, round, isNamed: !!cart.receiver, draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
 }

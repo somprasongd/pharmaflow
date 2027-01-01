@@ -93,16 +93,16 @@ async function ready() {
   }
   const mark = (id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck' = 'sent', more = {}) => store.mark(here, id, state, noon, more)
   /** name: who takes it. */
-  const printed = async (bill: string, spots: Print['labels'][number]['spot'][], isBeforeSale: boolean, name: string | null = 'ผู้รับสมมติ', which = spots.map((_, i) => i), round?: string) => {
+  const printed = async (bill: string, spots: Print['labels'][number]['spot'][], isBeforeSale: boolean, name: string | null = 'ผู้รับสมมติ', which = spots.map((_, i) => i), round?: string, isNamed?: boolean) => {
     const { shopName, shopAddress, shopPhone, day, pharmacist } = file.print
-    const is = await prints.keep(kept, { bill, round: isBeforeSale ? round : undefined, at: Date.now(), isBeforeSale, sheet: { staffId: 3, epoch: 'a', setAt: new Date(noon).toISOString(), shopName, shopAddress, shopPhone, day, pharmacist, person: name === null ? null : { name, years: 5, months: 6 } },
+    const is = await prints.keep(kept, { bill, round: isBeforeSale ? round : undefined, isNamed, at: Date.now(), isBeforeSale, sheet: { staffId: 3, epoch: 'a', setAt: new Date(noon).toISOString(), shopName, shopAddress, shopPhone, day, pharmacist, person: name === null ? null : { name, years: 5, months: 6 } },
       labels: which.map((i) => { const { copies: _, isReprint: __, line: ___, ...its } = file.print.labels[i % 2]!; return { ...its, line: isBeforeSale ? null : i + 1, spot: spots[i]! } }) as Print['labels'] })
     if (!Array.isArray(is)) throw new Error(JSON.stringify(is))
     await prints.release(is)
     return is
   }
   /** bills: where the cart is on the screen. */
-  const ofCart = (cart: Cart, name?: string | null, bills?: OpenBills) => printed(cart.id, spotsIn(cart.lines.map((l) => ({ product: l.productId, unit: l.unitId }))), true, name, undefined, bills?.roundOf(cart.id))
+  const ofCart = (cart: Cart, name?: string | null, bills?: OpenBills) => printed(cart.id, spotsIn(cart.lines.map((l) => ({ product: l.productId, unit: l.unitId }))), true, name, undefined, bills?.roundOf(cart.id), !!cart.receiver)
   const ofBill = (bill: KeptBill, name?: string | null, which?: number[]) => printed(bill.id, spotsOf(bill.content.lines), false, name, which)
   return { opened, prints, rows, cartOf, sell, mark, printed, ofCart, ofBill, pull, kept, around, sale, store }
 }
@@ -718,8 +718,9 @@ test.each(ends.flatMap((way) => [false, true].flatMap((isAsked) => ([null, 'sold
   await nothingOfThem(page)
 })
 
-test('LBL-04/S49 printed for nobody and named again after the page was loaded again: nobody knows whose it is, so only what says it is sent, and somebody is told', async () => {
+test.each([false, true])('LBL-04/S49 LBL-04/S51 printed for nobody, the cart had a name by then: %s, and named again after the page was loaded again: nobody knows whose it is, so only what says it is sent, and somebody is told', async (isNamed) => {
   const { its, page, load, show, name, print, told } = await onScreen(1)
+  if (isNamed) await name('ก สมมติ')
   for (const who of [null, 'ก สมมติ']) await print(who)
   await name('ก สมมติ')
   await load()

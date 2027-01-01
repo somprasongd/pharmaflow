@@ -22,8 +22,8 @@ export function useLostLabels(): [number, () => void] {
     const opened = openStore()
     const look = () => setLost(readLost())
     const stop = opened.watch(['printed'], look)
-    addEventListener('storage', look)
-    return () => { stop(); removeEventListener('storage', look); opened.db.close() }
+    for (const its of ['storage', lostLabels]) addEventListener(its, look)
+    return () => { stop(); for (const its of ['storage', lostLabels]) removeEventListener(its, look); opened.db.close() }
   }, [])
   return [lost, () => { seeLost(); setLost(0) }]
 }

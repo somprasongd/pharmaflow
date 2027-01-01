@@ -558,3 +558,11 @@ test('LBL-04/S42 labels that went before the server had them are told by the num
   await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'รับทราบ')!)
   expect([document.body.textContent.includes('ฉลากที่พิมพ์แล้ว'), localStorage.getItem(lostLabels)]).toEqual([false, null])
 })
+test.each([['leaves the shop account', true], ['is revoked', false]])('LBL-04/S50 the sign-in screen that is open already says so at once when this browser %s', async (_, isLeft) => {
+  await opened().db.table('printed').add({ id: 'one', bill: 'made-up-1', spots: [], text: '{}' })
+  let say!: () => void
+  ;[holds[drugsUrl], replies[drugsUrl]] = [new Promise((done) => { say = done }), revoked]
+  await open(isLeft ? locked : signedOut)
+  await (isLeft ? leave({ status: 204 }, signedOut) : until(() => expect(sent).toContain(drugsUrl)).then(() => act(settled)).then(say))
+  await shows('ฉลากที่พิมพ์แล้วของบิล 1 ใบไม่ได้ไปอยู่กับบิลในระบบ')
+})
