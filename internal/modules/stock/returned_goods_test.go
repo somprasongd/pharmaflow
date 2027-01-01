@@ -88,7 +88,9 @@ func TestOneBillReadsOnlyItsOwnMovements(t *testing.T) {
 	// Some of others, so that it is worth to look for one.
 	run(t, pool, `insert into stock.lot (shop_id, product_id) select 1, 1 from generate_series(1, 300);
 		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) select 1, id, 'sellable', 9, 'receive', 'purchase.goods_receipt_line:' || id from stock.lot;
-		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) select 1, id, 'sellable', -1, 'sale', 'sale.sale_line:' || id from stock.lot; analyze stock.lot; analyze stock.stock_movement`)
+		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) select 1, id, 'sellable', -1, 'sale', 'sale.sale_line:' || id from stock.lot;
+		insert into stock.backorder (shop_id, ref, product_id, qty, why, sold_at) select 1, 'sale.sale_line:' || id, 1, 1, 'short', now() from stock.lot;
+		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, split_part(ref, ':', 2)::bigint, 'sellable', -1, 'sale', ref, id, 'purchase.goods_receipt_line:' || split_part(ref, ':', 2) from stock.backorder; analyze stock.backorder; analyze stock.lot; analyze stock.stock_movement`)
 	lines, lots, shop := []string{"sale.sale_line:1"}, []int64{1}, owner.Shop
 	for name, ask := range map[string]func(ctx context.Context, r db.Reader) error{
 		"what it took":        func(ctx context.Context, r db.Reader) error { _, err := SoldBy(ctx, r, lines); return err },
