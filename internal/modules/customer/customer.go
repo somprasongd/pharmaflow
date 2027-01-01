@@ -38,6 +38,7 @@ const (
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerChanged: "แก้ชื่อหรือเบอร์ของลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า",
+	customerFromTill: "เพิ่มลูกค้าที่เครื่องขาย คนเพิ่มตามที่เครื่องบอก", customerFromTillNoRight: "เพิ่มลูกค้าที่เครื่องขาย คนที่เครื่องบอกไม่มีสิทธิ์ดูลูกค้าตอนที่ส่งมา หรือไม่ทราบว่าใคร",
 	customerMerged: "รวมแฟ้มลูกค้าซ้ำ", customerSplit: "แยกแฟ้มลูกค้าที่รวมไว้"}
 
 const (
@@ -139,7 +140,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, in customerapi.Customer
 			return err
 		}
 		q, key := customerdb.New(tx), pgtype.UUID{Bytes: in.Key, Valid: true}
-		_, err := q.AddCustomer(ctx, customerdb.AddCustomerParams{Key: key, Name: name, Phone: phone, Device: who.Device, By: who.Staff})
+		_, err := q.AddCustomer(ctx, customerdb.AddCustomerParams{Key: key, Name: name, Phone: phone, Device: who.Device, By: &who.Staff})
 		if !db.NoRow(err) {
 			return err
 		}
@@ -293,24 +294,23 @@ func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (o
 		return out, nil, err
 	}
 	names := map[int64]*string{}
-	nameOf := func(staff int64) *string {
-		if _, known := names[staff]; !known && err == nil {
-			names[staff], err = org.NameOf(ctx, r, staff)
+	nameOf := func(staff *int64) *string {
+		if staff == nil {
+			return nil
 		}
-		return names[staff]
+		if _, known := names[*staff]; !known && err == nil {
+			names[*staff], err = org.NameOf(ctx, r, *staff)
+		}
+		return names[*staff]
 	}
-	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy),
+	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy), AddedBySaid: nameOf(row.SaidBy),
 		Changes: []customerapi.CustomerBefore{}, HasOlderChanges: len(before) > onFile}
 	for _, one := range before[:min(len(before), onFile)] {
-		was := customerapi.CustomerBefore{Name: one.Name, Phone: one.Phone, ChangedAt: one.CreatedAt.Time}
-		if one.CreatedBy != nil {
-			was.ChangedBy = nameOf(*one.CreatedBy)
-		}
-		out.Changes = append(out.Changes, was)
+		out.Changes = append(out.Changes, customerapi.CustomerBefore{Name: one.Name, Phone: one.Phone, ChangedAt: one.CreatedAt.Time, ChangedBy: nameOf(one.CreatedBy)})
 	}
 	for _, m := range merged {
 		ids = append(ids, m.CustomerID)
-		out.Merged = append(out.Merged, customerapi.MergedCustomer{MergeId: m.ID, Key: m.Key.Bytes, Name: m.Name, Phone: m.Phone, MergedAt: m.CreatedAt.Time, MergedBy: nameOf(m.CreatedBy), MainChanged: m.MainChanged})
+		out.Merged = append(out.Merged, customerapi.MergedCustomer{MergeId: m.ID, Key: m.Key.Bytes, Name: m.Name, Phone: m.Phone, MergedAt: m.CreatedAt.Time, MergedBy: nameOf(&m.CreatedBy), MainChanged: m.MainChanged})
 	}
 	return out, ids, err
 }

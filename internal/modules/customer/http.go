@@ -22,6 +22,11 @@ func (h handlers) AddCustomer(ctx context.Context, r customerapi.AddCustomerRequ
 	return customerapi.AddCustomer204Response{}, h.s.add(ctx, org.CallerOf(ctx).Actor, *r.Body)
 }
 
+func (h handlers) AddCustomersFromTill(ctx context.Context, r customerapi.AddCustomersFromTillRequestObject) (customerapi.AddCustomersFromTillResponseObject, error) {
+	all, err := h.s.addFromTill(ctx, org.CallerOf(ctx).Actor, r.Body.Customers)
+	return customerapi.AddCustomersFromTill200JSONResponse{Results: all}, err
+}
+
 func (h handlers) ChangeCustomer(ctx context.Context, r customerapi.ChangeCustomerRequestObject) (customerapi.ChangeCustomerResponseObject, error) {
 	err := h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
 	if it, isMerged := errors.AsType[mergedInto](err); isMerged {

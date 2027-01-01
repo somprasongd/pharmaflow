@@ -5652,6 +5652,31 @@ export interface CustomerAdd {
   phone: string | null;
 }
 
+export interface CustomersFromTill {
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. Somebody who is not of this shop, or a time that is none, is kept as not known
+     * @maxItems 50
+     */
+  customers: string[];
+}
+
+/**
+ * ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing. refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+ */
+export type CustomerFromTillResult = typeof CustomerFromTillResult[keyof typeof CustomerFromTillResult];
+
+
+export const CustomerFromTillResult = {
+  CustomerKept: 'ok',
+  CustomerOther: 'other',
+  CustomerRefused: 'refused',
+  CustomerFailed: 'failed',
+} as const;
+
+export interface CustomersFromTillResults {
+  results: CustomerFromTillResult[];
+}
+
 export interface CustomerSearch {
   /** Parts of the name, one of them of at least 2 letters, whatever its spaces and case. Or a phone: all of it, or only its last 4 digits */
   q: string;
@@ -5735,6 +5760,8 @@ export interface Customer {
      * @nullable
      */
   addedBy: string | null;
+  /** Instead of addedBy: the name of who added it, as only a till says */
+  addedBySaid?: string;
   /** For CustomerChange */
   version: number;
   /** The last 50, the newest first */
