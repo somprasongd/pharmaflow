@@ -34,7 +34,7 @@ func merging(t *testing.T) (*Service, *pgxpool.Pool) {
 		insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'pharmacist'), (2, 5, 'pharmacist'), (3, 6, 'pharmacist'), (1, 7, 'pharmacist');
 		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 7, 'view-customers', false)`)
 	s.has(t, here, asked(1, "ลูกค้าสมมติ ก", phone), asked(2, "ลูกค้าสมมติ ข", "0000000002"), asked(3, "ลูกค้าสมมติ ค"))
-	return s, owner
+	return s.Counting(func(context.Context, db.Actor, pgtype.UUID, time.Time) (*int64, error) { return nil, nil }), owner
 }
 
 func keyOf(n int) pgtype.UUID { return pgtype.UUID{Bytes: key(n), Valid: true} }
@@ -80,7 +80,11 @@ func (s *Service) file(t *testing.T, n int) string {
 	}
 	text := fmt.Sprint(one.Key.String()[35:], " ", one.Name, " ", one.IsMerged)
 	for _, m := range one.Merged {
-		text += fmt.Sprintf(", %s %s %t by %s %t", m.Key.String()[35:], m.Name, m.MainChanged, *m.MergedBy, time.Since(m.MergedAt) < time.Hour)
+		end := "-"
+		if m.Phone != nil {
+			end = *m.Phone
+		}
+		text += fmt.Sprintf(", %s %s %s %t by %s %t", m.Key.String()[35:], m.Name, end, m.MainChanged, *m.MergedBy, time.Since(m.MergedAt) < time.Hour)
 	}
 	return text
 }
@@ -179,7 +183,7 @@ func TestMergedFile(t *testing.T) {
 	_, got := s.asks(t, second, 1, 2, old)
 	equal(t, "CUS-03/S10 sent again, or by somebody else", got+rows(t, owner, traced), traces)
 	equal(t, "CUS-03/S6 no file changed", rows(t, owner, whole), before)
-	const main = "2 ลูกค้าสมมติ ข %t, 1 ลูกค้าสมมติ ก false by สมมติ เภสัชกร 1 true"
+	const main = "2 ลูกค้าสมมติ ข %t, 1 ลูกค้าสมมติ ก 0000000001 false by สมมติ เภสัชกร 1 true"
 	equal(t, "CUS-03/S6 by the old key", s.file(t, 1), fmt.Sprintf(main, true))
 	equal(t, "CUS-03/S6 the main one", s.file(t, 2), fmt.Sprintf(main, false))
 
@@ -211,14 +215,14 @@ func TestMergedFile(t *testing.T) {
 	equal(t, "CUS-03/S8 nothing changed", rows(t, owner, whole), before)
 	equal(t, "CUS-03/S8 the main one", s.changes(t, here, 2, changed(1, "คนใหม่สมมติ", "0000000002")), "")
 	s.merges(t, 3, 2)
-	equal(t, "CUS-03/S5 two in one, CUS-03/S9 changed since the first", s.file(t, 2), "2 คนใหม่สมมติ false, 1 ลูกค้าสมมติ ก true by สมมติ เภสัชกร 1 true, 3 ลูกค้าสมมติ ค false by สมมติ เภสัชกร 1 true")
+	equal(t, "CUS-03/S5 two in one, CUS-03/S9 changed since the first", s.file(t, 2), "2 คนใหม่สมมติ false, 1 ลูกค้าสมมติ ก 0000000001 true by สมมติ เภสัชกร 1 true, 3 ลูกค้าสมมติ ค - false by สมมติ เภสัชกร 1 true")
 
 	change(t, owner, "delete from platform.audit_log")
 	for range 2 {
 		equal(t, "CUS-03/S9 CUS-03/S10 split, and again", s.splits(t, second, 1, 1), "")
 	}
 	equal(t, "CUS-03/S10 CUS-03/S12 once in the trace", rows(t, owner, traced), "customer.split customer.customer_merge 1 5 update, customer.split customer.customer 1 5 event, customer.split customer.customer 2 5 event")
-	equal(t, "CUS-03/S9 the files", s.file(t, 1)+" | "+s.file(t, 2), "1 ลูกค้าสมมติ ก false | 2 คนใหม่สมมติ false, 3 ลูกค้าสมมติ ค false by สมมติ เภสัชกร 1 true")
+	equal(t, "CUS-03/S9 the files", s.file(t, 1)+" | "+s.file(t, 2), "1 ลูกค้าสมมติ ก false | 2 คนใหม่สมมติ false, 3 ลูกค้าสมมติ ค - false by สมมติ เภสัชกร 1 true")
 	equal(t, "CUS-03/S9 found by itself", s.finds(t, here, phone)+" "+s.changes(t, here, 1, changed(1, "ลูกค้าสมมติ ก", phone)), "ลูกค้าสมมติ ก 0001 ")
 	_, got = s.asks(t, pharmacist, 1, 2, old)
 	equal(t, "CUS-03/S10 an old confirmation after the split", got+" "+rows(t, owner, merges), "confirm_required 1 2 4 5, 3 2 4")
@@ -228,6 +232,62 @@ func TestMergedFile(t *testing.T) {
 	if Sentences[customerMerged] == "" || Sentences[customerSplit] == "" {
 		t.Error("CUS-03/S12 no sentence")
 	}
+}
+
+// What a file shows of the others, and what the module of the sale says of their bills.
+func TestMergedFileAndItsBills(t *testing.T) {
+	s, owner := merging(t)
+	bills := map[string]int64{"1": 4, "2": 7}
+	asked := ""
+	s = s.Counting(func(_ context.Context, who db.Actor, key pgtype.UUID, since time.Time) (*int64, error) {
+		if who.Staff == second.Staff {
+			return nil, nil
+		}
+		n := key.String()[35:]
+		asked += fmt.Sprint(n, " ", !since.IsZero(), " ")
+		return new(bills[n]), nil
+	})
+	equal(t, "CUS-03/S6 changed before", s.changes(t, here, 1, changed(1, "คนใหม่สมมติ", phone)), "")
+	s.merges(t, 3, 2)
+	looks := func(who db.Actor) customerapi.CustomerMergeRefused { ask, _ := s.asks(t, who, 1, 2); return ask }
+	ask := looks(pharmacist)
+	equal(t, "CUS-03/S14", fmt.Sprint(*ask.File.Bills, " ", ask.File.Files, " ", *ask.Into.Bills, " ", ask.Into.Files), "4 0 7 1")
+	if none := looks(second); none.File.Bills != nil || none.Into.Bills != nil {
+		t.Error("CUS-03/S14 who may see no bills learns how many there are")
+	}
+	for _, n := range []string{"1", "2"} {
+		bills[n]++
+		_, got := s.asks(t, pharmacist, 1, 2, ask.Seen)
+		equal(t, "CUS-03/S14 a new bill of "+n, got, "confirm_required")
+		ask = looks(pharmacist)
+	}
+	_, got := s.asks(t, pharmacist, 1, 2, ask.Seen)
+	equal(t, "CUS-03/S14 as it is now", got, "")
+
+	change(t, owner, "delete from platform.audit_log")
+	asked = ""
+	one, err := s.open(t.Context(), here, keyOf(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "CUS-03/S17 how many stay with the main one", fmt.Sprint(*one.Merged[0].MainBills, " ", *one.Merged[1].MainBills, " ", asked), "8 8 2 true 2 true ")
+	equal(t, "CUS-03/S6 no changes of the merged one", len(one.Changes), 0)
+	equal(t, "CUS-03/S6 every file that was seen", rows(t, owner, "select concat_ws(' ', action, entity_id) from platform.audit_log order by id"), "customer.opened 2, customer.opened 3, customer.opened 1")
+	if one, err = s.open(t.Context(), second, keyOf(1)); err != nil || one.Merged[0].MainBills != nil {
+		t.Errorf("CUS-03/S17 who may see no bills: %v", err)
+	}
+	failing := s.Counting(func(context.Context, db.Actor, pgtype.UUID, time.Time) (*int64, error) {
+		return nil, errors.New("made up")
+	})
+	if one, err = failing.open(t.Context(), here, keyOf(1)); err == nil || one.Name != "" {
+		t.Errorf("CUS-03/S17 not counted, and nobody is told: %v", err)
+	}
+
+	equal(t, "CUS-03/S9 split", s.splits(t, pharmacist, 1, 2), "")
+	one, err = s.open(t.Context(), here, keyOf(1))
+	equal(t, "CUS-03/S6 its changes after the split", fmt.Sprint(len(one.Changes), err), "1 <nil>")
+	s.merges(t, 1, 2)
+	equal(t, "CUS-03/S10 by the number of the merge before", s.splits(t, pharmacist, 1, 2)+" "+rows(t, owner, "select count(*) from customer.customer_merge where customer_id = 1 and undone_at is null"), "changed 1")
 }
 
 // bothWait runs the two while another connection holds the files, and lets go when PostgreSQL makes both wait.

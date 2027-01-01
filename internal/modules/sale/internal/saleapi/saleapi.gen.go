@@ -1163,6 +1163,9 @@ type CustomerBillPage struct {
 	Bills   []CustomerBill `json:"bills"`
 	HasFile bool           `json:"hasFile"`
 
+	// MainKey The file with this key was merged, and counts as the one with that key. Say so
+	MainKey *openapi_types.UUID `json:"mainKey,omitempty"`
+
 	// Next As in BillPage
 	Next *string `json:"next,omitempty"`
 }

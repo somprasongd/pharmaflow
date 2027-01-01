@@ -77,7 +77,7 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	merge, split, into := "/api/customers/"+first+"/merge", "/api/customers/"+first+"/split", `{"intoKey":"`+second+`"`
 	status, body := ask("a", "POST", merge, into+"}")
 	_, seen, _ := strings.Cut(body, `"seen":"`)
-	if status != 409 || !strings.Contains(body, "confirm_required") || !strings.Contains(body, `"file":{"name":"`+madeUp[1]) || !strings.Contains(body, `"into":{"name":"`+madeUp[0]) || len(seen) < 64 {
+	if status != 409 || !strings.Contains(body, "confirm_required") || !strings.Contains(body, `"file":{"bills":0,"files":0,"name":"`+madeUp[1]) || !strings.Contains(body, `"into":{"bills":0,"files":0,"name":"`+madeUp[0]) || len(seen) < 64 {
 		t.Fatalf("CUS-03/S1 %d %s", status, body)
 	}
 	sure := into + `,"seen":"` + seen[:64] + `"}`

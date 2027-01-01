@@ -650,7 +650,7 @@ export const getSplitCustomerUrl = (key: string,) => {
 }
 
 /**
- * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found
+ * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged and mainBills before. 404 merge_not_found. 409 changed: it was split and merged again since, so read it again
  * @summary Say that a file is not of the same customer as the one that it was merged into
  * @param key Of the file that was merged
  */
@@ -714,7 +714,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 key: string;data: CustomerSplit}
 
     /**
- * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found
+ * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged and mainBills before. 404 merge_not_found. 409 changed: it was split and merged again since, so read it again
  * @summary Say that a file is not of the same customer as the one that it was merged into
  */
 export const useSplitCustomer = <TError = ProblemResponse,
