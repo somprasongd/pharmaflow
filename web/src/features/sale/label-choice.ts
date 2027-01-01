@@ -11,14 +11,14 @@ import { isNoDrug } from './sale-words'
 export type Texts = Record<LabelLineField, string>
 /** months: null: only the years are known. */
 export type Age = { years: number; months: number | null }
-/** What a label needs of a bill that was sold, or of a cart, which has no number yet. */
-export interface ToLabel { content: Partial<Pick<KeptBill['content'], 'shop' | 'soldAt'>> & { no?: string | null; lines: readonly Pick<KeptBill['content']['lines'][number], 'product' | 'name' | 'unitName' | 'qty' | 'newProduct'>[] } }
+/** What a label needs of a bill that was sold, or of a cart, which has no number yet. id: of the bill, which is that of its cart. */
+export interface ToLabel { id: string; content: Partial<Pick<KeptBill['content'], 'shop' | 'soldAt'>> & { no?: string | null; lines: readonly Pick<KeptBill['content']['lines'][number], 'product' | 'unit' | 'name' | 'unitName' | 'qty' | 'newProduct'>[] } }
 /** product: as it is sold now. Undefined: it is not here, or has another name than in the bill, so nothing of it is said of what was sold. isOfLaw: the law says what has to be on it, or nobody knows. */
 export interface SoldDrug { at: number; line: ToLabel['content']['lines'][number]; product: ProductInShop | undefined; isOfLaw: boolean }
 
 /** Also what may be a drug. */
-export const drugsIn = ({ content: { lines } }: ToLabel, { products }: Pick<SaleSet, 'products'>) => lines.flatMap((line, at): SoldDrug[] => {
-  const its = products.find(({ id }) => id === numbersIn({ unit: 0, ...line }).product)
+export const drugsIn = ({ content: { lines } }: { content: Pick<ToLabel['content'], 'lines'> }, { products }: Pick<SaleSet, 'products'>) => lines.flatMap((line, at): SoldDrug[] => {
+  const its = products.find(({ id }) => id === numbersIn(line).product)
   if (its && isNoDrug(its.product as Partial<ProductToSell>)) return []
   const product = its?.tradeName === line.name ? its : undefined
   return [{ at, line, product, isOfLaw: product?.product.legalClass !== 'general' }]

@@ -62,7 +62,7 @@ export function usePayment({ sell, bills, onKept, isOver, era = 0 }: { isOver: b
     for (let left = looks; ; left--) {
       const its = bill.again(others)
       if (!its) return 'moved'
-      const sold = await sell({ ...its, tendered, others }).catch(() => 'unsure' as const)
+      const sold = await sell({ ...its, round: bill.round, tendered, others }).catch(() => 'unsure' as const)
       const isBehind = sold !== 'unsure' && sold.is === 'refused' && (sold.because === 'data_changed' || sold.because === 'lots_changed')
       if (!isBehind || !left || over.current) return sold
       await new Promise((done) => setTimeout(done, between))

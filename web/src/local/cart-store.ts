@@ -13,8 +13,8 @@ import { openStore, type Failed } from './store'
 // goes with the data to sell with (belongTo in sale-store.ts). Each row is one bill, and stays until it is over: with a bill of the
 // same id it was sold, and without one it was not.
 
-/** tab: of the page that has it open. at: by the clock of this device. after: a bill that was sold before with goods that are still in this one. */
-interface Row extends Here { id: string; tab: string; at: number; cart: unknown; names: unknown; after?: string | undefined; waits?: Waits | undefined }
+/** tab: of the page that has it open. at: by the clock of this device. after: a bill that was sold before with goods that are still in this one. round: for the labels (roundOf in open-bill.ts), and tells nothing of anybody. */
+interface Row extends Here { id: string; tab: string; at: number; cart: unknown; names: unknown; round?: string | undefined; after?: string | undefined; waits?: Waits | undefined }
 /** Of a bill that was put aside (test/scenarios/POS-08.md). by: who did. mark: another one each time. isLeft: nobody did, and its page was closed. */
 export interface Waits { by: number | null; at: number; mark: string; isLeft?: boolean }
 /** Of no page, so that none takes, writes or clears it as its own. */
@@ -124,8 +124,8 @@ export function cartKeeper(tell: () => void) {
     return gone
   }
 
-  const rowOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here, { cart, names }: OpenBill, after?: string): Row => ({
-    shopId, deviceId, installation, deviceAddedAt, id: cart.id, tab, after, at: Date.now(), cart: formOf(cart), names: cart.lines.flatMap(({ productId }) => { const name = names.get(productId); return name === undefined ? [] : [[productId, name]] }),
+  const rowOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here, { cart, names, round }: OpenBill, after?: string): Row => ({
+    shopId, deviceId, installation, deviceAddedAt, id: cart.id, tab, round, after, at: Date.now(), cart: formOf(cart), names: cart.lines.flatMap(({ productId }) => { const name = names.get(productId); return name === undefined ? [] : [[productId, name]] }),
   })
 
   /** Somebody saw what came of this bill. Without an id: all of this page that was not sold is over. False: it is still there. */

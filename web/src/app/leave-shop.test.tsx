@@ -13,7 +13,7 @@ import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { again } from '@/local/forget'
 import { keepSaleData, type Held } from '@/local/sale-pull'
-import { saleStore, type Asked } from '@/local/sale-store'
+import { lostLabels, saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { unlockStore } from '@/local/unlock-store'
 import { TillSample } from '@/samples/sale'
@@ -546,4 +546,15 @@ test('PAY-03/S73 the sign-in screen says how much of what happened to the shifts
   await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'รับทราบ')!)
   await shows('มีรายการของรอบขาย 1 รายการที่ยังไม่ถึงเซิร์ฟเวอร์')
   expect(document.body.textContent).not.toContain('มีบิล')
+})
+
+test('LBL-04/S42 labels that went before the server had them are told by the number of their bills until somebody knows', async () => {
+  const { db } = opened()
+  await db.table('printed').bulkAdd([['one', 'made-up-1', { text: 'ผู้รับลับสมมติ' }], ['two', 'made-up-1', { text: '{}' }], ['three', 'made-up-2', { isSent: true }], ['four', 'made-up-3', {}]].map(([id, bill, more]) => ({ id, bill, spots: [], ...(more as object) })))
+  replies[drugsUrl] = revoked
+  await open(revoked)
+  await shows('ฉลากที่พิมพ์แล้วของบิล 1 ใบไม่ได้ไปอยู่กับบิลในระบบ')
+  expect([await db.table('printed').count(), document.body.textContent.includes('ผู้รับลับ')]).toEqual([0, false])
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'รับทราบ')!)
+  expect([document.body.textContent.includes('ฉลากที่พิมพ์แล้ว'), localStorage.getItem(lostLabels)]).toEqual([false, null])
 })

@@ -3814,7 +3814,7 @@ components:
       type: object
       required: [line, copies, isReprint, drug, generic, strength, quantity, usedFor, dose, frequency, meal, warning, edited, code, release, isChecked]
       properties:
-        line: { type: [integer, "null"], format: int32, description: "That of BillLine. Null: it was taken out of the cart after it was printed" }
+        line: { type: [integer, "null"], format: int32, description: "That of BillLine. Null: it was taken out of the cart after it was printed, or nobody can tell which line it became" }
         copies: { type: integer, format: int32 }
         isReprint: { type: boolean, description: The device had printed one for the line before }
         drug: { type: string }
