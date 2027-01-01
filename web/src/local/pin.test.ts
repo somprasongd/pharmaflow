@@ -28,7 +28,7 @@ test('OFF-01/S177 no two seals are the same', async () => {
 })
 
 test.each([
-  ['approve', undefined], ['approve', new Uint8Array(0)], ['approve', new Uint8Array(31)], ['unlock', new Uint8Array(32)],
+  ['approve', undefined], ['approve', new Uint8Array(0)], ['approve', new Uint8Array(31)], ['unlock', new Uint8Array(32)], ['duty_approve', undefined],
 ])('OFF-01/S175 no seal of %s with the hash %s', async (kind, contentHash) => {
   await expect(sealPin(file.key, { ...file.seals[0]!.use, kind, contentHash } as SealedFor, '271604')).rejects.toThrow('hash of what is approved')
 })

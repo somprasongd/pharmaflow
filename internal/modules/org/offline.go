@@ -94,21 +94,26 @@ const (
 	SealApprove SealKind = "approve"
 	SealDuty    SealKind = "duty"
 	SealClock   SealKind = "clock"
+	// SealDutyApprove is for who goes on duty with the PIN that approves a bill. It is bound to all that the two are.
+	SealDutyApprove SealKind = "duty_approve"
 )
+
+func (k SealKind) isApproval() bool { return k == SealApprove || k == SealDutyApprove }
+func (k SealKind) isDuty() bool     { return k == SealDuty || k == SealDutyApprove }
 
 // SealedFor is the one thing that a sealed PIN is good for.
 type SealedFor struct {
 	Kind    SealKind
 	Device  int64
 	Event   string // event_id, a UUID in small letters
-	Seq     *int64 // device_seq. Nil for an approval: it gets one after it was sealed
+	Seq     *int64 // device_seq. Nil for an approval alone: it gets one after it was sealed
 	Content []byte // only for an approval, which is worth nothing without it: SHA-256 of the very bytes that were approved
 }
 
 // whole reports whether f says everything that a PIN of its kind is sealed for.
 func (f SealedFor) whole() bool {
 	size := 0
-	if f.Kind == SealApprove {
+	if f.Kind.isApproval() {
 		size = sha256.Size
 	}
 	return uuidForm.MatchString(f.Event) && len(f.Content) == size
@@ -121,7 +126,7 @@ func (f SealedFor) bound() []byte {
 		seq = fmt.Sprint(*f.Seq)
 	}
 	out := fmt.Appendf(nil, "%s\n%d\n%s\n%s", f.Kind, f.Device, f.Event, seq)
-	if f.Kind == SealApprove {
+	if f.Kind.isApproval() {
 		out = fmt.Appendf(out, "\n%x", f.Content)
 	}
 	return out

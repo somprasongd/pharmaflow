@@ -54,7 +54,7 @@ type deviceEvent struct {
 	StaffID   int64
 	KeyID     string
 	SealedPIN []byte
-	// ContentHash is only of an approval: SHA-256 of what was approved.
+	// ContentHash is only of an approval, also of one with a duty: SHA-256 of what was approved.
 	ContentHash []byte
 }
 
@@ -72,12 +72,12 @@ func (e deviceEvent) whole() bool {
 	if e.Kind == screenLocked || e.Kind == screenOpened || e.Kind == leftDuty {
 		return (e.StaffID > 0) == (e.Kind != screenLocked) && e.StaffID >= 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
 	}
-	isApproval := e.Kind == string(SealApprove)
-	return (isApproval || e.Kind == string(SealUnlock) || e.Kind == string(SealDuty)) && isApproval == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
+	kind := SealKind(e.Kind)
+	return (kind.isApproval() || kind.isDuty() || kind == SealUnlock) && kind.isApproval() == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
 		e.StaffID > 0 && uuidForm.MatchString(e.KeyID) && len(e.SealedPIN) == sealedSize
 }
 
-// sealedFor is what the PIN of e has to be sealed for. The device seals an approval before it knows its number.
+// sealedFor is what the PIN of e has to be sealed for. The number of an approval alone is not in it.
 func (e deviceEvent) sealedFor(device int64) SealedFor {
 	f := SealedFor{Kind: SealKind(e.Kind), Device: device, Event: e.EventID, Content: e.ContentHash}
 	if f.Kind != SealApprove {
@@ -158,7 +158,7 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 			if err := s.checkEvent(ctx, tx, e, &row); err != nil {
 				return err
 			}
-			if e.Kind == string(SealDuty) { // now, as what somebody was is forgotten when they are saved again
+			if SealKind(e.Kind).isDuty() { // now, as what somebody was is forgotten when they are saved again
 				if row.DutyWhy, err = whyNoDuty(ctx, tx, e.StaffID, e.At); err != nil {
 					return err
 				}
@@ -206,7 +206,7 @@ func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row 
 		return err
 	}
 	try := orgdb.AddPinTryParams{Staff: e.StaffID, Device: tx.Actor().Device, Source: byUnlock, Result: "wrong"} // also for a duty: the list of sources has none for it
-	if e.Kind == string(SealApprove) {
+	if SealKind(e.Kind).isApproval() {
 		try.Source = byApprove
 	}
 	if is == PINRight {

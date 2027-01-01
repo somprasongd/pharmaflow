@@ -429,7 +429,7 @@ func TestSealedByAPage(t *testing.T) {
 			Fits  bool
 		}
 	}
-	if err := json.Unmarshal(text, &file); err != nil || len(file.Seals) != 4 || len(file.Checks) != 4 {
+	if err := json.Unmarshal(text, &file); err != nil || len(file.Seals) != 5 || len(file.Checks) != 4 {
 		t.Fatal(err, len(file.Seals), len(file.Checks))
 	}
 	private, err := sealKEM.NewPrivateKey(digest(file.Key.MadeFrom))

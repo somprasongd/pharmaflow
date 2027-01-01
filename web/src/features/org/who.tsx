@@ -29,10 +29,12 @@ type WhoProps = {
   isPinLost?: boolean
   /** Whom this device can unlock by itself, when there is anybody. */
   own?: Own | undefined
+  /** What whoever leaves the shop account has to know before. */
+  beforeLeaving?: ReactNode
 }
 
 /** The locked screen. */
-export function Who({ onChoose, onChange, onLeaving, onLost, isPinLost, own }: WhoProps) {
+export function Who({ onChoose, onChange, onLeaving, onLost, isPinLost, own, beforeLeaving }: WhoProps) {
   // The server may be in the shop, so it also answers when the browser says that there is no internet.
   const { data: answer, isPending, refetch } = useGetLockScreen({ query: { retry: false, networkMode: 'always', enabled: !own?.isAway } })
   const [person, setPerson] = useState<PersonToUnlock>()
@@ -63,13 +65,13 @@ export function Who({ onChoose, onChange, onLeaving, onLost, isPinLost, own }: W
       </ul>
       {isOwn ? <p className="text-sm text-muted-foreground">ออกจากบัญชีร้านได้เมื่อต่อเซิร์ฟเวอร์ได้</p>
         : <Button variant="ghost" className="self-start" onClick={() => setLeaving(true)}><LogOut className="size-5" />ออกจากบัญชีร้าน</Button>}
-      {isLeaving && <Leave tell={(step) => onLeaving?.(step)} onDone={() => onChange()} onCancel={() => setLeaving(false)} />}
+      {isLeaving && <Leave tell={(step) => onLeaving?.(step)} onDone={() => onChange()} onCancel={() => setLeaving(false)}>{beforeLeaving}</Leave>}
     </>
   )
 }
 
 /** Without an answer it may have left the shop too, so onDone asks the server also then. */
-function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => Promise<void> | void; onDone: () => Promise<void>; onCancel: () => void }) {
+function Leave({ tell, onDone, onCancel, children }: { children: ReactNode; tell: (step: Leaving) => Promise<void> | void; onDone: () => Promise<void>; onCancel: () => void }) {
   const isBusy = useRef(false)
   useLeftAlone(() => isBusy.current, onCancel)
   async function leave(account: OwnerAccount) {
@@ -79,7 +81,7 @@ function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => Promise<vo
     void tell(answer.status < 300 ? 'left' : answer.status < 500 ? 'refused' : 'lost')
     return answer
   }
-  return <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={leave} onDone={onDone} onCancel={onCancel} onBusy={(is) => { isBusy.current = is }} />
+  return <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={leave} onDone={onDone} onCancel={onCancel} onBusy={(is) => { isBusy.current = is }}>{children}</OwnerDialog>
 }
 
 /** isOwn: this device looks at the PIN, and nothing else can be done. */
