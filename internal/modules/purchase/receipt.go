@@ -593,15 +593,19 @@ func (r receipt) soldBefore(ctx context.Context, from db.Reader) (*purchaseapi.G
 	if err != nil {
 		return nil, err
 	}
-	apart, err := stock.ToKeepApart(ctx, from, r.refs())
+	apart, err := stock.ToKeepApart(ctx, from, productsOf(r.details), r.refs(), KeptFrom)
 	if err != nil || n == (stock.Filled{}) && len(apart) == 0 {
 		return nil, err
 	}
-	out := &purchaseapi.GoodsReceiptSoldBefore{Closed: n.Closed, StillOpen: n.StillOpen, Partly: n.Partly}
-	for _, product := range slices.Sorted(maps.Keys(apart)) {
-		out.ToKeepApart = append(out.ToKeepApart, purchaseapi.GoodsReceiptToKeepApart{ProductId: product, Qty: apart[product]})
+	return &purchaseapi.GoodsReceiptSoldBefore{Closed: n.Closed, StillOpen: n.StillOpen, Partly: n.Partly, ToKeepApart: byProduct(apart)}, nil
+}
+
+// byProduct is nil when there is nothing.
+func byProduct(all map[int64]int64) (out []purchaseapi.GoodsReceiptToKeepApart) {
+	for _, product := range slices.Sorted(maps.Keys(all)) {
+		out = append(out, purchaseapi.GoodsReceiptToKeepApart{ProductId: product, Qty: all[product]})
 	}
-	return out, nil
+	return out
 }
 
 // goodsOf is what a line brings in. Everything about it has to be known, as missing says.

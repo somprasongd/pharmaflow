@@ -3873,7 +3873,7 @@ components:
         serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
         reasonCounts:
           type: array
-          description: "Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them"
+          description: "Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them, but for short next to nothing but below_cost: see closeBillQueueEntry"
           items: { $ref: "#/components/schemas/BillQueueReasonCount" }
         reasons:
           type: array
@@ -5841,6 +5841,7 @@ components:
       properties:
         fillId: { type: integer, format: int64 }
         at: { type: string, format: date-time }
+        toKeepApart: { type: integer, format: int64, x-go-type-skip-optional-pointer: true, description: "As GoodsReceiptSoldFilled.toKeepApart, of the product of this lot and in the base unit. Not there: nothing" }
     BackorderFillPage:
       type: object
       required: [fills]
@@ -5872,8 +5873,8 @@ components:
         undone: { $ref: "#/components/schemas/BackorderFillWasUndone" }
     UndoHeldWhy:
       type: string
-      enum: [lot_expired, lot_held, same_lot_held]
-      description: "The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same"
+      enum: [lot_expired, lot_held, same_lot_held, same_lot_was_held]
+      description: "The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same"
     BackorderFillReceipt:
       type: object
       description: The program filled it when this receipt was confirmed
@@ -6044,6 +6045,8 @@ components:
         toDestroy: { type: integer, format: int32 }
         moves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, description: "Up to 5, the newest first. Nobody knows which of them what is left came with" }
         hasMoreMoves: { type: boolean, description: "listLotMoves has the others" }
+        sameLotMoves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, x-go-type-skip-optional-pointer: true, description: "Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released" }
+        hasMoreSameLotMoves: { type: boolean, x-go-type-skip-optional-pointer: true, description: "There are more of sameLotMoves, which nothing lists" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]
@@ -6630,6 +6633,11 @@ components:
         canVoid: { type: boolean, description: "false: short is not empty" }
         short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" }, description: "Not what was sold before the goods came in and then taken from them: that waits again" }
         waitAgain: { type: integer, format: int64, x-go-type-skip-optional-pointer: true, description: "How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none" }
+        keptApart:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptToKeepApart" }
+          x-go-type-skip-optional-pointer: true
+          description: "What is in the quarantine or waits to be destroyed now, of the lots of this receipt. It stays apart only in a receipt that comes in place of this one (correctGoodsReceipt): any other counts all of its goods as for sale. Not there: nothing"
         prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
     GoodsReceiptVoidConflict:
       type: object
@@ -6688,7 +6696,7 @@ components:
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
         soldBefore:
           allOf: [{ $ref: "#/components/schemas/GoodsReceiptSoldBefore" }]
-          description: "Sent again, or read later, it says the same. Not there: nothing of these products waited"
+          description: "Sent again, or read later, it says the same, but for toKeepApart. Not there: nothing of these products waited"
         unkept:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
@@ -6706,7 +6714,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptToKeepApart" }
           x-go-type-skip-optional-pointer: true
-          description: "What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing"
+          description: "What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Of a receipt in place of another it is without what stays apart. More comes to it when somebody says that what was sold came from this receipt, and goes when they take that back. Nobody knows here whether it was moved since. Not there: nothing"
     GoodsReceiptToKeepApart:
       type: object
       required: [productId, qty]
@@ -6734,6 +6742,11 @@ components:
         closed: { type: integer, format: int64, description: "Filled by the request, and nothing of them waits any more" }
         partly: { type: integer, format: int64, description: "The request filled some of them" }
         stillOpen: { type: integer, format: int64, description: "All that still waited of the products of the receipt, whatever the reason, with partly" }
+        toKeepApart:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptToKeepApart" }
+          x-go-type-skip-optional-pointer: true
+          description: "What customers brought back without a lot before the request and nobody may sell: now that somebody said that these goods were here before the sale, it was of them, and the stock counts it as for sale. Somebody has to move it to the quarantine. It is no more than was left for sale of each lot right after the request, without what something else said before. GoodsReceiptSoldBefore.toKeepApart has it too. Not there: nothing"
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]

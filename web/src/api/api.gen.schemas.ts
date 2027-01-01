@@ -1454,7 +1454,7 @@ export interface BillQueueEntry {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them */
+  /** Every kind of reason that waits here, once, also when no line in lines has it. Closing the entry closes all of them, but for short next to nothing but below_cost: see closeBillQueueEntry */
   reasonCounts: BillQueueReasonCount[];
   /** In the order in which they were found: those of the whole bill, and those of lines */
   reasons: BillQueueReason[];
@@ -4207,6 +4207,8 @@ export interface BackorderFillRequest {
 export interface BackorderFilled {
   fillId: number;
   at: string;
+  /** As GoodsReceiptSoldFilled.toKeepApart, of the product of this lot and in the base unit. Not there: nothing */
+  toKeepApart?: number;
 }
 
 /**
@@ -4222,7 +4224,7 @@ export interface BackorderFillReceipt {
 }
 
 /**
- * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. A number that is not known is never the same
+ * The first that is true. lot_expired: the lot is over. lot_held: all that is left of it is kept apart or waits to be destroyed. same_lot_held: that is so of another lot of the product with the same number and last day, as of another receipt. same_lot_was_held: that was so when the receipt of such a lot was voided, and nobody has released since what stayed apart in the one that came in its place. A number that is not known is never the same
  */
 export type UndoHeldWhy = typeof UndoHeldWhy[keyof typeof UndoHeldWhy];
 
@@ -4231,6 +4233,7 @@ export const UndoHeldWhy = {
   lot_expired: 'lot_expired',
   lot_held: 'lot_held',
   same_lot_held: 'same_lot_held',
+  same_lot_was_held: 'same_lot_was_held',
 } as const;
 
 export interface BackorderFillWasUndone {
@@ -4467,6 +4470,10 @@ export interface HeldLot {
   moves: LotMove[];
   /** listLotMoves has the others */
   hasMoreMoves: boolean;
+  /** Only there when another lot of the product with the same number and last day is the same_lot_held or same_lot_was_held of UndoHeldWhy: up to 5 of what put some of each such lot apart, what customers brought back after all else, and otherwise the newest first. Read why before this lot is released */
+  sameLotMoves?: LotMove[];
+  /** There are more of sameLotMoves, which nothing lists */
+  hasMoreSameLotMoves?: boolean;
 }
 
 export interface HeldLotPage {
@@ -5300,7 +5307,7 @@ export interface GoodsReceiptSoldBefore {
   stillOpen: number;
   /** Of stillOpen: some of it was taken from this receipt */
   partly: number;
-  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing */
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Of a receipt in place of another it is without what stays apart. More comes to it when somebody says that what was sold came from this receipt, and goes when they take that back. Nobody knows here whether it was moved since. Not there: nothing */
   toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
@@ -5462,6 +5469,8 @@ export interface GoodsReceiptVoidPreview {
   short: GoodsReceiptShortLine[];
   /** How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none */
   waitAgain?: number;
+  /** What is in the quarantine or waits to be destroyed now, of the lots of this receipt. It stays apart only in a receipt that comes in place of this one (correctGoodsReceipt): any other counts all of its goods as for sale. Not there: nothing */
+  keptApart?: GoodsReceiptToKeepApart[];
   prices: GoodsReceiptSetPrice[];
 }
 
@@ -5481,7 +5490,7 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
-  /** Sent again, or read later, it says the same. Not there: nothing of these products waited */
+  /** Sent again, or read later, it says the same, but for toKeepApart. Not there: nothing of these products waited */
   soldBefore?: GoodsReceiptSoldBefore;
   /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
@@ -5502,6 +5511,8 @@ export interface GoodsReceiptSoldFilled {
   partly: number;
   /** All that still waited of the products of the receipt, whatever the reason, with partly */
   stillOpen: number;
+  /** What customers brought back without a lot before the request and nobody may sell: now that somebody said that these goods were here before the sale, it was of them, and the stock counts it as for sale. Somebody has to move it to the quarantine. It is no more than was left for sale of each lot right after the request, without what something else said before. GoodsReceiptSoldBefore.toKeepApart has it too. Not there: nothing */
+  toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
 export interface GoodsReceiptPage {

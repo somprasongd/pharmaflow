@@ -224,6 +224,15 @@ test('BUY-04/S45 it begins with what there is of the two, and takes no more than
   expect([dialogs().length, main()!.includes('บอก Lot แล้ว 4 เม็ด: Made-up A มาจาก Lot MADE-UP 1'), asked.includes('/api/backorders')]).toEqual([0, true, true])
 })
 
+test('BUY-04/S110 what customers brought back has to be moved from the lot that somebody chose, and it says how much and where', async () => {
+  await open()
+  await push('เลือก Lot')
+  await take('MADE-UP 1')
+  replies = [ok({ fillId: 1, at: '2026-12-31T03:00:00Z', toKeepApart: 1200 })]
+  await push('มาจาก Lot นี้ 5 เม็ด')
+  expect(main()).toContain('มาจาก Lot MADE-UP 1 · ต้องย้าย 1,200 เม็ด จาก Lot นี้ไปที่กัก')
+})
+
 test('BUY-04/S46 what speaks against a lot is accepted once, in the same dialog, and again for another lot', async () => {
   const other: BackorderLot = { ...lot, lotId: 13, lotNo: 'MADE-UP 3', isExpired: true, unfit: ['named_other_lot', 'box_day_differs', 'expired_before_sale'] }
   lots = lotsOf(unfit, other)
@@ -421,6 +430,7 @@ test.each<[string, Partial<BackorderFill>, string]>([
   ['is over', { isExpired: true, undoesTo: 'quarantined', heldBecause: 'lot_expired' }, '1,200 เม็ด เข้าที่กัก ปล่อยกลับไปขายไม่ได้ เพราะ Lot นี้หมดอายุแล้ว · รายการกลับไปค้าง บิลไม่เปลี่ยน · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก และเลือกของส่วนนี้คืนไม่ได้'],
   ['is kept apart', { undoesTo: 'quarantined', heldBecause: 'lot_held' }, 'เพราะของที่เหลือของ Lot นี้ถูกกักหรือรอทำลายอยู่'],
   ['is kept apart, of another receipt (BUY-04/S89)', { undoesTo: 'quarantined', heldBecause: 'same_lot_held' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะอีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่ · รายการกลับไปค้าง บิลไม่เปลี่ยน · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก คนเลือกของส่วนนี้คืนได้หลังปล่อยจากที่กัก'],
+  ['is kept apart, of a receipt that was voided (BUY-04/S114)', { undoesTo: 'quarantined', heldBecause: 'same_lot_was_held' }, '1,200 เม็ด เข้าที่กัก ขายไม่ได้จนกว่าจะปล่อย เพราะอีก Lot หนึ่งที่เลขและวันหมดอายุเดียวกันถูกกักหรือรอทำลายอยู่ตอนที่ใบรับของ Lot นั้นถูกยกเลิกหรือแก้ · รายการกลับไปค้าง บิลไม่เปลี่ยน · โปรแกรมจะไม่ปิดให้ด้วย Lot นี้อีก คนเลือกของส่วนนี้คืนได้หลังปล่อยจากที่กัก'],
   ['some of it came back', { canUndo: 1000 }, 'ปิดไว้ 1,200 เม็ด ถอนได้เท่านี้'],
 ])('BUY-04/S84 before the press it says where the goods go: %s', async (_, its, said) => {
   fills[''] = { fills: [{ ...filled, ...its }] }

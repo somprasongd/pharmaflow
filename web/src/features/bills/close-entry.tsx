@@ -98,6 +98,8 @@ export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose,
   const [isReturn, isRecorded, returns] = [isOnlyReturns(shown), hasRecorded(shown), returnsIn(shown)]
   const ofBill = lines.map((each) => ({ ...each, whys: reasons.filter(({ line, returnNo }) => line === each.line && !returnNo).map(({ why }) => why) })).filter(({ line: at, whys }) => whys.length > 0 || !reasons.some(({ line }) => line === at))
   const canClose = mayClose && !isMissing
+  /** As in closeEntry of the server: what the stock lacked stays, as it waits for a lot and not for somebody here. */
+  const leavesShort = countsOf(shown).map(([why]) => why).toSorted().join(' ') === 'below_cost short'
   return (
     <ConfirmDialog startAtTop title={`ตรวจรายการ ${name}`} confirm={canClose ? 'ปิดรายการนี้' : undefined} cancel={canClose ? 'ยังไม่ปิด' : 'ปิดกล่องนี้'} focusAfter={focusAfter} onConfirm={confirm} onCancel={cancel}>
       <div ref={notes} role="status" className="flex flex-col gap-3 empty:hidden">
@@ -111,11 +113,12 @@ export function CloseEntry({ entry, seesCosts, seesPeople, seesHealth, mayClose,
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
       {billId !== null && onBill && <OpenBill onClick={() => onBill(billId)} />}
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
-      <Part title="เรื่องที่ต้องดู การปิดจะปิดทั้งหมดนี้">
+      <Part title={`เรื่องที่ต้องดู การปิดจะปิด${leavesShort ? 'เฉพาะเรื่องต่ำกว่าทุน' : 'ทั้งหมดนี้'}`}>
+        {leavesShort && <p>เรื่องของในระบบไม่พอไม่ถูกปิด คนที่มีสิทธิ์รับเข้าทำต่อที่แท็บค้างรับเข้าในหน้าใบรับ</p>}
         <ul className="flex flex-col gap-3">
           {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsIn(shown, why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsIn(shown, why)[1]}</p></li>)}
         </ul>
-        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว{mayHaveMoreReturns(shown) && ' แต่อาจมีใบคืนที่ไม่ได้แสดงที่นี่ เปิดบิลดูใบคืนให้ครบก่อนปิด'}</Notice>}
+        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย${leavesShort ? ' เฉพาะเรื่องต่ำกว่าทุน' : ''}`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว{mayHaveMoreReturns(shown) && ' แต่อาจมีใบคืนที่ไม่ได้แสดงที่นี่ เปิดบิลดูใบคืนให้ครบก่อนปิด'}</Notice>}
       </Part>
       {kept.length > 0 && <Part title={isRecorded ? 'ฉบับที่เครื่องส่งมา และไม่เหมือนใบที่บันทึกไว้' : `ของที่เครื่องส่งมาและไม่ได้เป็น${isReturn ? 'ใบคืน' : 'บิล'}`}><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsIn(shown, each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
       {returns.length > 0 && (
