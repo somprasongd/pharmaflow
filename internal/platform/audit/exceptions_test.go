@@ -28,6 +28,7 @@ var untraced = map[string]string{
 	"stock.backorder_left: insert update delete": "stock.backorder, stock.backorder_drop and stock.stock_movement keep each change. Only stock.count_left writes it (BUY-04/S12)",
 	"stock.stock_balance: insert update delete":  "stock.stock_movement keeps each change. Only stock.apply_movement writes it (STK-02/S1, S2)",
 
+	"customer.customer_change: insert":    "the row itself says who and when. Only customer.keep_old_customer writes it, with every change of a name or phone (CUS-01/S16)",
 	"purchase.supplier_change: insert":    "the row itself says who and when. Only purchase.keep_old_supplier writes it, with every change of what it holds (BUY-03/S16)",
 	"purchase.goods_receipt: insert":      "the row itself says who and when. Every later change leaves an entry (BUY-01/S1, S2)",
 	"purchase.goods_receipt_line: insert": "the row itself says who and when, and so does the receipt that it is a line of. Every later change leaves an entry (BUY-01/S2)",
@@ -457,9 +458,12 @@ var hidden = map[string]string{
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 
 	"customer.customer.key":                    "a number that the screen made up. The row keeps it, and the server may not change it",
-	"customer.customer.name":                   "the name of a customer, who may ask to be forgotten. The row keeps it, and the server may not change it yet",
+	"customer.customer.name":                   "the name of a customer, who may ask to be forgotten, old value in customer.customer_change",
 	"customer.customer.name_key":               "PostgreSQL makes it from the name",
-	"customer.customer.phone":                  "as the name",
+	"customer.customer.phone":                  "of a person, old value in customer.customer_change",
+	"customer.customer_change.customer_id":     "a number. Only customer.keep_old_customer writes it",
+	"customer.customer_change.name":            "the name of a customer. Only customer.keep_old_customer writes it",
+	"customer.customer_change.phone":           "of a person. Only customer.keep_old_customer writes it",
 	"customer.customer.created_shop_id":        "a number. The row keeps it, and the server may not change it",
 	"customer.customer.device_id":              "the entry has the device",
 	"customer.customer_access.customer_id":     "a number. The row keeps it, and the server may not change it",

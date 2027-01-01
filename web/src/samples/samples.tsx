@@ -26,6 +26,7 @@ import { SmallPicture } from '@/ui/small-picture'
 import { Picture } from '@/ui/stored-file'
 import { Tabs } from '@/ui/tabs'
 import { UNKNOWN } from '@/ui/unknown'
+import { EditSample } from './edit'
 import { LabelSample } from './labels'
 import { ReturnSample } from './returns'
 import { SaleGates } from './sale-gates'
@@ -192,6 +193,7 @@ export function Samples() {
         <PhrasesSample />
         <SaleGates />
         <ReturnSample />
+        <EditSample />
         <LabelSample />
         <Tabs
           label="หมวดตัวอย่าง"

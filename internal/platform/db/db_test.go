@@ -275,6 +275,7 @@ var (
 			insert into stock.backorder_undo (shop_id, event_id, fill_id, qty, to_status, reason, created_by) select 1, gen_random_uuid(), id, 1, 'sellable', 'x', 1 from m;`,
 		131: `with c as (insert into customer.customer (legal_entity_id, key, name, phone, created_shop_id, device_id, created_by, updated_by) select 1, gen_random_uuid(), 'made up', '0000000001', 1, min(id), 1, 1 from org.device where shop_id = 1 returning id)
 			insert into customer.customer_access (legal_entity_id, customer_id, owner_entity_id, revoked_at) select 1, id, 1, now() from c;`,
+		134: `insert into customer.customer_change (legal_entity_id, customer_id, name, phone, created_by) select 1, id, 'made up before', '0000000002', 1 from customer.customer;`,
 	}
 )
 

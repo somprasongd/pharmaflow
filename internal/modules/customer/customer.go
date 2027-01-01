@@ -26,16 +26,18 @@ type Service struct{ db *db.DB }
 func New(d *db.DB) *Service { return &Service{d} }
 
 const (
-	customerAdded  = "customer.added"
-	customerOpened = "customer.opened"
+	customerAdded   = "customer.added"
+	customerChanged = "customer.changed"
+	customerOpened  = "customer.opened"
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า"}
+var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerChanged: "แก้ชื่อหรือเบอร์ของลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า"}
 
 const (
 	longestName  = 200 // letters. The database has the same limits
 	onList       = 20
+	onFile       = 50 // changes
 	leastLetters = 2
 	leastDigits  = 4
 	endOfPhone   = 4 // digits on a list. The whole phone is in the file
@@ -45,6 +47,7 @@ var (
 	// errNoCustomer is also for a file of another legal entity: who asks cannot tell the two apart.
 	errNoCustomer = problem.New(problem.NotFound, "customer_not_found", "ไม่พบแฟ้มลูกค้านี้")
 	errKeyTaken   = problem.New(problem.Conflict, "customer_key_taken", "รหัสนี้มีแฟ้มอยู่แล้วและข้อมูลไม่ตรงกัน จึงไม่ได้บันทึก ค้นหาลูกค้าก่อน ถ้ายังไม่มีให้เพิ่มใหม่")
+	errChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง")
 
 	onlyDigits = regexp.MustCompile(`^[0-9]+$`)
 	wholePhone = regexp.MustCompile(`^[0-9]{9,15}$`)
@@ -68,16 +71,16 @@ func digitsOf(typed string) (digits string, ok bool) {
 	return digits, onlyDigits.MatchString(digits)
 }
 
-// add gives the same answer when the same is sent again, because the first answer was lost. It never changes a file.
-func (s *Service) add(ctx context.Context, who db.Actor, in customerapi.CustomerAdd) error {
+// clean makes what was typed what is saved, and says everything that is wrong at once.
+func clean(typedName string, typedPhone *string) (name string, phone *string, err error) {
 	var wrong []problem.Field
-	name, ok := org.Detail(&in.Name, longestName)
-	if !ok || name == nil {
+	kept, ok := org.Detail(&typedName, longestName)
+	if !ok || kept == nil {
 		wrong = append(wrong, problem.Field{Name: "name", Message: "ใส่ชื่อลูกค้า ไม่เกิน 200 ตัวอักษร"})
-	} else if _, isPhone := digitsOf(*name); isPhone {
+	} else if _, isPhone := digitsOf(*kept); isPhone {
 		wrong = append(wrong, problem.Field{Name: "name", Message: "ใส่ชื่อ ไม่ใช่เบอร์ เบอร์อยู่อีกช่อง"})
 	}
-	phone, ok := org.Detail(in.Phone, 100)
+	phone, ok = org.Detail(typedPhone, 100)
 	if phone != nil {
 		*phone, ok = digitsOf(*phone)
 		ok = ok && wholePhone.MatchString(*phone)
@@ -86,7 +89,20 @@ func (s *Service) add(ctx context.Context, who db.Actor, in customerapi.Customer
 		wrong = append(wrong, problem.Field{Name: "phone", Message: "ใส่เบอร์เป็นตัวเลข 9 ถึง 15 หลัก หรือเว้นว่างถ้าไม่ทราบ"})
 	}
 	if len(wrong) > 0 {
-		return problem.Wrong(wrong...)
+		return "", nil, problem.Wrong(wrong...)
+	}
+	return *kept, phone, nil
+}
+
+func isLike(there customerdb.ReadCustomerRow, name string, phone *string) bool {
+	return there.Name == name && (there.Phone == nil) == (phone == nil) && (phone == nil || *there.Phone == *phone)
+}
+
+// add gives the same answer when the same is sent again, because the first answer was lost. It never changes a file.
+func (s *Service) add(ctx context.Context, who db.Actor, in customerapi.CustomerAdd) error {
+	name, phone, err := clean(in.Name, in.Phone)
+	if err != nil {
+		return err
 	}
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
@@ -96,15 +112,47 @@ func (s *Service) add(ctx context.Context, who db.Actor, in customerapi.Customer
 			return err
 		}
 		q, key := customerdb.New(tx), pgtype.UUID{Bytes: in.Key, Valid: true}
-		_, err := q.AddCustomer(ctx, customerdb.AddCustomerParams{Key: key, Name: *name, Phone: phone, Device: who.Device, By: who.Staff})
+		_, err := q.AddCustomer(ctx, customerdb.AddCustomerParams{Key: key, Name: name, Phone: phone, Device: who.Device, By: who.Staff})
 		if !db.NoRow(err) {
 			return err
 		}
 		there, err := q.ReadCustomer(ctx, key)
-		if err == nil && (there.Name != *name || (there.Phone == nil) != (phone == nil) || phone != nil && *there.Phone != *phone) {
+		if err == nil && !isLike(there, name, phone) {
 			return errKeyTaken
 		}
 		return err
+	})
+}
+
+// change saves what the form shows. PostgreSQL keeps what was there.
+func (s *Service) change(ctx context.Context, who db.Actor, key pgtype.UUID, in customerapi.CustomerChange) error {
+	name, phone, err := clean(in.Name, in.Phone)
+	if err != nil {
+		return err
+	}
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
+			return err
+		}
+		q := customerdb.New(tx)
+		if err := q.LockCustomer(ctx, key); err != nil {
+			return err
+		}
+		now, err := q.ReadCustomer(ctx, key)
+		switch {
+		case db.NoRow(err):
+			return errNoCustomer
+		case err != nil:
+			return err
+		case isLike(now, name, phone): // also sent again, because the first answer was lost
+			return nil
+		case in.Version != now.Version:
+			return errChanged
+		}
+		if err := audit.Do(ctx, tx, customerChanged, ""); err != nil {
+			return err
+		}
+		return q.SaveCustomer(ctx, customerdb.SaveCustomerParams{ID: now.ID, Name: name, Phone: phone, By: who.Staff})
 	})
 }
 
@@ -149,15 +197,38 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 		} else if err != nil {
 			return err
 		}
-		by, err := org.NameOf(ctx, tx, row.CreatedBy)
-		if err != nil {
+		if out, err = fileOf(ctx, tx, key, row); err != nil {
 			return err
 		}
-		out = customerapi.Customer{Key: key.Bytes, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: by}
 		return audit.Event(ctx, tx, customerOpened, "", audit.Row{Table: "customer.customer", ID: row.ID})
 	})
 	if err != nil {
 		return customerapi.Customer{}, err
 	}
 	return out, nil
+}
+
+// fileOf is the file with what was in it before, and the names of who added and changed it.
+func fileOf(ctx context.Context, r db.Reader, key pgtype.UUID, row customerdb.ReadCustomerRow) (out customerapi.Customer, err error) {
+	before, err := customerdb.New(r).ReadChanges(ctx, customerdb.ReadChangesParams{ID: row.ID, Most: onFile + 1})
+	if err != nil {
+		return out, err
+	}
+	names := map[int64]*string{}
+	nameOf := func(staff int64) *string {
+		if _, known := names[staff]; !known && err == nil {
+			names[staff], err = org.NameOf(ctx, r, staff)
+		}
+		return names[staff]
+	}
+	out = customerapi.Customer{Key: key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy),
+		Changes: []customerapi.CustomerBefore{}, HasOlderChanges: len(before) > onFile}
+	for _, one := range before[:min(len(before), onFile)] {
+		was := customerapi.CustomerBefore{Name: one.Name, Phone: one.Phone, ChangedAt: one.CreatedAt.Time}
+		if one.CreatedBy != nil {
+			was.ChangedBy = nameOf(*one.CreatedBy)
+		}
+		out.Changes = append(out.Changes, was)
+	}
+	return out, err
 }

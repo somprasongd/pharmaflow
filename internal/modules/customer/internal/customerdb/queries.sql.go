@@ -81,14 +81,67 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 	return items, nil
 }
 
+const lockCustomer = `-- name: LockCustomer :exec
+select from customer.customer c where c.key = $1 for no key update
+`
+
+// Before it is read to be changed.
+func (q *Queries) LockCustomer(ctx context.Context, key pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockCustomer, key)
+	return err
+}
+
+const readChanges = `-- name: ReadChanges :many
+select h.name, h.phone, h.created_at, h.created_by from customer.customer_change h where h.customer_id = $1 order by h.id desc limit $2::integer
+`
+
+type ReadChangesParams struct {
+	ID   int64
+	Most int32
+}
+
+type ReadChangesRow struct {
+	Name      string
+	Phone     *string
+	CreatedAt pgtype.Timestamptz
+	CreatedBy *int64
+}
+
+// What was there before each change, the last one first.
+func (q *Queries) ReadChanges(ctx context.Context, arg ReadChangesParams) ([]ReadChangesRow, error) {
+	rows, err := q.db.Query(ctx, readChanges, arg.ID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadChangesRow
+	for rows.Next() {
+		var i ReadChangesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Phone,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readCustomer = `-- name: ReadCustomer :one
-select c.id, c.name, c.phone, c.created_at, c.created_by from customer.customer c where c.key = $1
+select c.id, c.name, c.phone, c.version, c.created_at, c.created_by from customer.customer c where c.key = $1
 `
 
 type ReadCustomerRow struct {
 	ID        int64
 	Name      string
 	Phone     *string
+	Version   int32
 	CreatedAt pgtype.Timestamptz
 	CreatedBy int64
 }
@@ -100,8 +153,31 @@ func (q *Queries) ReadCustomer(ctx context.Context, key pgtype.UUID) (ReadCustom
 		&i.ID,
 		&i.Name,
 		&i.Phone,
+		&i.Version,
 		&i.CreatedAt,
 		&i.CreatedBy,
 	)
 	return i, err
+}
+
+const saveCustomer = `-- name: SaveCustomer :exec
+update customer.customer c set name = $1, phone = $2, version = c.version + 1, updated_at = now(), updated_by = $3::bigint where c.id = $4
+`
+
+type SaveCustomerParams struct {
+	Name  string
+	Phone *string
+	By    int64
+	ID    int64
+}
+
+// PostgreSQL keeps what was there, in customer.customer_change.
+func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) error {
+	_, err := q.db.Exec(ctx, saveCustomer,
+		arg.Name,
+		arg.Phone,
+		arg.By,
+		arg.ID,
+	)
+	return err
 }

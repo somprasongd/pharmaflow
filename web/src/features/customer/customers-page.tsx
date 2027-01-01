@@ -60,7 +60,7 @@ export function CustomersPage({ title }: { title: string }) {
       {rows?.length === 0 && <Empty><p className="font-semibold">ไม่พบในแฟ้มลูกค้าของร้าน</p><p>ลองค้นด้วยเบอร์หรือชื่อส่วนอื่น ถ้ายังไม่มีแฟ้ม ให้กด “เพิ่มลูกค้า”</p></Empty>}
       {rows && rows.length > 0 && <DataTable label="ลูกค้าที่พบ" columns={columns} rows={rows} rowKey={({ key }) => key} onSelect={(key) => show(rows.find((each) => each.key === key))} />}
       {isAdding && <AddCustomer focusAfter={() => (opener.current instanceof HTMLElement ? opener.current : null)} onCancel={() => { setIsAdding(false); lookAgain() }} onOpen={(customer, isNew) => { setIsAdding(false); setOpen({ customer, isNew }); lookAgain() }} />}
-      {open && <CustomerDialog key={open.customer.key} id={open.customer.key} name={open.customer.name} isNew={open.isNew} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onClose={() => setOpen(undefined)} />}
+      {open && <CustomerDialog key={open.customer.key} id={open.customer.key} name={open.customer.name} isNew={open.isNew} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onChanged={lookAgain} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }

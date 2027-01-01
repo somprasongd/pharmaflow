@@ -5431,6 +5431,24 @@ export interface CustomersFound {
   isMore: boolean;
 }
 
+/**
+ * What was in the file until somebody changed it
+ */
+export interface CustomerBefore {
+  name: string;
+  /**
+     * Null: it was not known
+     * @nullable
+     */
+  phone: string | null;
+  changedAt: string;
+  /**
+     * The name of who changed it. Null: not known
+     * @nullable
+     */
+  changedBy: string | null;
+}
+
 export interface Customer {
   key: string;
   name: string;
@@ -5445,6 +5463,24 @@ export interface Customer {
      * @nullable
      */
   addedBy: string | null;
+  /** For CustomerChange */
+  version: number;
+  /** The last 50, the newest first */
+  changes: CustomerBefore[];
+  /** true: there are more than these */
+  hasOlderChanges: boolean;
+}
+
+export interface CustomerChange {
+  /** Of Customer */
+  version: number;
+  /** As in CustomerAdd */
+  name: string;
+  /**
+     * As in CustomerAdd. Null: not known
+     * @nullable
+     */
+  phone: string | null;
 }
 
 /**

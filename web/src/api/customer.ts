@@ -26,6 +26,7 @@ import type {
 import type {
   Customer,
   CustomerAdd,
+  CustomerChange,
   CustomerSearch,
   CustomersFound,
   ProblemResponse
@@ -403,3 +404,105 @@ export function useOpenCustomer<TData = Awaited<ReturnType<typeof openCustomer>>
 
 
 
+export type changeCustomerResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeCustomerResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeCustomerResponseSuccess = (changeCustomerResponse204) & {
+  headers: Headers;
+};
+export type changeCustomerResponseError = (changeCustomerResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeCustomerResponse = (changeCustomerResponseSuccess | changeCustomerResponseError)
+
+export const getChangeCustomerUrl = (key: string,) => {
+
+
+
+
+  return `/api/customers/${key}/change`
+}
+
+/**
+ * Another file may have the same phone, as with addCustomer
+ * @summary Save the name and the phone of a customer as the form shows them. What was there stays in the file
+ */
+export const changeCustomer = async (key: string,
+    customerChange: CustomerChange, options?: RequestInit): Promise<changeCustomerResponse> => {
+
+  const res = await fetch(getChangeCustomerUrl(key),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(customerChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeCustomerResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeCustomerResponse
+}
+
+
+
+
+
+export const getChangeCustomerMutationKey = () => ['changeCustomer'] as const;
+
+export const getChangeCustomerMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext> => {
+
+const mutationKey = getChangeCustomerMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeCustomer>>, ChangeCustomerMutationVariables> = (props) => {
+          const {key,data} = props ?? {};
+
+          return  changeCustomer(key,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeCustomerMutationResult = NonNullable<Awaited<ReturnType<typeof changeCustomer>>>
+    export type ChangeCustomerMutationBody = CustomerChange
+    export type ChangeCustomerMutationError = ProblemResponse
+    export type ChangeCustomerMutationVariables = {key: string;data: CustomerChange}
+
+    /**
+ * Another file may have the same phone, as with addCustomer
+ * @summary Save the name and the phone of a customer as the form shows them. What was there stays in the file
+ */
+export const useChangeCustomer = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeCustomer>>,
+        TError,
+        ChangeCustomerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeCustomerMutationOptions(options), queryClient);
+    }
