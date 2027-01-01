@@ -74,7 +74,7 @@ function Queue({ title, seesCosts, seesPeople = false, onBill, onNoRight }: Prop
   const only = entries?.filter(isOnlyUnchecked) ?? []
   return (
     <Page title={title}>
-      <p className="text-md text-muted-foreground">บิลและของที่เครื่องขายส่งมาซึ่งต้องมีคนดู ปิดรายการแล้วบิลและ Stock ไม่เปลี่ยน · {seesOnlyOwn ? <span className="font-semibold text-foreground">คุณเห็นเฉพาะบิลที่ตัวเองขาย และปิดรายการไม่ได้</span> : 'คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นที่นี่เฉพาะบิลที่ตัวเองขาย และปิดรายการไม่ได้'}</p>
+      <p className="text-md text-muted-foreground">บิลและของที่เครื่องขายส่งมาซึ่งต้องมีคนดู ปิดรายการแล้วบิลและ Stock ไม่เปลี่ยน · บิลที่มีแต่เรื่องของในระบบไม่พอไม่อยู่ที่นี่ คนที่มีสิทธิ์รับเข้าดูได้ที่แท็บค้างรับเข้าในหน้าใบรับ · {seesOnlyOwn ? <span className="font-semibold text-foreground">คุณเห็นเฉพาะบิลที่ตัวเองขาย และปิดรายการไม่ได้</span> : 'คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นที่นี่เฉพาะบิลที่ตัวเองขาย และปิดรายการไม่ได้'}</p>
       <div ref={said} role="status" tabIndex={-1} className="flex flex-col gap-2 rounded-sm">
         {came && (came.kind === 'done' ? <p className="wrap-anywhere"><span className="font-semibold">{came.title}</span> · {came.text}</p> : <Notice quiet kind={came.kind} title={came.title}>{came.text}</Notice>)}
         <p className="text-sm text-muted-foreground empty:absolute">{!entries ? !error && 'กำลังโหลด…' : `โหลดแล้ว ${entries.length.toLocaleString('en-US')} รายการ ${error ? '' : hasNextPage ? 'ยังมีอีก และยังไม่ได้แยกกลุ่ม' : 'ครบแล้ว'}`}</p>
