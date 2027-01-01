@@ -117,7 +117,7 @@ type UnfilledOf struct {
 // Waiting is what still waits of a line of a bill, and then what ended and did not come back, in the order in which goods without a lot are taken from it.
 type Waiting []stockdb.OpenBackordersRow
 
-// StillWaits gives that for each of these lines of bills.
+// StillWaits gives that, also what ended, for each of these lines of bills.
 func StillWaits(ctx context.Context, r db.Reader, refs []string) (map[string]Waiting, error) {
 	rows, err := stockdb.New(r).OpenBackorders(ctx, stockdb.OpenBackordersParams{Shop: r.Actor().Shop, Refs: refs})
 	all := map[string]Waiting{}
@@ -125,6 +125,11 @@ func StillWaits(ctx context.Context, r db.Reader, refs []string) (map[string]Wai
 		all[row.Ref] = append(all[row.Ref], row)
 	}
 	return all, err
+}
+
+// IsOpen: some of it still waits for a lot, so that it is in the list of backorders. What ended does not.
+func (w Waiting) IsOpen() bool {
+	return slices.ContainsFunc(w, func(one stockdb.OpenBackordersRow) bool { return one.Ended == 0 })
 }
 
 // For is how many of it the seller named this lot for.

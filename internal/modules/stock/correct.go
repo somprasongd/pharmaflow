@@ -17,7 +17,7 @@ import (
 const lotCorrected = "lot.corrected"
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{lotCorrected: "แก้เลข Lot หรือวันของล็อต", lotMoved: "ย้ายของเข้าหรือออกจากที่กัก หรือรอทำลาย"}
+var Sentences = map[string]string{lotCorrected: "แก้เลข Lot หรือวันของล็อต", lotMoved: "ย้ายของเข้าหรือออกจากที่กัก หรือรอทำลาย", backorderEnded: "เลิกค้างรับเข้า เพราะไม่มีใบรับมา", backorderEndUndone: "ย้อนการเลิกค้างรับเข้า"}
 
 var (
 	errLotChanged    = problem.New(problem.Conflict, "changed", "มีคนแก้ล็อตนี้ไปก่อน ยังไม่ได้บันทึก ตรวจค่าตอนนี้แล้วแก้อีกครั้ง")
