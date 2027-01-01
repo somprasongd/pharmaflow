@@ -313,7 +313,7 @@ test('BIL-01/S162 BIL-01/S165 an address opens one bill with every line and paym
   await open('/sale/bills?method=cash&bill=1')
   const said = find('[role=dialog]').textContent
   for (const words of [no(1), 'สินค้าสมมติ 1', '3 แผง', '100.00 ต่อ 3 แผง', 'ส่วนลดท้ายบิล1.00', 'ไม่ได้ตัดจาก Lot ใด 10 หน่วยฐาน', '45.00 ตั้งเอง', 'Lot ไม่ทราบ หมดอายุ ไม่ทราบ จำนวน 20 หน่วยฐาน · มีคนแก้', 'ราคาต่อหน่วย50.00', 'เงินสด 50.00 · รับมา 100.00 · เงินทอน 50.00', 'ธนาคารสมมติ 50.00 · คนยืนยันว่าเงินเข้า สมมติ สาม', 'ส่วนที่ปัดเศษ -0.25']) expect(said).toContain(words)
-  expect([...document.querySelectorAll('[role=dialog] button')].map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual(['ปิด', 'ปิด'])
+  expect([...document.querySelectorAll('[role=dialog] button')].map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual(['ปิด', 'เปิดดูฉลากที่พิมพ์ไว้', 'ปิด'])
   await push('ปิด')
   await pass(20)
   expect([location.search, document.activeElement === field()]).toEqual(['?method=cash', true])

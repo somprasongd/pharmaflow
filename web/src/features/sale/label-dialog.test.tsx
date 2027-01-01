@@ -16,7 +16,7 @@ import { codeOf, drug, goods, lot, people, setOf, staffName, thing } from '@/sam
 import { choose, click as clickNow, described, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { CartLabels } from './cart-labels'
 import { LabelDialog } from './label-dialog'
-import { smallest } from './label-paper'
+import { smallest } from '@/ui/label-paper'
 import { TillPage, ourDay } from './till-page'
 import type { Sale } from './use-sale'
 

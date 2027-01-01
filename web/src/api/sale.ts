@@ -40,6 +40,7 @@ import type {
   BillSeriesAsked,
   DrugSet,
   GetDrugSetParams,
+  GetKeptLabelsParams,
   KeptSet,
   LabelPrintResults,
   LabelPrints,
@@ -1362,6 +1363,153 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
   const queryOptions = getListBillQueueQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getKeptLabelsResponse200 = {
+  data: BillLabels
+  status: 200
+}
+
+export type getKeptLabelsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getKeptLabelsResponseSuccess = (getKeptLabelsResponse200) & {
+  headers: Headers;
+};
+export type getKeptLabelsResponseError = (getKeptLabelsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getKeptLabelsResponse = (getKeptLabelsResponseSuccess | getKeptLabelsResponseError)
+
+export const getGetKeptLabelsUrl = (params: GetKeptLabelsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bill-queue/labels?${stringifiedParams}` : `/api/bill-queue/labels`
+}
+
+/**
+ * As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has
+ * @summary The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+ */
+export const getKeptLabels = async (params: GetKeptLabelsParams, options?: RequestInit): Promise<getKeptLabelsResponse> => {
+
+  const res = await fetch(getGetKeptLabelsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getKeptLabelsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getKeptLabelsResponse
+}
+
+
+
+
+
+export const getGetKeptLabelsQueryKey = (params?: GetKeptLabelsParams,) => {
+    const queryKey = [
+    `/api/bill-queue/labels`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getKeptLabels>>, ProblemResponse>;
+    }
+
+
+export const getGetKeptLabelsQueryOptions = <TData = Awaited<ReturnType<typeof getKeptLabels>>, TError = ProblemResponse>(params: GetKeptLabelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetKeptLabelsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getKeptLabels>>> = ({ signal }) => getKeptLabels(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> }
+}
+
+export type GetKeptLabelsQueryResult = NonNullable<Awaited<ReturnType<typeof getKeptLabels>>>
+export type GetKeptLabelsQueryError = ProblemResponse
+
+
+/**
+ * As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has
+ * @summary The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptLabels<TData = Awaited<ReturnType<typeof getKeptLabels>>, TError = ProblemResponse>(
+ params: GetKeptLabelsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKeptLabels>>,
+          TError,
+          Awaited<ReturnType<typeof getKeptLabels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> }
+/**
+ * As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has
+ * @summary The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptLabels<TData = Awaited<ReturnType<typeof getKeptLabels>>, TError = ProblemResponse>(
+ params: GetKeptLabelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKeptLabels>>,
+          TError,
+          Awaited<ReturnType<typeof getKeptLabels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> }
+/**
+ * As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has
+ * @summary The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptLabels<TData = Awaited<ReturnType<typeof getKeptLabels>>, TError = ProblemResponse>(
+ params: GetKeptLabelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> }
+/**
+ * As getBillLabels, for who may see the entry in listBillQueue. 404: there is no such entry, or it is a bill by now, which getBillLabels has
+ * @summary The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+ */
+export function useGetKeptLabels<TData = Awaited<ReturnType<typeof getKeptLabels>>, TError = ProblemResponse>(
+ params: GetKeptLabelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getKeptLabels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> } {
+
+  const queryOptions = getGetKeptLabelsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKeptLabels>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

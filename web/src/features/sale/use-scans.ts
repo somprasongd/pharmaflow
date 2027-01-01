@@ -1,21 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { readEntry } from '@/local/entry'
 import { quickestPerson } from '@/ui/dialog'
-import { keysWith, noKeys, type Keys } from '@/ui/scan'
+import { afterStray, keysWith, noKeys, type Keys } from '@/ui/scan'
 
 /** target and before: the field in which the first key came, and what stood there. */
 type Run = Keys & { target: EventTarget | null; before: string }
 
-/** In milliseconds. Nobody types a code on a button and then presses it at once. */
-export const afterStray = 500
-/** For the keys of a dialog that may be open without the page to sell on, which keeps slow scanners away: whether this one comes too soon after a letter or a digit. */
-export function useStray() {
-  const last = useRef(-Infinity)
-  return ({ key, timeStamp }: { key: string; timeStamp: number }) => {
-    if (key.length === 1 && key !== ' ') last.current = timeStamp
-    return timeStamp - last.current < afterStray
-  }
-}
 
 /** A code may begin with a space, and that one looks like a person's. What it pressed beside the search waits until no other key can come from a scanner, as it does everywhere after Enter (held-enter.ts). */
 function useHeldSpace(search: RefObject<HTMLInputElement | null>) {
