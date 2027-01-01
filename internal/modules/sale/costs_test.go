@@ -48,7 +48,6 @@ func costOf(b saleapi.BillDetails) string {
 
 func TestCostsThatComeAfterTheSale(t *testing.T) {
 	s := setup(t)
-	s.run(t, "alter table stock.stock_movement drop constraint stock_movement_fills") // for "undo", which no document does yet
 	receipts, key := 0, byte(0)
 	// lot is one more, of just so many. cost: of all of it, or ? when it is not known.
 	lot := func(what string) (id int64, qty int32) {

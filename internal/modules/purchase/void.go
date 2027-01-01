@@ -23,7 +23,11 @@ func (r receipt) voiding(ctx context.Context, from db.Reader) (*purchaseapi.Good
 		return nil, nil
 	}
 	name, err := org.NameOf(ctx, from, *r.VoidedBy)
-	return &purchaseapi.GoodsReceiptVoiding{At: r.VoidedAt.Time, By: name, Reason: *r.VoidReason}, err
+	if err != nil {
+		return nil, err
+	}
+	n, err := stock.WaitAgain(ctx, from, r.refs())
+	return &purchaseapi.GoodsReceiptVoiding{At: r.VoidedAt.Time, By: name, Reason: *r.VoidReason, WaitAgain: n}, err
 }
 
 // refuseVoided is nil for a receipt that nobody voided.
@@ -45,14 +49,14 @@ func (s *Service) voidPreview(ctx context.Context, who db.Actor, id int64) (out 
 		} else if err := refuseVoided(ctx, r, one); err != nil {
 			return err
 		}
-		short, err := stock.Missing(ctx, r, one.refs())
+		short, again, err := s.stock.Voiding(ctx, r, one.refs())
 		if err != nil {
 			return err
 		}
 		if out.Short, err = shortLines(ctx, r, one, short); err != nil {
 			return err
 		}
-		out.CanVoid = len(short) == 0
+		out.CanVoid, out.WaitAgain = len(short) == 0, int64(again)
 		out.Prices, err = pricesSetBy(ctx, r, id)
 		return err
 	})
@@ -136,17 +140,13 @@ func shortLines(ctx context.Context, r db.Reader, one receipt, short []stock.Sho
 	if err != nil || len(short) == 0 {
 		return all, err
 	}
-	before, err := stock.SoldBefore(ctx, r, refs)
 	for _, lacks := range short {
 		i := slices.Index(refs, lacks.Ref)
 		l := one.lines[i]
 		all = append(all, purchaseapi.GoodsReceiptShortLine{Line: i, ProductId: l.ProductID, LotNo: lots[lacks.Ref].LotNo, Missing: lacks.Missing,
 			Unit: purchaseapi.GoodsReceiptUnit{UnitId: *l.UnitID, UnitName: *l.UnitName, UnitFactor: *l.UnitFactor, BaseUnit: *l.BaseUnit}})
-		if qty := before[lacks.Ref]; qty > 0 {
-			all[len(all)-1].SoldBefore = &qty
-		}
 	}
-	return all, err
+	return all, nil
 }
 
 // pricesSetBy is each price that a receipt changed. Voiding leaves it: some may be sold for it already.

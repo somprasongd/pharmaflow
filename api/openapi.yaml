@@ -5990,7 +5990,7 @@ components:
           description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
         soldBefore:
           allOf: [{ $ref: "#/components/schemas/GoodsReceiptSoldBefore" }]
-          description: "Not there: it is not confirmed, or voided, or nothing of these products waited"
+          description: "As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited"
         unkept:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
@@ -6045,6 +6045,7 @@ components:
         at: { type: string, format: date-time }
         by: { type: [string, "null"], description: The name of who voided it }
         reason: { type: string }
+        waitAgain: { type: integer, format: int64, x-go-type-skip-optional-pointer: true, description: "How many things that were sold before the goods came in waited for goods again right then. It stays the same, whatever comes in later. Not there: none" }
     GoodsReceiptVoid:
       type: object
       required: [reason]
@@ -6062,7 +6063,8 @@ components:
       required: [canVoid, short, prices]
       properties:
         canVoid: { type: boolean, description: "false: short is not empty" }
-        short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" } }
+        short: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptShortLine" }, description: "Not what was sold before the goods came in and then taken from them: that waits again" }
+        waitAgain: { type: integer, format: int64, x-go-type-skip-optional-pointer: true, description: "How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none" }
         prices: { type: array, items: { $ref: "#/components/schemas/GoodsReceiptSetPrice" } }
     GoodsReceiptVoidConflict:
       type: object
@@ -6090,7 +6092,6 @@ components:
         productId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "Of the lot now. Null: not known" }
         missing: { type: integer, format: int32, description: "In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets" }
-        soldBefore: { type: integer, format: int64, description: "In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing" }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
     GoodsReceiptLot:
       type: object
