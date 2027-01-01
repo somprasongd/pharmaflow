@@ -657,8 +657,9 @@ where p.shop_id = sqlc.arg(shop)::bigint and p.print_id = sqlc.arg(print);
 select s.event_id from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 
 -- name: KeptOfEntry :one
--- What came first of an entry of the queue that is no bill, for who sees it there (ListQueue). seller: only what this person sold, which nobody knows of these.
-select t.id, t.event_id from sale.queue_thing q join sale.sale_sent t on t.shop_id = q.shop_id and t.id = q.sent_id
+-- What came first of an entry of the queue that is no bill, for who sees it there (ListQueue). seller: only what this person sold, which nobody knows of these. is_waiting: there is something of it that nobody closed.
+select t.id, t.event_id, exists (select from sale.queue_thing w where w.shop_id = q.shop_id and w.entry = q.entry and w.closing_id is null) as is_waiting
+from sale.queue_thing q join sale.sale_sent t on t.shop_id = q.shop_id and t.id = q.sent_id
 where q.shop_id = sqlc.arg(shop)::bigint and q.entry = sqlc.arg(entry)::text and q.bill_id is null and (sqlc.narg(seller)::bigint is null or q.seller_id = sqlc.narg(seller)::bigint) order by t.id limit 1;
 
 -- name: LabelPrintsOf :many
@@ -689,7 +690,8 @@ where (select count(*) from sale.sale_reason r where r.shop_id = sqlc.arg(shop):
 -- name: HasReasons :one
 select exists (select from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale));
 
--- name: ReasonsOfBill :many
--- Only for reasonsOf, which first asks who may see them.
-select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r join sale.sale s on s.shop_id = r.shop_id and s.event_id = r.bill_event_id
-where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by r.id;
+-- name: ReasonsOf :many
+-- Only for readReasons, which first asks who may see them.
+select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = sqlc.arg(bill) order by r.id;
+-- name: CountReasons :many
+select r.bill_event_id, count(*) as n from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = any (sqlc.arg(bills)::uuid[]) group by r.bill_event_id;

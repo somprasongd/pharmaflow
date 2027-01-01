@@ -24,6 +24,7 @@ type viewer struct {
 	seesCosts, onlyOwn bool
 	seesQueue          bool // for the bills, which others see too: they are not told what waits
 	seesPeople         bool // for whom a printed label was
+	seesHealth         bool // all of it. Who does not learns only that there is a reason of reasons.go
 }
 
 func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequestObject) (saleapi.ListBillQueueResponseObject, error) {
@@ -71,13 +72,16 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			last := rows[onPage-1]
 			out.Next = new(fmt.Sprintf("%d.%s", last.Since.Time.UnixMicro(), last.Key))
 		}
-		bills, sents, closings := []int64{}, []int64{}, []int64{}
+		bills, sents, closings, events := []int64{}, []int64{}, []int64{}, []pgtype.UUID{}
 		for _, row := range rows {
 			closings = append(closings, row.Closing)
 			if row.Bill > 0 {
 				bills = append(bills, row.Bill)
 			} else {
 				sents = append(sents, row.Sent)
+				if event := idOf(row.Key); event.Valid {
+					events = append(events, event)
+				}
 			}
 		}
 		recorded, err := q.QueueBills(ctx, saledb.QueueBillsParams{Shop: who.Shop, Bills: bills})
@@ -93,6 +97,10 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			return err
 		}
 		kept, err := q.QueueKept(ctx, saledb.QueueKeptParams{Shop: who.Shop, Bills: bills, Sents: sents, MostRead: mostRead})
+		if err != nil {
+			return err
+		}
+		reasoned, err := q.CountReasons(ctx, saledb.CountReasonsParams{Shop: who.Shop, Bills: events})
 		if err != nil {
 			return err
 		}
@@ -112,7 +120,13 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 				ReasonCounts: []saleapi.BillQueueReasonCount{}, Reasons: []saleapi.BillQueueReason{}, Lines: []saleapi.BillQueueLine{}, Kept: []saleapi.BillQueueKept{}})
 		}
 		for i, row := range rows { // after all of them have their place
-			entries[thing{row.Bill, row.Sent}] = &out.Entries[i]
+			e := &out.Entries[i]
+			entries[thing{row.Bill, row.Sent}] = e
+			if at := slices.IndexFunc(reasoned, func(c saledb.CountReasonsRow) bool { return row.Bill == 0 && c.BillEventID == idOf(row.Key) }); at >= 0 {
+				if e.HasGateReasons = new(true); who.seesHealth {
+					e.GateReasonCount = &reasoned[at].N
+				}
+			}
 		}
 		for _, b := range recorded {
 			e := entries[thing{b.ID, 0}]
