@@ -82,6 +82,34 @@ func TestTheOwnerSeesWhatEnded(t *testing.T) {
 	own.onlyOwn = true
 	equal(t, "BUY-04/S59 only what they said themselves", say(own, "2026-12-27", "2026-12-28"), "2"+strings.Split(last, ", 2 ")[0]+first)
 	equal(t, "BUY-04/S59 another shop", say(viewer{Actor: db.Actor{Shop: 2, Staff: 2}}, "2026-12-27", "2026-12-28"), "0")
+
+	s.record(t, till, 2, bill(2, pieces(1, 60)))
+	s.run(t, `insert into stock.backorder_drop (shop_id, backorder_id, qty, kind, event_id, reason, created_by, created_at) select 1, 2, 1, 'not_coming', gen_random_uuid(), 'x', 1, '2026-12-28 12:00+07' from generate_series(1, 51)`)
+	for page, want := range map[string]string{"": "53 50", "1798426800000000.5.3.below_cost": "none"} {
+		p, got := saleapi.ListForOwnerParams{From: new("2026-12-28"), To: new("2026-12-28")}, "none"
+		if page != "" {
+			p.Page = &page
+		}
+		if ends := s.forOwner(t, manager, time.Date(2026, 12, 28, 23, 0, 0, 0, thai), p).BackorderEnds; ends != nil {
+			got = fmt.Sprint(ends.Count, " ", len(ends.Latest))
+		}
+		equal(t, "BUY-04/S59 how many there are, only on the first page: "+page, got, want)
+	}
+}
+
+func TestTheBillSaysWhatStillWaits(t *testing.T) {
+	s := withClosers(t)
+	s.send(t, 1, event(1), "1", body(bill(1, pieces(1, 3))))
+	says := func(what, want string) {
+		t.Helper()
+		equal(t, "BUY-04/S101 "+what, fmt.Sprint(s.shown(t, 1), "|", s.returnsOf(t, 1).Lines[0].LacksQty), want)
+	}
+	s.ended(t, 1, 1)
+	says("some of it ended", "false true true short|3")
+	s.ended(t, 1, 2)
+	says("all of it ended, and can still come back", "false true false short|3")
+	s.waitAgain(t)
+	says("the end is taken back", "false true true short|3")
 }
 
 // Each of two lots had 1 of the 3 that a bill says, so 2 wait for each.

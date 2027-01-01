@@ -292,6 +292,51 @@ test('CUS-01/S22 who saves after somebody else is told, and loses nothing', asyn
   expect([find('[role=dialog] h2').textContent, files[0]?.changes.length]).toEqual(['คนหลังสมมติ', 2])
 })
 
+const opens = () => asked.filter(({ path }) => path === `/api/customers/${files[0]?.key}`).length
+test('CUS-01/S22 who leaves without knowing sees what is there now, and who sent nothing opens nothing', async () => {
+  await edit()
+  await choose(field('เบอร์'), '0000000009')
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  expect(opens()).toBe(1)
+  for (const [phone, isLost] of [['0000000009', false], ['0000000008', true]] as const) {
+    await push('แก้ชื่อหรือเบอร์')
+    await choose(field('เบอร์'), phone)
+    replies[`/api/customers/${files[0]?.key}/change`] = [{ after: 'no answer' }]
+    await push('บันทึก')
+    if (isLost) replies[`/api/customers/${files[0]?.key}`] = ['no answer']
+    hold()
+    await push('ไม่บันทึก')
+    await push('ทิ้งที่พิมพ์ไว้')
+    expect(dialog()).toContain('ที่เห็นอาจเป็นค่าเก่า')
+    go()
+    await settle()
+    expect([dialog().includes('อาจเป็นค่าเก่า'), dialog().includes('นี่คือค่าตอนนี้')]).toEqual([isLost, !isLost])
+    if (isLost) await push('ลองใหม่')
+    expect([facts()['เบอร์'], rows()[0]?.[1]]).toEqual([phone, `ลงท้าย ${phone.slice(-4)}`])
+  }
+})
+
+test('CUS-01/S22 who leaves after a refusal, when what is there now did not load, sees it then', async () => {
+  await edit()
+  await choose(field('เบอร์'), '0000000009')
+  meanwhile = () => { if (files[0]) save(files[0], 'คนแรกสมมติ', '0000000008') }
+  replies[`/api/customers/${files[0]?.key}`] = ['no answer']
+  await push('บันทึก')
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  expect([find('[role=dialog] h2').textContent, facts()['เบอร์'], dialog().includes('นี่คือค่าตอนนี้')]).toEqual(['คนแรกสมมติ', '0000000008', true])
+})
+
+test('CUS-01/S22 a phone that the server sent is compared as it is', async () => {
+  files = [made(1, 'ลูกค้าสมมติ ก', '685000000')]
+  await edit()
+  await choose(field('เบอร์'), '0685000000')
+  meanwhile = () => { if (files[0]) save(files[0], 'คนแรกสมมติ', '685000000') }
+  await push('บันทึก')
+  expect([field('ชื่อ').value, field('เบอร์').value]).toEqual(['คนแรกสมมติ', '0685000000'])
+})
+
 test('CUS-01/S23 a phone of another country that nobody changed is sent as it is there, and asks nothing', async () => {
   files = [made(1, 'ลูกค้าสมมติ ก', '685000000')]
   await edit()
@@ -319,6 +364,26 @@ test('CUS-01/S24 a phone that lacks some digits is not called not found', async 
   }
   await search('0000000009')
   expect(main()).toContain('ไม่พบในแฟ้มลูกค้าของร้าน')
+})
+
+test('CUS-01/S24 what is no phone is told at its field, and nobody searches for it', async () => {
+  const notPhone: Reply = { status: 422, body: { code: 'invalid', message: 'ข้อมูลไม่ถูกต้อง', fields: [{ field: 'phone', message: 'ใส่เบอร์เป็นตัวเลข' }] } }
+  await edit()
+  const before = asked.length
+  for (const [path, button] of [[`/api/customers/${files[0]?.key}/change`, 'บันทึก'], ['/api/customers', 'เพิ่มลูกค้า']] as const) {
+    for (const typed of ['0000000001 0000000002', 'ลูกค้าสมมติ ข']) {
+      await choose(field('เบอร์'), typed)
+      replies[path] = [notPhone]
+      await push(button)
+      expect([asked.at(-1)?.path, field('เบอร์').getAttribute('aria-invalid'), text().includes('ใส่เบอร์เป็นตัวเลข')]).toEqual([path, 'true', true])
+    }
+    if (button === 'เพิ่มลูกค้า') break
+    await push('ไม่บันทึก')
+    await push('ทิ้งที่พิมพ์ไว้')
+    await push('ปิด')
+    await fill('ลูกค้าสมมติ ค', '')
+  }
+  expect(asked.slice(before).filter(({ path }) => path.endsWith('/search'))).toEqual([])
 })
 
 test('CUS-01/S25 the second of two quick presses is not for a warning that just came', async () => {
@@ -380,6 +445,21 @@ test.each(['another person', 'no right any more', 'another page'])('CUS-01/S27 n
   go()
   await settle()
   expect(adds()).toEqual([])
+})
+
+test.each(['saved', 'changed', 'no answer'])('CUS-01/S27 %s comes after another person took over, and opens no file for them', async (what) => {
+  await edit()
+  await choose(field('ชื่อ'), 'คนใหม่สมมติ')
+  if (what === 'changed') meanwhile = () => { if (files[0]) save(files[0], 'คนแรกสมมติ') }
+  if (what === 'no answer') replies[`/api/customers/${files[0]?.key}/change`] = ['no answer']
+  hold()
+  await push('บันทึก')
+  who = 2
+  await act(async () => { dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  go()
+  await settle()
+  expect([dialog(), changes().length, opens()]).toEqual(['', 1, 1])
 })
 
 test('CUS-01/S28 its own file is no double, and it says so before it closes without knowing', async () => {

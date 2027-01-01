@@ -546,7 +546,7 @@ type BillDetails struct {
 	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
 	RoundingSatang *int64 `json:"roundingSatang"`
 
-	// WaitsForLots Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back
+	// WaitsForLots Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder
 	WaitsForLots *bool `json:"waitsForLots,omitempty"`
 }
 

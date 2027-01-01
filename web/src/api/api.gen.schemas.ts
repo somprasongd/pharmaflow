@@ -1034,7 +1034,7 @@ export interface BillDetails {
   payments: BillPayment[];
   /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
-  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder */
   waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;

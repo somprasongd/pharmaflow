@@ -14,7 +14,8 @@ alter table stock.backorder_drop
   add constraint backorder_drop_way check (case kind when 'waits_again' then undoes_id is not null when 'returned' then true else undoes_id is null end),
   drop constraint backorder_drop_once,
   add constraint backorder_drop_event unique (shop_id, event_id);
-create unique index backorder_drop_once on stock.backorder_drop (shop_id, backorder_id, ref, undoes_id) nulls not distinct where ref is not null;
+-- A document once, and for each end that it takes from. It is also how the rows of one backorder are found, so it has those without a document too.
+create unique index backorder_drop_once on stock.backorder_drop (shop_id, backorder_id, ref, undoes_id, event_id) nulls not distinct;
 create unique index backorder_drop_undone_once on stock.backorder_drop (shop_id, undoes_id) where kind = 'waits_again';
 
 -- +goose StatementBegin

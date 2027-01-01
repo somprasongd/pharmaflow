@@ -32,13 +32,14 @@ type EditFormProps<Name extends string, Seen> = {
   send: (draft: Draft<Name>, seen: Seen) => Promise<Answer>
   /** What the server has now, or undefined when it cannot be loaded. Without it the same thing may simply be sent again. */
   look?: () => Promise<Seen | undefined>
-  /** What was typed, as the server keeps it. Only to compare. */
+  /** What was typed, as the server keeps it. Only to compare, and never asked of what the server sent. */
   asKept?: (name: Name, typed: string) => string
   /** The server already has what was typed. Without it: when every field is as there. */
   isThere?: (now: Seen, draft: Draft<Name>) => boolean
   children: (draft: Draft<Name>, put: (part: Partial<Draft<Name>>) => void, errorOf: (name: Name) => string | undefined) => ReactNode
   onDone: (data: unknown, draft: Draft<Name>) => void
-  onCancel: () => void
+  /** isOld: something was sent, and nobody knows what the server has now. */
+  onCancel: (isOld: boolean) => void
 }
 
 const said = (value: string) => (value ? `“${value}”` : UNKNOWN)
@@ -99,6 +100,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
       return setMessage(unsaid)
     }
     const { isDone, isUnsure: isUnknown, problem, data } = await ask()
+    if (isGone.current) return // what comes next would be asked for in the name of who is there now
     if (isDone) return onDone(data, draft)
     if (isUnknown) {
       setSent((old) => [...old, draft])
@@ -128,13 +130,14 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
       return setMessage((old) => ({ ...(isRefused || !old ? { kind: 'block', title: refused } : old), lines: ['ที่พิมพ์ไว้ยังอยู่ แต่โหลดค่าตอนนี้ไม่ได้ ลองโหลดอีกครั้ง'] }))
     }
     const next = valuesOf(now)
-    const before = [values, ...sent]
-    const kept = (name: Name, each: Draft<Name>) => asKept(name, each[name])
-    const isOwn = (name: Name) => staysTyped(kept(name, draft), kept(name, next), before.map((each) => kept(name, each)))
+    const kept = (typed: Draft<Name>) => Object.fromEntries(all.map((name) => [name, typed[name] === values[name] ? values[name] : asKept(name, typed[name])])) as Draft<Name>
+    const mine = kept(draft)
+    const before = [values, ...sent.map(kept)]
+    const isOwn = (name: Name) => staysTyped(mine[name], next[name], before.map((each) => each[name]))
     const merged = Object.fromEntries(all.map((name) => [name, isOwn(name) ? draft[name] : next[name]])) as Draft<Name>
     // What this form sent itself is no change by somebody else.
-    const others = all.filter((name) => next[name] !== values[name] && kept(name, draft) !== kept(name, next))
-    const isTyped = before.some((each) => all.some((name) => kept(name, draft) !== kept(name, each)))
+    const others = all.filter((name) => next[name] !== values[name] && mine[name] !== next[name])
+    const isTyped = before.some((each) => all.some((name) => mine[name] !== each[name]))
     setSeen(now)
     setSent([])
     setDraft(merged)
@@ -155,7 +158,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
   const shown: Message | undefined = !message?.isLoaded ? message : isSaved
     ? { kind: 'warn', title: 'ค่าตอนนี้ตรงกับที่คุณพิมพ์แล้ว ไม่ต้องบันทึกอีก', lines: [...message.lines, 'กด “ไม่บันทึก” เพื่อปิดฟอร์มนี้ได้'] }
     : { ...message, lines: [...message.lines, 'ที่พิมพ์ไว้ยังอยู่ ตรวจก่อน ถ้ายังต้องการ ให้กดบันทึกอีกครั้ง'] }
-  const close = () => { if (!running.current) { if (!isSaved && (isDirty || isUnsure)) setIsLeaving(true); else onCancel() } }
+  const close = () => { if (!running.current) { if (!isSaved && (isDirty || isUnsure)) setIsLeaving(true); else onCancel(isUnsure || mustLook) } }
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent className="sm:max-w-[38rem]">
@@ -181,7 +184,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
           </DialogFooter>
         </form>
         {/* Not inside the form: what it sends would send the form too. */}
-        {isLeaving && <ConfirmDialog title={isUnsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ยังไม่ได้บันทึก'} description="ออกแล้วที่พิมพ์ไว้จะหาย" confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setIsLeaving(false)} />}
+        {isLeaving && <ConfirmDialog title={isUnsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ยังไม่ได้บันทึก'} description="ออกแล้วที่พิมพ์ไว้จะหาย" confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={() => onCancel(isUnsure || mustLook)} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>
   )

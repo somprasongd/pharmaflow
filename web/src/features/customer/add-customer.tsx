@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { phoneOf } from './phone'
+import { isWhole } from './phone'
 
 type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
 type Message = { kind: 'block' | 'unknown'; title: string; text: string | undefined }
@@ -46,7 +46,7 @@ export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) 
     setWrong([])
     setMessage(undefined)
     // What is no whole phone the server refuses by itself.
-    if (!same && phoneOf(phone).length >= 9) {
+    if (!same && isWhole(phone)) {
       const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
       if (isGone.current) return
       if (answer?.status !== 200) return setMessage({ kind: 'block', title: `${notSaved} เพราะตรวจเบอร์ซ้ำไม่ได้`, text: resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การเพิ่มลูกค้าต้องต่อกับเซิร์ฟเวอร์' })
