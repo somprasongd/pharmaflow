@@ -98,6 +98,7 @@ func TestSaleSetChanges(t *testing.T) {
 		{"sold now", "insert into catalog.shop_product (shop_id, product_id) values (1, 1)", "[1] [] []"},
 		{"a lot comes", "insert into stock.lot (shop_id, product_id, lot_no, unit_cost) values (1, 1, 'L7', 777); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 7, 'sellable', 5, 'receive', 'a.b:30')", "[1] [7] []"},
 		{"a part of a lot is kept apart", "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'sellable', -1, 'adjust', 'a.b:31', 'x'), (1, 1, 'quarantined', 1, 'adjust', 'a.b:31', 'x')", "[3] [1 2 3] []"},
+		{"OFF-01/S428 somebody corrects the number of a lot", "select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, exp_date, reason) values (1, 1, 1, 'L1-2', '2099-12-31', 'x')", "[3] [1 2 3] []"},
 		{"the lot is used up", "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 7, 'sellable', -5, 'sale', 'a.b:32')", "[1] [] []"},
 		{"2 becomes 3", "delete from catalog.shop_product where product_id = 2; delete from catalog.product_unit where product_id = 2; delete from catalog.product where id = 2; insert into catalog.product_barcode (organization_id, product_unit_id, barcode) values (1, 4, '2000000000084')", "[3] [1 2 3] [2]"},
 		{"a new product", "insert into catalog.product (organization_id, trade_name) values (1, 'Sommut F')", "[6] [] []"},

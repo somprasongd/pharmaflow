@@ -104,7 +104,7 @@ func TestSaleSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "0800000001", "0800000002", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ", "เลิกใช้", "สาขาอื่น"} {
+	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "0800000001", "0800000002", "cost", "เหตุสมมติ", "สมมติ เจ้าของ", "เลิกใช้", "สาขาอื่น"} {
 		if strings.Contains(string(rest), never) {
 			t.Errorf("OFF-01/S45 PAY-02/S8 %q is sent", never)
 		}

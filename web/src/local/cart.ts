@@ -13,6 +13,8 @@ type OfThePerson = 'seesCost' | 'ceiling' | 'sellerPinAt'
 export interface Around extends Omit<SaleFacts, OfThePerson> {
   products: ReadonlyMap<number, ProductForSale>
   person: Pick<SaleFacts, OfThePerson> & { id: number }
+  /** By the number of the lot here: that on the box. Only to show: no cart and no bill has it. Not in it: not known. */
+  lotNos?: ReadonlyMap<number, string> | undefined
   /** For how many hours after the last change of a bill its answers stay, 24 at most. Not known, or no such number: 24. */
   answersHours?: number | null
 }
@@ -59,6 +61,9 @@ export interface Seen {
   lots: readonly LotInShop[]
 }
 
+/** numbers: a fingerprint of the numbers on the boxes that were compared, as the cart never has the numbers. Missing: nothing was held. */
+export interface SaidItem extends InDateItem { numbers?: string }
+
 export interface Cart {
   version: 1
   id: string
@@ -76,7 +81,7 @@ export interface Cart {
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null
   /** Whoever sells said that what is in hand of these has not expired (SaleBill in the rules, which say whether it still counts). null: nobody did. */
-  inDate: { by: number; on: string; items: readonly InDateItem[] } | null
+  inDate: { by: number; on: string; items: readonly SaidItem[] } | null
   /** They were too old and went, or they and the names went with the last product, and nobody has asked since. The screen has to say it. */
   areAnswersCleared: boolean
 }
@@ -106,7 +111,8 @@ export const notAsked = { receiver: null, buyer: null, isForAnother: null, answe
 export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
-export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sellerId: person.id, inDate: null })
+export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...withoutBoxes(cart), sellerId: person.id })
+const withoutBoxes = (cart: Cart): Cart => ({ ...cart, inDate: null, lines: cart.lines.map((l) => (l.newLotExpiresOn === null ? l : { ...l, newLotExpiresOn: null })) })
 
 const [hour, slip] = [3_600_000, 5 * 60_000]
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
@@ -116,11 +122,18 @@ export function withoutOldAnswers(cart: Cart, { at, answersHours }: Pick<Around,
   const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour
   return isNew ? cart : { ...cart, answers: nothingAsked, areAnswersCleared: true }
 }
+const dayOf = (at: number) => Math.floor((at + 7 * hour) / (24 * hour))
+/** Without what does not count any more: answers that are too old, and the days on boxes that somebody looked at on another day in Thailand. */
+export function withoutOld(was: Cart, around: Pick<Around, 'at' | 'answersHours'>): Cart {
+  const cart = withoutOldAnswers(was, around)
+  const isOld = cart.lines.some((l) => l.newLotExpiresOn !== null) && (cart.changedAt === null || dayOf(cart.changedAt) !== dayOf(around.at))
+  return isOld ? withoutBoxes(cart) : cart
+}
 
-/** Every action goes through here. now: the cart to go on with, without answers that are too old, or a change would keep them. */
+/** Every action goes through here. now: the cart to go on with, without what is too old, or a change would keep it. */
 function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
   if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
-  const d = act(withoutOldAnswers(cart, around))
+  const d = act(withoutOld(cart, around))
   return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...d.cart, changedAt: around.at } }
 }
 
@@ -240,13 +253,29 @@ export function setBoxDay(cart: Cart, around: Around, key: number, newLotExpires
   })
 }
 
+/** Both with one press. lotId: all of the line is from that one. null: the rule chooses. Not given: as it was. */
+export function setLot(cart: Cart, around: Around, key: number, lotId: number | null | undefined, day: string | null): Did {
+  if (lotId === undefined) return setBoxDay(cart, around, key, day)
+  const line = cart.lines.find((l) => l.key === key)
+  const factor = line && around.products.get(line.productId)?.units.find(({ id }) => id === line.unitId)?.factor
+  const picked = pickLots(cart, around, key, lotId === null ? null : [{ lotId, quantity: (line?.quantity ?? NaN) * (factor ?? NaN) }])
+  return picked.refused ? picked : setBoxDay(picked.cart, around, key, day)
+}
+
 /** One press for all of these, which are the ones on the screen. What was said of others today stays. */
 export function sayInDate(cart: Cart, around: Around, items: readonly InDateItem[]): Did {
   return byTheSeller(cart, around, (now) => {
     const [by, on] = [now.sellerId, around.today]
     const before = now.inDate?.by === by && now.inDate.on === on ? now.inDate.items : []
-    return did({ ...now, inDate: { by, on, items: [...before.filter((was) => !items.some((is) => is.productId === was.productId)), ...items] } })
+    return did({ ...now, inDate: { by, on, items: [...before.filter((was) => !items.some((is) => is.productId === was.productId)), ...items.map((its) => (its.held.length ? { ...its, numbers: numbersOf(its.held, around) } : its))] } })
   })
+}
+
+/** A fingerprint (FNV-1a) of the numbers on the boxes of these lots: another one tells that somebody corrected a number since. */
+export function numbersOf(held: readonly PickedLot[], { lotNos }: Pick<Around, 'lotNos'>) {
+  let mark = 0x811c9dc5
+  for (const char of JSON.stringify(held.map(({ lotId }) => [lotId, lotNos?.get(lotId) ?? null]))) mark = Math.imul(mark ^ char.codePointAt(0)!, 0x01000193)
+  return (mark >>> 0).toString(36)
 }
 
 export const isSeller = (cart: Cart, { person }: Around) => person.id === cart.sellerId

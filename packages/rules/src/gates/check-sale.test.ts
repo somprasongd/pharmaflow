@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import file from '../../../../test/cases/sale-gates.json'
-import { checkSale, isToSee, leftOf, nothingAsked, topics, whatStops, whyLost, type Answers, type Approval, type CheckedSale, type DrugFacts, type SaleBill, type SaleFacts, type SaleLine } from '../index'
+import { checkSale, isToSee, leftOf, mayBeSaid, nothingAsked, topics, whatStops, whyLost, type Answers, type Approval, type CheckedSale, type DrugFacts, type SaleBill, type SaleFacts, type SaleLine } from '../index'
 import { mayHaveIngredient } from './kind'
 import type { ProductToSell } from './sale'
 
@@ -217,13 +217,14 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
     expect(pick({ expiresOn: today }, {}, 6), 'its last day is today').toEqual(['11 warning short, line 1, by seller'])
     expect(pick({}, { picked: [{ lotId: 900, quantity: 6 }, { lotId: 1, quantity: 101 }] }, 107), 'two of them').toEqual(['11 warning short, line 1, by seller'])
     expect(pick({ expiresOn: null })).toEqual(['12 warning lot_day_unknown, line 1, by seller'])
+    expect(pick({ expiresOn: null }, box), 'POS-02/S175 the day on the box is known').toEqual(['nothing found'])
   })
 
   test('POS-02/S32 too few in it needs the day on the box while more has expired, is wrong or is held, also over two lines', () => {
     for (const [other, why] of [[{ expiresOn: '2026-06-14' }, 'expired'], [{ expiresOn: '2569-01-01' }, 'lot_wrong'], [{ sellable: 0, quarantined: 9 }, 'held'], [{ sellable: 0, toDestroy: 9 }, 'held']] as const) {
       const sell = (quantities: number[], more: object = {}) => said(checkSale({ ...bill, lines: quantities.map((quantity) => ({ ...line!, quantity, picked: [{ lotId: 900, quantity }], ...more })) }, { ...facts, lots: [{ ...lot, sellable: 1 }, { ...lot, id: 901, ...other }] }))
       for (const more of [{}, { picked: null }]) expect([[1], [5], [1, 4]].map((q) => sell(q, more)), why).toEqual([['nothing found'], ...[1, 2].map((n) => [`12 blocked short_some_${why}, line ${n}, by seller`])])
-      expect(sell([5], box), why).toEqual([`11 warning short${why === 'held' ? '_some_held' : ''}, line 1, by seller`])
+      expect(sell([5], box), `${why}, of which POS-02/S180 a day says nothing of what is held`).toEqual([why === 'held' ? '12 blocked short_some_held, line 1, by seller' : '11 warning short, line 1, by seller'])
     }
   })
 
@@ -276,6 +277,28 @@ describe('POS-02/S32 the lot that the seller has in hand', () => {
     for (const other of [[held(903, 2), held(905, 3)], [held(903, 3), held(904, 2)], [held(903, 2), held(904, 3), held(905, 1)], [held(903, 2, { toDestroy: 1 }), held(904, 3)]]) expect(blocks(...other), JSON.stringify(other)).toEqual([...blocked(), '12 blocked short_some_held, line 1, by seller'])
     expect(sellShort([{}], says(5), [...past, held(903, 1)])).toContain('12 blocked short_some_held, line 1, by seller')
     for (const wrong of [5, null, {}, [null, 5], [{ lotId: 903 }], [{ lotId: 903, quantity: '9' }], [{ quantity: 9 }]]) expect(sellShort([{}], says(5, { held: wrong }), [...past, held(903, 1)]), JSON.stringify(wrong)).toHaveLength(2)
+  })
+
+  test('POS-02/S178 what may be said of a product names all that is held of it, which then lets the bill through until more is', () => {
+    const sale = { ...bill, lines: [{ ...line!, quantity: 5 }, { ...line!, productId: 2 }] }
+    const withLots = (...lots: object[]) => ({ ...facts, lots: [...past, ...lots] as SaleFacts['lots'] })
+    const now = withLots(held(903, 2, { toDestroy: 1 }), held(904, 3, { sellable: 1 }), held(905, 3, { productId: 2 }), held(906, 1, { expiresOn: 'no day' }), { ...lot, id: 907, sellable: 1 })
+    const [first, ...more] = mayBeSaid(sale, checkSale(sale, now).findings, now).filter((i) => i.productId === line!.productId)
+    expect([first, more]).toEqual([{ productId: line!.productId, quantity: 5, held: [{ lotId: 903, quantity: 3 }, { lotId: 904, quantity: 3 }] }, []])
+    const inDate = { by: bill.sellerId, on: today, items: [first!] }
+    const stops = (its: SaleFacts) => checkSale({ ...sale, inDate }, its).findings.filter((f) => f.outcome === 'blocked' && f.gate === 12 && f.lines.includes(0)).length
+    expect([stops(now), stops(withLots(...now.lots.slice(past.length), held(908, 1)))]).toEqual([0, 3])
+  })
+
+  test('POS-02/S180 with a day on the box only what is held has to be said, once, and only while there is not enough', () => {
+    const lots = [...past, held(903, 2)]
+    const compared = says(5, { held: [{ lotId: 903, quantity: 2 }] })
+    const heldBlocks = '12 blocked short_some_held, line 1, by seller'
+    expect([sellShort([box], undefined, lots), sellShort([box], says(5), lots), sellShort([box], compared, [...lots, held(904, 1)])]).toEqual([[heldBlocks], [heldBlocks], [heldBlocks]])
+    expect([sellShort([box], compared, lots), sellShort([{ ...box, quantity: 1 }], undefined, lots), sellShort([box])]).toEqual([['11 warning short_some_held, line 1, by seller'], [], short()])
+    // A lot that cannot be right, and a day, hide it no more than a good one. Goods with no ingredient neither.
+    expect(sellShort([{ ...box, picked: [{ lotId: 999, quantity: 5 }] }, { ...box, product: { ...line!.product, hasIngredient: false } }], undefined, lots)).toEqual(['12 blocked short_some_held, line 1 2, by seller'])
+    expect(sellShort([{ newLotExpiresOn: '2026-06-14' }], compared, lots)).toEqual(['12 blocked new_lot_expired, line 1, by seller'])
   })
 
   test('POS-02/S101 it does not let a lot through that is known to be wrong, nor a day that is over', () => {

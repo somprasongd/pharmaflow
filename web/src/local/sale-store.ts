@@ -21,9 +21,9 @@ export type Saved = { is: 'saved' } | { is: 'refused'; because: 'needs_all' | 'o
 type Lot = SaleSet['lots'][number]
 /** With how many there have to be, so that half of it is never taken for all. mark: another one each time that something is kept. wholeAt:
  *  the serverTime of the last set that came whole. A page from before 28 Dec 2026 keeps neither, and then the next one comes whole.
- *  hasKeys: 3: a page that knows labelKey, pictureId, isQuick and replaces kept it. One from before says 2, true or nothing, and leaves out what it does not know, with the
+ *  hasKeys: 4: a page that knows labelKey, pictureId, isQuick, replaces and lotNo kept it. One from before says 3, 2, true or nothing, and leaves out what it does not know, with the
  *  fingerprint of all that the server gave. */
-type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number; mark?: number; wholeAt?: number; hasKeys?: true | 2 | 3 }
+type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number; mark?: number; wholeAt?: number; hasKeys?: true | 2 | 3 | 4 }
 export type TillRow = Till & { key: 'till' }
 /** Only while this browser is no device yet: whoever asks then has nothing else to tell by that all was cleared since. */
 interface FirstRow { key: 'first'; mark: number }
@@ -73,7 +73,7 @@ export function saleStore({ db, inOne, watch }: Store) {
     return did
   }
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
-    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt, hasKeys: 3 })
+    rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt, hasKeys: 4 })
   /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
   const settle = ({ sent }: Asked, { shopId, epoch, serverTime }: SetInfo) => bills.where('id').anyOf(sent).filter((b) => b.state === 'sent' && b.shopId === shopId && isOf(b, epoch)).modify({ state: 'settled', sentAt: serverTime })
 
@@ -112,7 +112,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         const [whose = null, kept = null, sent, its, ofLots, from] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count(), originOf(origin)])
         const isWhole = kept?.products === its.length && kept.lots === ofLots
         // Else all come again, once: nothing tells a product without a picture from one of which it was left out, and an older server has none to give.
-        const known = kept?.hasKeys === 3 ? its : []
+        const known = kept?.hasKeys === 4 ? its : []
         return { till: whose, point: kept, sent, products: isWhole ? known.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN, outs: from?.outs }
       })
       if ('is' in asked || asked.till) return asked

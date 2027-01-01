@@ -9,7 +9,7 @@ import { mostApprovals, reasonsToSend, toSend, type Proven } from './approval'
 import { approveAs, toApprove } from './approve'
 import type { KeptBill } from './bill'
 import { billStore } from './bill-store'
-import { addProduct, newCart, pickLots, removeLine, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
+import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { keepForgetting } from './forget'
 import type { OtherPaid } from './paid'
@@ -410,6 +410,41 @@ test('OFF-01/S95 just enough money, lots that the rule chose, who set a price, a
   expect(await page.left()).toEqual([0, 0, 0])
 })
 
+/** One line, with this day on the box. */
+const boxOf = (productId: number, quantity: number, onBox: string | null, lotId?: number) => (cart: Cart, around: Around) => {
+  const [now, key] = [ok(addProduct(cart, around, productId, productId === 1 ? 1 : 2, quantity)), cart.nextKey]
+  return ok(setBoxDay(lotId ? ok(pickLots(now, around, key, [{ lotId, quantity }])) : now, around, key, onBox))
+}
+test('POS-02/S173 POS-02/S175 OFF-01/S95 the lots that the screen says of a line are those in the bill', async () => {
+  for (const [what, fill, want] of ([
+    ['no day on the box', boxOf(1, 1, null), ['1x1']],
+    ['the day of the lot', boxOf(1, 1, '2099-06-30'), ['1x1']],
+    ['another day', boxOf(1, 1, '2099-07-31'), null],
+    ['a lot of no known day', boxOf(2, 2, '2098-01-31'), ['3x2']],
+    ['the day of one of two lots', boxOf(1, 3, '2099-06-30'), null],
+    ['both lots', boxOf(1, 3, null), ['1x2', '2x1']],
+    ['a lot that somebody picked, and another day', boxOf(1, 2, '2098-01-31', 2), ['2x2']],
+    ['one that somebody picked, with too few in it', boxOf(1, 20, null, 2), ['2x20']],
+    ['too few', boxOf(1, 20, null), null],
+  ] as [string, typeof whole, string[] | null][])) {
+    const page = await ready()
+    await page.take({ position: 9, lots: [lot(1, 1, 2, '2099-06-30'), lot(2, 1, 9, '2099-07-31'), { ...lot(3, 2, 20), expiresOn: null }] })
+    const it = await ready2pay(page, 1, fill)
+    const is = await page.bills.sell(it)
+    if (is.is !== 'sold') throw new Error(`${what}: ${JSON.stringify(is)}`)
+    const [onScreen] = it.checked.lots.values()
+    expect([is.bill.content.lines[0]!.picked?.map((p) => `${p.lot}x${p.qty}`) ?? null, onScreen?.map((p) => `${p.lotId}x${p.quantity}`) ?? null], what).toEqual([want, want])
+  }
+})
+test('POS-02/S185 a bill that may have been sold is the same one after somebody else took it over, without the day on the box', async () => {
+  const page = await ready()
+  const it = await ready2pay(page, 1, (cart, around) => ok(setBoxDay(things(1)(cart, around), around, 1, '2098-01-31')))
+  expect(await page.bills.sell(it)).toMatchObject({ is: 'sold', isAgain: false })
+  const around = { ...it.around, person: { ...it.around.person, id: 2 }, staff: [1, 2].map((id) => ({ id, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: true })) }
+  expect(await page.bills.sell({ ...it, around, checked: checkCart(sellAs(it.checked.cart, around), around) })).toMatchObject({ is: 'sold', isAgain: true, bill: { content: { lines: [{ onBox: '2098-01-31' }] } } })
+  expect(await numbers(page)).toHaveLength(1)
+})
+
 test('BIL-01/S235 a bill says who said that goods had not expired, and only of the lines that could not be sold without it', async () => {
   const page = await ready()
   const [drug, its] = products as [ProductInShop, ProductInShop]
@@ -423,6 +458,7 @@ test('BIL-01/S235 a bill says who said that goods had not expired, and only of t
     ['all of the product', careful, [expired], said, { by: 1, lines: [2, 3] }],
     ['a day on one box', careful, [expired], box(3), { by: 1, lines: [2] }],
     ['a day on each box', careful, [expired], box(2, 3), undefined],
+    ['a day on each box, and a lot that is held', careful, [expired, { ...lot(8, 2, 0), quarantined: 4 }], (cart, around) => ok(sayInDate(box(2, 3)(cart, around), around, [{ ...all[0]!, held: [{ lotId: 8, quantity: 4 }] }])), { by: 1, lines: [2, 3] }],
     ['goods that came since', careful, [expired, enough], said, undefined],
     ['it was taken out', careful, [expired], (cart, around) => [2, 3].reduce((now, key) => ok(removeLine(now, around, key)), said(cart, around)), undefined],
     ['goods that are only warned of', its, [expired], said, undefined],
