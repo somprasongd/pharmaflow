@@ -140,6 +140,26 @@ func TestVoidWhatOneLineTookTwice(t *testing.T) {
 	}
 }
 
+func TestTwoLotsFilledOneBackorder(t *testing.T) {
+	s, pool, _ := undoing(t)
+	s.take(t, owner, out(1, 1, 5))
+	s.stocked(t, in(1, 1, 3, nil), in(2, 1, 2, nil))
+	equal(t, "filled", s.fill(t, owner, 1, 1, 1, 3)+", "+s.fill(t, owner, 1, 2, 2, 2), "1 3, 2 2")
+	err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+		refs := []string{in(1, 1, 1, nil).Ref, in(2, 1, 1, nil).Ref}
+		_, n, err := s.Voiding(ctx, tx, refs)
+		if err != nil {
+			return err
+		} else if err := s.VoidReceived(ctx, tx, refs, "x"); err != nil {
+			return err
+		}
+		after, err := WaitAgain(ctx, tx, refs)
+		equal(t, "BUY-04/S61 before and after", fmt.Sprint(n, " ", after), "1 1")
+		return err
+	})
+	equal(t, "BUY-04/S25 all of it waits", said(err)+" "+rows(t, pool, waits), "<nil> 1 5")
+}
+
 func TestDatabaseAndUndoing(t *testing.T) {
 	s, pool, _ := undoing(t)
 	s.take(t, owner, out(1, 1, 5), out(2, 1, 2))

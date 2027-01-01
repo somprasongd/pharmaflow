@@ -4902,7 +4902,7 @@ export interface GoodsReceiptSoldBefore {
   stillOpen: number;
   /** Of stillOpen: some of it was taken from this receipt */
   partly: number;
-  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it, of those whose goods came in by the day of the sale. Not there: nothing */
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing */
   toKeepApart?: GoodsReceiptToKeepApart[];
 }
 

@@ -588,7 +588,7 @@ func (r receipt) soldBefore(ctx context.Context, from db.Reader) (*purchaseapi.G
 	if err != nil {
 		return nil, err
 	}
-	apart, err := stock.ApartBefore(ctx, from, r.refs())
+	apart, err := stock.ToKeepApart(ctx, from, r.refs())
 	if err != nil || n == (stock.Filled{}) && len(apart) == 0 {
 		return nil, err
 	}

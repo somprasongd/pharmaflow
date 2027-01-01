@@ -534,7 +534,7 @@ type GoodsReceiptSoldBefore struct {
 	// StillOpen Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale
 	StillOpen int64 `json:"stillOpen"`
 
-	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it, of those whose goods came in by the day of the sale. Not there: nothing
+	// ToKeepApart What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. It is no more than the receipt still has for sale after what was sold before, and the next receipt says the rest. Nobody knows here whether it was moved since. Not there: nothing
 	ToKeepApart []GoodsReceiptToKeepApart `json:"toKeepApart,omitempty"`
 }
 

@@ -3,7 +3,6 @@ package purchase
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -203,61 +202,85 @@ func TestFillFailsHalfWay(t *testing.T) {
 	equal(t, "BUY-04/S63 the database fails after it was undone", fmt.Sprint(strings.Contains(got, "made up"), " ", state(pool)), "true "+was)
 }
 
+// undoFills puts back what filled backorders, and leaves the receipt.
+const undoFills = "insert into stock.stock_movement (shop_id, lot_id, status, type, qty_delta, ref, reason, backorder_id, filled_by) select shop_id, lot_id, status, 'void', -qty_delta, ref, 'x', backorder_id, filled_by from stock.stock_movement where backorder_id is not null"
+
 func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
-	s, pool := checking(t)
-	back := func(document, line int, qty, apart int32) {
-		t.Helper()
-		if err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) error {
-			_, err := s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.made_up:%d", document), nil, []stock.Unfilled{{Ref: fmt.Sprintf("sale.made_up:%d", line), Qty: qty, Apart: apart}})
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+	hold := "update stock.backorder set box_expires_on = '2099-01-31'" // so no receipt fills it, and each can be cancelled
+	late := billOf(tablets(5, 500))
+	late.ReceivedOn = new("2026-02-02")
+	for _, c := range []struct {
+		name string
+		sql  string // after the sale of 10 in a bill, and 4 of product 2 in another
+		do   []any  // a receipt comes in: what it has. Or goods come back: the bill, how many, and how many of them may not be sold. Or the receipt with this number is cancelled
+		want string // what each receipt says at once, and when it is opened at the end
+	}{
+		{"one receipt, after two returns", hold, []any{[3]int32{1, 4, 3}, [3]int32{1, 1, 1}, billOf(tablets(5, 500))}, "[{1 4}]"},
+		{"two lots in it, and another product", hold, []any{[3]int32{1, 4, 4}, [3]int32{2, 2, 2}, billOf(tablets(1, 100), productTwo(3, 300), tablets(9, 900))}, "[{1 4} {2 2}]"},
+		{"the first has none left, and the next says it", "", []any{[3]int32{1, 4, 4}, billOf(tablets(2, 200)), billOf(tablets(8, 800)), billOf(tablets(5, 500))}, "[] [{1 4}] []"},
+		{"each says what it has", hold, []any{[3]int32{1, 1, 1}, billOf(tablets(3, 300)), [3]int32{1, 4, 4}, billOf(tablets(2, 200)), billOf(tablets(5, 500))}, "[{1 1}] [{1 2}] [{1 2}]"},
+		{"the one that said it is cancelled", hold, []any{[3]int32{1, 4, 4}, billOf(tablets(3, 300)), billOf(tablets(5, 500)), 1, billOf(tablets(5, 500)), billOf(tablets(5, 500))}, "[{1 3}] [{1 1}] [{1 3}] []"},
+		{"the one that said it had filled the rest, and is cancelled", "", []any{[3]int32{1, 4, 4}, billOf(tablets(8, 800)), 1, billOf(tablets(9, 900)), billOf(tablets(5, 500))}, "[{1 2}] [{1 3}] [{1 1}]"},
+		{"only what it filled was undone", "", []any{[3]int32{1, 4, 4}, billOf(tablets(8, 800)), undoFills, billOf(tablets(9, 900))}, "[{1 2}] [{1 2}]"},
+		{"from a lot that is kept apart", hold + ", why = 'lot_held', claimed_lot = 99", []any{[3]int32{1, 4, 4}, billOf(tablets(5, 500))}, "[]"},
+		{"the goods came after the sale", hold, []any{[3]int32{1, 4, 4}, late, billOf(tablets(5, 500))}, "[] [{1 4}]"},
+		{"all of it may be sold", hold, []any{[3]int32{1, 4, 0}, billOf(tablets(5, 500))}, "[]"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, pool := checking(t)
+			s.sold(t, 1, 1, 10)
+			s.sold(t, 2, 2, 4)
+			if c.sql != "" {
+				run(t, pool, c.sql)
+			}
+			ids, says, later := []int64{}, []string{}, []string{}
+			for n, step := range c.do {
+				switch its := step.(type) {
+				case [3]int32:
+					if err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) error {
+						_, err := s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.made_up:%d", 10+n), nil, []stock.Unfilled{{Ref: fmt.Sprintf("sale.made_up:%d", its[0]), Qty: its[1], Apart: its[2]}})
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+				case purchaseapi.GoodsReceiptDetails:
+					id := s.accepted(t, its)
+					done, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1, SameBills: ids})
+					if err != nil {
+						t.Fatal(err)
+					}
+					ids, says = append(ids, id), append(says, toMove(done.SoldBefore))
+				case string:
+					run(t, pool, its)
+				case int:
+					equal(t, "cancelled", s.voids(t, till.Actor, ids[its-1], why), "")
+				}
+			}
+			equal(t, "BUY-04/S70 at once", strings.Join(says, " "), c.want)
+			for i, id := range ids {
+				again, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
+				if later = append(later, toMove(again.SoldBefore)); err != nil && !strings.Contains(fmt.Sprint(err), "voided") {
+					t.Fatal(err)
+				} else if err != nil {
+					later[i] = says[i]
+				}
+			}
+			equal(t, "BUY-04/S70 and sent again after the others", strings.Join(later, " "), c.want)
+		})
 	}
-	comes := func(d purchaseapi.GoodsReceiptDetails) (int64, string) {
-		t.Helper()
-		id := s.accepted(t, d)
-		done, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id, toMove(done.SoldBefore)
-	}
-	s.sold(t, 1, 1, 9)
-	s.sold(t, 2, 2, 4)
-	run(t, pool, "update stock.backorder set box_expires_on = '2099-01-31'") // so no receipt fills it, and each can be cancelled
-	back(3, 1, 4, 3)
-	back(4, 1, 1, 1)
-	back(5, 2, 4, 0)
-	later := billOf(tablets(1, 100))
-	later.ReceivedOn = new("2026-02-01")
-	_, says := comes(later)
-	equal(t, "BUY-04/S70 what came in after the sale was not sold then", says, "[]")
-	first, says := comes(billOf(tablets(2, 200), productTwo(1, 100), tablets(3, 300)))
-	equal(t, "BUY-04/S70 of all returns, and none of what may be sold", says, "[{1 4}]")
-	back(6, 1, 1, 1)
-	second, says := comes(billOf(tablets(5, 500)))
-	equal(t, "BUY-04/S70 the next says only what came back since", says, "[{1 1}]")
-	equal(t, "BUY-04/S70 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
-	third, says := comes(billOf(tablets(5, 500)))
-	equal(t, "BUY-04/S70 the next says it", says, "[{1 1}]")
-	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2")                                                                                                                                                                          // as one from before 00118
-	run(t, pool, "insert into stock.stock_movement (shop_id, lot_id, status, type, qty_delta, ref, reason, backorder_id, filled_by) select shop_id, max(id), 'sellable', 'void', 1, 'sale.made_up:1', 'x', 1, 'sale.made_up:9' from stock.lot group by shop_id") // the lot is here, and only what it filled was undone
-	_, says = comes(billOf(tablets(5, 500), productTwo(1, 100)))
-	equal(t, "BUY-04/S70 then nothing", says, "[]")
-	equal(t, "BUY-04/S70 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")
 }
 
-func TestReceiptAfterMoreCameBackThanOneNumberHolds(t *testing.T) {
+func TestReceiptKeepsSomeApartAndSaysTheRest(t *testing.T) {
 	s, pool := checking(t)
-	s.sold(t, 1, 1, math.MaxInt32)
-	s.sold(t, 2, 1, math.MaxInt32)
-	run(t, pool, "insert into stock.backorder_drop (shop_id, backorder_id, qty, apart, ref) select shop_id, id, qty, qty, 'sale.made_up:3' from stock.backorder")
-	done, err := s.confirmReceipt(t.Context(), till.Actor, s.accepted(t, billOf(tablets(1, 100))), purchaseapi.GoodsReceiptConfirm{Version: 1})
-	if err != nil {
-		t.Fatal("BUY-04/S70 BUY-04/S23 ", err)
-	}
-	equal(t, "BUY-04/S70 of two returns", toMove(done.SoldBefore), "[{1 4294967294}]")
+	s.sold(t, 1, 1, 10)
+	run(t, pool, "update stock.backorder set box_expires_on = '2099-01-31'; insert into stock.backorder_drop (shop_id, backorder_id, qty, ref, created_by) select 1, id, 4, 'sale.made_up:2', 1 from stock.backorder") // as one from before 00118
+	id := s.came(t, till, billOf(tablets(5, 500)))
+	equal(t, "BUY-04/S70 nobody knows whether it may be sold", toMove(s.receipt(t, id).SoldBefore), "[{1 4}]")
+	run(t, pool, apart(1, "quarantined", 4, "stock.made_up:1"))
+	equal(t, "BUY-04/S70 moved since", toMove(s.receipt(t, id).SoldBefore), "[{1 4}]")
+	draft, in := s.ready(t, id, asTyped) // voids it
+	done, err := s.confirmReceipt(t.Context(), till.Actor, draft, in)
+	equal(t, "BUY-04/S70 corrected, it has 1 for sale", fmt.Sprint(err, " ", toMove(done.SoldBefore)), "<nil> [{1 1}]")
 }
 
 func toMove(of *purchaseapi.GoodsReceiptSoldBefore) string {

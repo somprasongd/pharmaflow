@@ -102,7 +102,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       {status === 'confirmed' && !!soldBefore?.toKeepApart?.length && (
         <Notice kind="warn" title={`ของที่ลูกค้าคืนก่อนรับเข้า ต้องย้ายไปที่กัก ${lines(soldBefore.toKeepApart.length)}`}>
           <ul className="list-disc pl-5 wrap-anywhere">{soldBefore.toKeepApart.map(({ productId, qty }) => <li key={productId}>{nameOf(productId)} · {qty.toLocaleString('en-US')} {details.lines.find((each) => each.productId === productId)?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
-          <p>ตอนคืนไม่ทราบล็อต และยังไม่ตรวจหรือขายต่อไม่ได้ แต่ใบนี้นับเป็นของขายได้ · ให้กักที่หน้า Lot และวันหมดอายุ ถ้ายังไม่ได้ทำ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
+          <p>ตอนคืนไม่ทราบล็อต และยังไม่ตรวจหรือขายต่อไม่ได้ แต่ตอนรับเข้าใบนี้นับเป็นของขายได้ · ถ้ายังไม่ได้ย้าย ให้กักที่หน้า Lot และวันหมดอายุ · ถ้าคุณทำเองไม่ได้ ให้แจ้งคนที่ปรับสต็อกได้</p>
         </Notice>
       )}
       {status === 'confirmed' && !!unkept?.length && (
