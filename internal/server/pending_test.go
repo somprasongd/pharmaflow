@@ -11,11 +11,9 @@ import (
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
-	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestPendingWorkThroughHTTP(t *testing.T) {
-	dbtest.Alone(t, "each source has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
 		t.Helper()

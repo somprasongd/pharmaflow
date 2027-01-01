@@ -47,7 +47,6 @@ func at(shop, staff int64, key string) *client {
 var checksOfState = regexp.MustCompile(`"state":\{"checks":.*?,"unitChanges"`)
 
 func TestReceiptsThroughHTTP(t *testing.T) {
-	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
 		t.Helper()
@@ -423,7 +422,6 @@ func TestVoidReceiptThroughHTTP(t *testing.T) {
 }
 
 func TestBackordersThroughHTTP(t *testing.T) {
-	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	if status, body := c.send(t, c.as(boss), "POST", "/api/products", madeUpDrug); status != http.StatusCreated {
 		t.Fatal(status, body)
