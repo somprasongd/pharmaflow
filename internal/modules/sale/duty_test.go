@@ -404,7 +404,7 @@ func TestWhoConfirmedWasOnDuty(t *testing.T) {
 		}
 		return fmt.Sprint(is.Result, " ", is.Checks)
 	}
-	// sells gives the bill too. by 0: nobody confirmed it. pin: of which kind that event is.
+	// sells gives the bill too. by 0: nobody confirmed it, and with the kind "old" its device cannot say so. pin: of which kind that event is.
 	sells := func(class, steps string, seller, by int64, kind, pin string, gates ...int) (Bill, string) {
 		t.Helper()
 		d.begin(t)
@@ -413,6 +413,9 @@ func TestWhoConfirmedWasOnDuty(t *testing.T) {
 		d.bills++
 		d.at = d.at.Add(2 * time.Minute)
 		b := with(bill(d.bills, soaps(1, 1000), pieces(1, 1)), func(b *Bill) { b.SoldAt, b.Seller, b.Approvals = d.at.Format(time.RFC3339), &seller, []Approval{} })
+		if kind == "old" {
+			b.Approvals = nil
+		}
 		if by != 0 {
 			d.seqs[1]++
 			of := asSeen(event(d.bills), b, by, gates...)
@@ -449,6 +452,7 @@ func TestWhoConfirmedWasOnDuty(t *testing.T) {
 		{"BIL-01/S282 their PIN for the duty", "on4 on6/unknown", 5, 6, "approve", []int{4}, "them?"},
 		{"BIL-01/S283 only a discount", "revoked@2 on4", 4, 6, "approve", []int{15}, "-"},
 		{"BIL-01/S283 who may not hand over sells it", "revoked@2 on4", 5, 0, "", nil, "-"},
+		{"BIL-01/S283 who sold it with an older program", "revoked@2 on4", 6, 0, "old", nil, "-"},
 		{"BIL-01/S284 nobody is", "revoked@2 lock", 5, 6, "approve", []int{4}, "none"},
 		{"BIL-01/S284 nobody can tell", "lock", 5, 6, "approve", []int{4}, "?"},
 	} {
