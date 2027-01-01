@@ -153,6 +153,15 @@ test('BIL-01/S156 an answer that comes late never stands under a newer question'
   expect([main().includes(no(2)), main().includes(no(1))]).toEqual([true, false])
 })
 
+test.each([['view-health', 'เปิดดูเหตุผล'], ['view-cost', 'คุณไม่มีสิทธิ์ดู']])('BIL-01/S274 with %s the bill, also from what the owner looks at, says of its reasons: %s', async (right, words) => {
+  me.rights = ['sell', 'view-sales-report', right]
+  one = (id) => whole(bill(id), { hasGateReasons: true })
+  for (const path of ['/sale/bills?bill=1', '/sale/owner-list?bill=1']) {
+    await open(path)
+    expect(find('[role=dialog]').textContent, path).toContain(words)
+  }
+})
+
 test('BIL-01/S158 BIL-01/S159 the filters go to the server and stand in the address, without what is searched', async () => {
   me.rights = ['sell', 'manage-shop']
   await open()

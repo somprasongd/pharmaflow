@@ -7,6 +7,7 @@ import { until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
 import { mostApprovals, reasonsToSend, toSend, type Proven } from './approval'
 import { approveAs, toApprove } from './approve'
+import type { KeptBill } from './bill'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, removeLine, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
@@ -490,7 +491,7 @@ test('OFF-01/S284 an approval that is lost by the time of the payment is not in 
   const lost = { ...approval, seal: { ...approval.seal, money: 'another' } }
   expect(await page.bills.sell({ ...it, approvals: [lost, bare as Proven] })).toMatchObject({ is: 'sold', bill: { content: { approvals: [] } } })
 })
-test('BIL-01/S272 BIL-01/S273 why somebody went past gate 6 or 7 waits next to the bill and not in it, and goes once the server has it', async () => {
+test('BIL-01/S272 BIL-01/S273 why somebody went past gate 6 or 7 waits next to the bill and not in it, and goes once the server has it, and no page of before sends that bill', async () => {
   const page = await ready()
   const { it, approval } = await approvedBill(page)
   const [reason, event] = ['เหตุผลสมมติ', approval.proof.event]
@@ -512,6 +513,25 @@ test('BIL-01/S272 BIL-01/S273 why somebody went past gate 6 or 7 waits next to t
     await page.db.table('bills').put(row)
     expect(await page.bills.mark(here, uuid(1), state, noon, why && { why })).toEqual({ is: 'marked' })
     expect(await page.dump(), `${state} ${why}`).not.toMatch(/เหตุผลสมมติ|"reasons"/)
+  }
+  const old = openStore({ name: page.name, versions: versions.slice(0, 16) }) // of before there were reasons
+  expect(await old.inOne('r', [old.db.table('bills')], () => old.db.table('bills').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
+})
+test('BIL-01/S276 once this browser is of another shop, device or installation, or of none, the reasons go and the bills stay', async () => {
+  const others = { revoked: async (page: Page) => page.sale.belongTo(null), device: async (page: Page) => page.take({ deviceId: 8 }), shop: async (page: Page) => page.take({ shopId: 2 }), installed: async (page: Page) => page.take({ epoch: 'b', installation: uuid(92) }) }
+  for (const [what, leave] of Object.entries(others)) {
+    const page = open()
+    await page.take({ installation: uuid(91) })
+    await page.give('A')
+    const { it, approval } = await approvedBill(page)
+    expect(await page.bills.sell({ ...it, approvals: [{ ...approval, gates: [6], reason: 'เหตุผลสมมติ' }] })).toMatchObject({ is: 'sold' })
+    const row = async () => (await page.db.table('bills').get(uuid(1))) as KeptBill
+    const before = await row()
+    await page.bills.mark(here, uuid(1), 'stuck', noon, { why: 'server_error' })
+    await page.take({ installation: uuid(91), epoch: 'a2' }) // the same device, after the server was put back
+    expect([before.reasons?.length, (await row()).reasons], what).toEqual([1, before.reasons])
+    await leave(page)
+    expect([(await page.dump()).includes('เหตุผลสมมติ'), (await row()).content], what).toEqual([false, before.content])
   }
 })
 test('OFF-01/S285 with more approvals than the server reads the last ones go, and the bill is sold', async () => {
