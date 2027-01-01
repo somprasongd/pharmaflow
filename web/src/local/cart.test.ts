@@ -408,6 +408,7 @@ test('POS-02/S173 POS-02/S174 the lots of a line are those that the bill takes, 
   expect([ok(setLot(picked, its, 3, undefined, null)).lines[2], ok(setLot(picked, its, 3, null, null)).lines[2]]).toMatchObject([{ picked: [{ lotId: 11 }], newLotExpiresOn: null }, { picked: null, newLotExpiresOn: null }])
   expect([setLot(cart, its, 9, 11, null).refused, setLot(cart, looks(helper), 1, 11, null).refused]).toEqual(['no_such_line', 'not_the_seller'])
 })
+const boxOf = (cart: Cart, at: Around) => [checkCart(cart, at).cart.lines[0]!.newLotExpiresOn, gates(cart, at).some((g) => g.startsWith('12')), checkCart(cart, at).mayPay]
 test('POS-02/S185 whoever sells on, and another day, has no day on a box that somebody else looked at, or on a day before', () => {
   const [its, other] = [looks(), looks(helper)]
   const boxed = ok(setBoxDay(cartOf([[5, 3], [1, 1]], its), its, 1, '2027-05-31'))
@@ -420,6 +421,14 @@ test('POS-02/S185 whoever sells on, and another day, has no day on a box that so
   // With enough there, nothing has to be done again.
   const plenty = ok(setBoxDay(cartOf([[1, 1]], its), its, 1, '2027-05-31'))
   expect(asked(sellAs(plenty, other), other)).toEqual(['', true, false])
+  // A box that somebody read as expired stays so, also with enough there: of another seller, the next day, and when the cart is back.
+  const gone = ok(setBoxDay(cartOf([[1, 1]], its), its, 1, '2026-01-31'))
+  const tomorrow = { at: its.at + 24 * 3_600_000, today: '2026-06-16' }
+  for (const [cart, at] of [[gone, its], [sellAs(gone, other), other], [gone, looks(tomorrow)], [{ ...gone, changedAt: null }, its]] as const) expect(boxOf(cart, at)).toEqual(['2026-01-31', true, false])
+  const last = ok(setBoxDay(cartOf([[1, 1]], its), its, 1, its.today)) // may be sold until the end of today
+  expect([boxOf(last, its), boxOf(last, looks(tomorrow))]).toEqual([[its.today, false, true], [its.today, true, false]])
+  // Who sells on reads the box again, and types what it says.
+  expect(boxOf(ok(setBoxDay(sellAs(gone, other), other, 1, '2027-05-31')), other)).toEqual(['2027-05-31', false, true])
 })
 test('POS-02/S122 it is asked again of more, on another day, of another seller and of what comes back', () => {
   const its = looks()
