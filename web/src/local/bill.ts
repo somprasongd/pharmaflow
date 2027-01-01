@@ -1,10 +1,11 @@
-import { checkSale, lookedAt, takeLots, type Looked, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
+import { checkSale, lookedAt, type Looked, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
 import { discountOf, overrideOf, toSend, type Proven, type SentApproval, type SentReason } from './approval'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay, thaiTime } from './clock'
 import { numbersFor, numbersIn, sentOf, type NewProduct, type SentProduct } from './new-product'
+import { sumOf } from './named-lots'
 import type { OtherPaid, OtherWay } from './paid'
 import { tillIn, type ShopInSet, type Till } from './sale-data'
 
@@ -113,34 +114,12 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
 }
 
 /** Whether a sale is the one that was kept: the goods and what each costs. Another time, another amount given, a new name or other lots
- *  that the rule chose make no other sale of it. */
+ *  that the rule chose make no other sale of it. Nor does a day on the box that went, as somebody else sells on or it is another day. */
 export function isSameSale({ content }: KeptBill, { bill, checked: { priced } }: CheckedCart) {
-  const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, l.newLotExpiresOn, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
+  const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, l.newLotExpiresOn ?? content.lines[i]?.onBox ?? null, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
   const then = content.lines.map((l) => [numbersIn(l).product, numbersIn(l).unit, l.factor, l.qty, l.onBox, l.total, l.discount])
   const isPicked = bill.lines.every(({ picked }, i) => !picked || JSON.stringify(picked.map((p) => [p.lotId, p.quantity])) === JSON.stringify(content.lines[i]?.picked?.map((p) => [p.lot, p.qty])))
   return priced?.totalSatang === content.total && JSON.stringify(now) === JSON.stringify(then) && isPicked
-}
-
-/** took: all that leaves the lots here. picks: what the bill says of each line. A line that is short takes what there is, as on the server,
- *  and only names lots that somebody picked. So does one with a box in hand of a lot that nobody received yet. */
-export function lotsOf({ bill, checked: { taken } }: CheckedCart, { lots, today }: AroundSale): { took: PickedLot[]; picks: (PickedLot[] | null)[] } | null {
-  const short = taken && !taken.lines && taken.why === 'short' ? taken.short : []
-  const lines = bill.lines.map(({ productId, quantity, baseUnits, picked }, i) => {
-    const missing = (lotId: number | null) => short.filter((s) => s.line === i && s.lotId === lotId).reduce((n, s) => n + s.missing, 0)
-    const inHand = picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity - missing(p.lotId) })).filter((p) => p.quantity > 0)
-    return { productId, quantity: inHand ? inHand.reduce((n, p) => n + p.quantity, 0) : quantity * baseUnits - missing(null), picked: inHand }
-  })
-  const some = takeLots({ today, lots, lines: lines.filter((l) => l.quantity > 0) })
-  if (!some.lines) return null
-  const all = [...some.lines]
-  const each = lines.map((l) => (l.quantity > 0 ? all.shift()! : []).map(({ lotId, quantity }) => ({ lotId, quantity })))
-  const picks = bill.lines.map(({ picked, newLotExpiresOn }, i) => picked?.map(({ lotId, quantity }) => ({ lotId, quantity })) ?? (newLotExpiresOn !== null || short.some((s) => s.line === i) ? null : each[i]!))
-  return { took: [...sumOf(each.flat())].map(([lotId, quantity]) => ({ lotId, quantity })), picks }
-}
-function sumOf(all: readonly PickedLot[]) {
-  const sum = new Map<number, number>()
-  for (const { lotId, quantity } of all) sum.set(lotId, (sum.get(lotId) ?? 0) + quantity)
-  return sum
 }
 
 export const isOf = (bill: KeptBill, epoch: string) => (bill.epoch ?? epoch) === epoch

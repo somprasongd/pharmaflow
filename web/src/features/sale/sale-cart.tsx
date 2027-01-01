@@ -25,7 +25,7 @@ interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onD
 /** In milliseconds. Nobody opens a list with a key and chooses in it this fast. */
 const quickestChoice = 300
 export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
-  const { lines } = sale.cart
+  const { lines } = sale.result.cart // a day on a box of yesterday is not in it
   if (!lines.length) return <>{overEmpty}<Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty></>
   return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }

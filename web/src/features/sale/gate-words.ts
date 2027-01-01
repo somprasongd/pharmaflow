@@ -10,6 +10,8 @@ const lookAtBox = 'ดูวันหมดอายุบนกล่องท�
 const compareBox = 'เทียบเลข Lot บนกล่องที่หยิบกับ Lot ที่ห้ามขาย แล้วกดยืนยันในแผงนี้ ส่วนที่ขาดเป็นค้างรับเข้า'
 /** Nobody knows the number that is on the box of what is held, so nobody can tell the boxes apart. */
 export const nextOfHeld = 'ยืนยันไม่ได้ เพราะกล่องในมืออาจเป็น Lot ที่กักไว้ และระบบไม่ทราบเลข Lot นั้นให้เทียบ ให้คนที่มีสิทธิ์รับเข้าดูเลขบนกล่องที่กัก แล้วใส่ที่ปุ่ม “แก้ Lot” ในหน้า “Lot และวันหมดอายุ” ถ้ารอไม่ได้ ลดจำนวนให้ไม่เกินที่ขายได้ในระบบ หรือเอาสินค้านี้ออกจากบิล'
+/** Only whoever sells the bill has a button for it. */
+export const nextOfOther = 'ให้คนขายของบิลนี้ดูกล่องที่หยิบ หรือรับช่วงบิลก่อนแล้วดูเอง'
 const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
 const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
 const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'

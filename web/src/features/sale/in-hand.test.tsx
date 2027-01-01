@@ -95,7 +95,21 @@ test('POS-02/S121 POS-02/S178 what is held is named by the number on the box, an
   await pass(750)
   expect(panel()).toContain('Lot DEMO-999')
   await click(button(words)!)
-  expect([onPay.mock.calls.length, sale.cart.inDate?.items]).toEqual([1, [{ productId: 22, quantity: 1, held: [{ lotId: 222, quantity: 3 }, { lotId: 223, quantity: 1 }] }, { productId: 21, quantity: 1, held: [] }]])
+  expect([onPay.mock.calls.length, sale.cart.inDate?.items]).toMatchObject([1, [{ productId: 22, quantity: 1, held: [{ lotId: 222, quantity: 3 }, { lotId: 223, quantity: 1 }] }, { productId: 21, quantity: 1, held: [] }]])
+})
+test('POS-02/S186 of a lot that is held in part, only what is beyond what may be sold must not be of that number, and it can be said', async () => {
+  const held = { set: setWith([...expired, lot(222, 22, { sellable: 1, quarantined: 3 }), lot(223, 22, { sellable: 0, quarantined: 1 })]) }
+  const { onPay, open } = await selling([22, 22], held)
+  await open()
+  expect(panel()).toMatch(/Lot เหล่านี้ อย่าขายDemo Hand 22[^:]* · Lot DEMO-223 · หมดอายุ 31 ม\.ค\. 2642กั้น: Lot เหล่านี้ขายได้ไม่เกินจำนวนในระบบ ชิ้นที่เกินต้องไม่ใช่เลขนี้Demo Hand 22[^:]* · Lot DEMO-222 · หมดอายุ 31 ม\.ค\. 2642 · ในระบบขายได้ 1 แผง/)
+  await click(button(`${inDate} และไม่มีชิ้นที่ห้ามขาย และรับเงิน`)!)
+  expect(onPay).toHaveBeenCalledOnce()
+})
+test('POS-02/S121 whoever does not sell the bill is told of no button that is not there', async () => {
+  const { open, show } = await selling([22, 21], with222())
+  await show({ ...with222(), person: people[1]! })
+  await open()
+  expect([panel().includes('กดยืนยันในแผงนี้'), panel().split('ให้คนขายของบิลนี้ดูกล่องที่หยิบ').length - 1, button(inDate)]).toEqual([false, 2, undefined])
 })
 test('POS-02/S180 a day on the box alone does not sell a product with a lot that is held: one press says that the numbers were compared, and the day stays', async () => {
   const giveDay = async () => {

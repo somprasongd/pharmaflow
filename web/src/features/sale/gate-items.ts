@@ -6,7 +6,7 @@ import { formatDate, formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, warfarinWords, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, limitWords, nextOfHeld, nextOfOther, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, warfarinWords, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. behind: what tells which drug
@@ -73,8 +73,10 @@ const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.
 export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['productName']) => inHand.map(({ productId }) =>
   `${productName(productId)} ${cart.lines.filter((l) => l.productId === productId).map((l) => `${l.quantity.toLocaleString('en-US')} ${unitNameIn(cart, productId, l.unitId)}`).join(' และ ')}`)
 
-/** What may not be sold of those, to compare with the number on the box. */
-export const heldLotsOf = ({ heldLots }: CheckedCart, productName: Names['productName']) => heldLots.map(({ productId, lotNo, expiresOn }) => `${productName(productId)} · Lot ${lotNo} · หมดอายุ ${formatDate(expiresOn)}`)
+/** What may not be sold of those, to compare with the number on the box. isSome: only what is beyond those that may be, as both have the same number. */
+export const heldLotsOf = ({ cart, heldLots }: CheckedCart, productName: Names['productName'], isSome: boolean) => heldLots.filter(({ sellable }) => sellable > 0 === isSome).map(({ productId, lotNo, expiresOn, sellable }) =>
+  `${productName(productId)} · Lot ${lotNo} · หมดอายุ ${formatDate(expiresOn)}${isSome ? ` · ในระบบขายได้ ${sellable.toLocaleString('en-US')} ${smallestIn(cart, productId)}` : ''}`)
+const smallestIn = (cart: Cart, productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
 
 /** What this device cannot know of any bill yet, so nobody who sells can do anything about it: whether a round is open, and costs while it has none
  *  (the server checks those). It is told again as soon as the device knows. Only these two: what nobody could check of a drug is always told. */
@@ -84,7 +86,7 @@ const isIdle = ({ because, outcome }: Finding, knowsCosts: boolean) => outcome =
 export function itemsOf({ cart, bill, facts, checked: { findings: everything, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts }: CheckedCart, { productName, staffName }: Names): Item[] {
   const findings = everything.filter((f) => !isIdle(f, knowsCosts))
   const unitName = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
-  const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
+  const smallest = (productId: number) => smallestIn(cart, productId)
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
 
   function lineOf(i: number, isShort: boolean) {
@@ -104,7 +106,8 @@ export function itemsOf({ cart, bill, facts, checked: { findings: everything, pr
     if (because === 'wrong_input') return [{ cause: gate !== null ? 'day_or_lots_unreadable' : cart.lines.length ? 'bill_unreadable' : 'empty', lines }]
     if (isUnbuilt(f) && gate === 13) return [{ cause: 'on_credit', lines }]
     if (hasNoPlace(f)) return [{ cause: 'no_place', lines }]
-    if (gate === 12 && f.outcome === 'blocked' && isSeller && because.startsWith('short_some_')) {
+    if (gate === 12 && f.outcome === 'blocked' && because.startsWith('short_some_')) {
+      if (!isSeller) return [{ lines, next: nextOfOther }]
       const [may, not] = [true, false].map((is) => lines.filter((i) => inHand.some((its) => its.productId === cart.lines[i]!.productId) === is))
       return [{ lines: may! }, { lines: not!, next: nextOfHeld }].filter((its) => its.lines.length)
     }
