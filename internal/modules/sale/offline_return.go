@@ -322,6 +322,9 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	named, refs := []stock.UnfilledOf{}, []string{}
 	for i, l := range b.lines {
 		refs, products = append(refs, refOf(l.id)), append(products, amount(l.product))
+		for _, lot := range l.lots {
+			products = append(products, lot.Product)
+		}
 		if room[i] = l.qty - l.back; l.qty == 0 { // not known. All that came back can still be counted
 			room[i] = math.MaxInt32 - l.back
 		}
@@ -335,11 +338,11 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		return "", err
 	}
 	// maySell is what lockSellable asks, as of then. Not of a lot of which some is apart, or was since: whoever gave the money may not know of that.
-	maySell := func(product, lot int64) (bool, error) {
-		if !isSure || slices.Contains(out, lot) {
+	maySell := func(product int64, lot stock.SoldLot) (bool, error) {
+		if !isSure || slices.Contains(out, lot.Lot) {
 			return false, nil
 		}
-		isDrug, err := stock.MayBeDrug(ctx, tx, []int64{product})
+		isDrug, err := stock.MayBeDrug(ctx, tx, []int64{product, lot.Product})
 		if err != nil || !isDrug {
 			return err == nil, err
 		}
@@ -391,7 +394,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 			if one.condition == saleapi.ReturnedSellable {
 				may := false
 				if lot >= 0 && !lots[lot].IsExpired && !its.IsExpired {
-					if may, err = maySell(amount(l.product), lots[lot].Lot); err != nil {
+					if may, err = maySell(amount(l.product), lots[lot].SoldLot); err != nil {
 						return "", err
 					}
 				}

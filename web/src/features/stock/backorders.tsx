@@ -12,7 +12,7 @@ import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { ChooseLot } from './backorder-lot'
-import { whyOf, whys } from './backorder-words'
+import { mainText, whyOf, whys } from './backorder-words'
 import { EndBackorder, type Ending } from './end-backorder'
 import { EndedBackorders } from './ended-backorders'
 import { FilledBackorders } from './filled-backorders'
@@ -111,7 +111,7 @@ function Waiting({ why: typed, onWhy, staffId, onGo, mayHold, onBill, onSaid, on
 }
 
 function Row({ one, mayHold, onGo, onBill, onChoose, onEnd }: { one: Backorder; onChoose: () => void; onEnd: (() => void) | undefined } & Pick<BackordersProps, 'mayHold' | 'onGo' | 'onBill'>) {
-  const { id, qty, baseUnit, soldAt, boxExpiresOn, bill } = one
+  const { id, qty, baseUnit, soldAt, boxExpiresOn, bill, main } = one
   const [what, next, ...to] = whyOf(one.why)
   const name = productName(one)
   const its = `${name} ขาย ${formatDateTime(soldAt)}`
@@ -120,6 +120,7 @@ function Row({ one, mayHold, onGo, onBill, onChoose, onEnd }: { one: Backorder; 
       <div className="flex flex-col gap-1">
         <h2 className="font-semibold">{name}</h2>
         <p className="font-semibold tabular-nums">ค้าง {qty.toLocaleString('en-US')} {baseUnit}</p>
+        {main && <p className="text-md">นับเป็น {mainText(main)}</p>}
         <p className="text-md">ขาย {formatDateTime(soldAt)} · วันบนกล่อง {formatDate(boxExpiresOn)}{bill && !onBill && ` · บิล ${bill.billNo ?? UNKNOWN}`}</p>
       </div>
       <div><p className="font-semibold">{what}</p><p className="text-md text-muted-foreground">{next}</p></div>

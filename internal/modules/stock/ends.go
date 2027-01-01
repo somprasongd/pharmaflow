@@ -79,6 +79,15 @@ func (s *Service) end(ctx context.Context, who db.Actor, event [16]byte, in endi
 			if was.Kind != kind || was.BackorderID != in.backorder || was.Undoes != in.undoes || was.Reason != *reason || undoes == nil && was.Qty != in.qty {
 				return errEndReused
 			}
+			if undoes == nil { // to say that it ended would not be true any more
+				if waits, err := q.EndTakenBack(ctx, stockdb.EndTakenBackParams{Shop: who.Shop, ID: was.ID}); err != nil {
+					return err
+				} else if len(waits) > 0 {
+					no := refuses("end_undone", fmt.Sprintf("การเลิกค้างนี้บันทึกไปแล้วแต่มีคนย้อนในภายหลัง ตอนนี้ยังค้าง %d ไม่ได้เลิกซ้ำ โหลดหน้าใหม่แล้วดูอีกครั้ง", waits[0]))
+					no.Available = &waits[0]
+					return no
+				}
+			}
 			out = stockapi.BackorderEnded{EndId: was.ID, At: was.CreatedAt.Time, Qty: was.Qty}
 			return nil
 		} else if !db.NoRow(err) {

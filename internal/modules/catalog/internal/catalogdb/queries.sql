@@ -44,6 +44,10 @@ select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any (sqlc.arg(products)::bigint[]) and m.undone_at is null order by m.id;
 
+-- name: ListMergedEver :many
+-- What counts or counted as one of these products. undone_at is null while it does.
+select m.product_id, m.into_id, m.factor, m.created_at, m.undone_at from catalog.product_merge m where m.into_id = any (sqlc.arg(products)::bigint[]) order by m.id;
+
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,

@@ -97,6 +97,40 @@ func TestTheOwnerSeesWhatEnded(t *testing.T) {
 	}
 }
 
+func TestTheOwnerSeesWhoChoseALot(t *testing.T) {
+	s := setup(t)
+	s.record(t, till, 1, bill(1, pieces(1, 9)))
+	s.receive(t, 1, 2, 9, nil, new(int64(7654321)))
+	const chose = "insert into stock.backorder_fill (shop_id, event_id, backorder_id, lot_id, qty, unfit, created_at, created_by) select 1, gen_random_uuid(), 1, 1, %d, '{%s}', '%s', %d from generate_series(1, %d)"
+	s.run(t, fmt.Sprintf(chose, 1, "expired_before_sale,named_other_lot", "2026-12-27 23:59:59+07", 1, 1)+";"+fmt.Sprintf(chose, 2, "box_day_differs", "2026-12-28 00:00+07", 2, 1)+";"+fmt.Sprintf(chose, 3, "", "2026-12-28 01:00+07", 1, 1)+";"+
+		fmt.Sprintf(chose, 4, "received_after_sale", "2026-12-28 23:59:59+07", 1, 1)+";"+fmt.Sprintf(chose, 5, "received_after_sale", "2026-12-29 00:00+07", 1, 51))
+	now := time.Date(2026, 12, 29, 23, 0, 0, 0, thai)
+	say := func(who viewer, from, to string) string {
+		page := s.forOwner(t, who, now, saleapi.ListForOwnerParams{From: &from, To: &to, Topic: new(saleapi.Discount), StaffId: new(int64(9))})
+		all := fmt.Sprint(page.LotChoices.Count)
+		for _, one := range page.LotChoices.Latest {
+			all += fmt.Sprint(", ", one.StaffId, " ", body(one.StaffName), " ", one.TradeName, " ", body(one.LotNo), " ", one.Qty, one.BaseUnit, " ", one.Unfit)
+		}
+		if strings.Contains(body(page.LotChoices), "7654321") {
+			t.Error("BUY-04/S126 the answer has what the lot cost")
+		}
+		return all
+	}
+	who := body(s.rows(t, "select name from org.staff where id = 1"))
+	first, other, last := ", 1 "+who+" Made-up A null 1เม็ด [expired_before_sale named_other_lot]", ", 2 null Made-up A null 2เม็ด [box_day_differs]", ", 1 "+who+" Made-up A null 4เม็ด [received_after_sale]" // 2 has no role in this shop
+	equal(t, "BUY-04/S124 BUY-04/S126 by the Thai day on which they chose, the last first, and after them what only came after the sale, whatever is filtered", say(manager, "2026-12-27", "2026-12-28"), "3"+other+first+last)
+	equal(t, "BUY-04/S126 one day", say(manager, "2026-12-27", "2026-12-27")+"|"+say(manager, "2026-12-28", "2026-12-28"), "1"+first+"|2"+other+last)
+	own := manager
+	own.onlyOwn = true
+	equal(t, "BUY-04/S126 only what they chose themselves, though they sold all of it", say(own, "2026-12-27", "2026-12-28"), "2"+first+last)
+	equal(t, "BUY-04/S126 another shop", say(viewer{Actor: db.Actor{Shop: 2, Staff: 2}}, "2026-12-27", "2026-12-28"), "0")
+	equal(t, "BUY-04/S127 no more than 50, and how many there are", fmt.Sprint(strings.Count(say(manager, "2026-12-29", "2026-12-29"), ", "), " ", say(manager, "2026-12-29", "2026-12-29")[:2]), "50 51")
+	equal(t, "BUY-04/S127 what one press for a receipt added hides none of the others", fmt.Sprint(strings.HasPrefix(say(manager, "2026-12-27", "2026-12-29"), "54"+other+first+", ")), "true")
+	if next := s.forOwner(t, manager, now, saleapi.ListForOwnerParams{Page: new("1798426800000000.5.3.discount")}); next.LotChoices != nil {
+		t.Error("BUY-04/S127 it is also on the next page")
+	}
+}
+
 func TestTheBillSaysWhatStillWaits(t *testing.T) {
 	s := withClosers(t)
 	s.send(t, 1, event(1), "1", body(bill(1, pieces(1, 3))))
