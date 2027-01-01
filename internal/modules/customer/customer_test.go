@@ -202,7 +202,7 @@ func TestFindCustomers(t *testing.T) {
 	}
 }
 
-// The same as in web/src/features/customer/phone.test.ts.
+// The same as in web/src/local/phone.test.ts.
 func TestOnePhone(t *testing.T) {
 	for typed, want := range map[string]string{
 		"080-000-0000": "0800000000", "+66 80 000 0000": "0800000000", "+66 (0)80 000 0000": "0800000000", "66800000000": "0800000000", "660800000000": "0800000000",
@@ -221,6 +221,10 @@ func TestOnePhone(t *testing.T) {
 		equal(t, "CUS-01/S23 found by "+q, s.finds(t, here, q), want)
 	}
 	equal(t, "CUS-01/S23 as the file shows it", s.changes(t, here, 2, changed(1, "คนใหม่สมมติ", "685000000")), "")
+	nbsp := "\u00a0"
+	equal(t, "CUS-01/S29 pasted with what nobody sees", s.changes(t, here, 2, changed(2, "คนใหม่สมมติ", "685"+nbsp+"000"+nbsp+"000\u200b")), "")
+	equal(t, "CUS-01/S29 it is as it was", rows(t, owner, "select phone from customer.customer where key = '"+key(2).String()+"'"), "685000000")
+	equal(t, "CUS-01/S29 one of Thailand, pasted", s.finds(t, here, "66"+nbsp+"80\u200b"+nbsp+"000"+nbsp+"0000"), "ลูกค้าสมมติ ก 0000")
 	equal(t, "CUS-01/S23 one of Thailand after all", s.changes(t, here, 2, changed(2, "คนใหม่สมมติ", "0685000000")), "")
 	equal(t, "CUS-01/S23 what it was", rows(t, owner, before+" desc"), "2 คนใหม่สมมติ 685000000 1, 2 ลูกค้าสมมติ ข 685000000 1")
 }

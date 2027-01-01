@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import { Dexie } from 'dexie'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { settled, until } from '@/ui/testing'
 import { saleClock } from './clock'
+import { spacing } from './customer-store'
 import { drugSet } from './drug-sample'
 import { forgetter } from './forget'
 import { labelSet, ofProduct } from './label-sample'
@@ -21,10 +23,12 @@ const no = (name: string) => () => { throw new DOMException('', name) }
 
 const nothing = { point: null, sent: [], products: null, sinceWhole: NaN }
 
+/** customers: as labels. */
+const customers = vi.fn<typeof fetch>()
 /** labels: only the tests about them say that it answers. server: all of a set. changes: only what changed, which it does not take unless a test says so, and then all of it is asked for. */
 const [server, drugs, labels, changes] = [vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>()]
 let [last, stops] = [0, [] as (() => void)[]]
-beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); labels.mockReset().mockImplementation(async () => answer({}, 503)); changes.mockReset().mockImplementation(async () => answer({}, 422)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : url.startsWith('/api/sale-set/labels') ? labels : url === '/api/sale-set/changes' ? changes : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); labels.mockReset().mockImplementation(async () => answer({}, 503)); changes.mockReset().mockImplementation(async () => answer({}, 422)); customers.mockReset().mockImplementation(async () => answer({}, 503)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : url.startsWith('/api/sale-set/labels') ? labels : url.startsWith('/api/sale-set/customers') ? customers : url === '/api/sale-set/changes' ? changes : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 /** A tab of this browser. Every one opens the store by itself. */
@@ -123,7 +127,7 @@ test('OFF-01/S54 a device that was revoked forgets, in every tab, and one that s
   await one.see(null, { is: 'revoked', left: null })
   await other.see(null, { is: 'revoked', left: null })
   // server: only which database the bills here are of (origin.ts).
-  expect(await Promise.all(one.db.tables.filter(({ name }) => name !== 'server').map((each) => each.count()))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  expect(await Promise.all(one.db.tables.filter(({ name }) => name !== 'server').map((each) => each.count()))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online')) // the first tab asks as the old device
@@ -552,6 +556,106 @@ test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only whe
   drugs.mockImplementation(gives({ data: null, centralVersion: 9 }))
   await nextRound(its, 11, { ...other, serverTime: '2026-06-15T09:10:00Z' })
   await seeLabels(its, 5, saved)
+})
+/** As the server sends them. All are made up. */
+const customersHere = (more = {}) => ({ shopId: file.set.shopId, deviceId: file.set.deviceId, version: 'c1', serverTime: '2026-06-15T05:00:00Z', customers: [{ key: 'k1', name: 'ลูกค้าสมมติ ก', phone: '0800000001' }], ...more })
+const seeCustomers = (its: ReturnType<typeof tab>, times: number, customerPull: object | undefined) => until(() => expect([customers.mock.calls.length, its.told.at(-1)!.customerPull]).toEqual([times, customerPull]))
+/** So much later, by the clock of this device. */
+const muchLater = (ms: number) => { const at = Date.now() + ms; vi.spyOn(Date, 'now').mockImplementation(() => at) }
+const findHere = (its: ReturnType<typeof tab>) => saleStore(openStore({ name: `p${last}` })).customers.find(its.told.at(-1)!.set!, ['view-customers'], '0001')
+test('CUS-02/S24 the customers come last in each round, with the version that is here, and a revoked device has none', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => { expect(customers).toHaveBeenCalledTimes(0); return answer(labelsHere()) })
+  customers.mockImplementation(async () => { expect(labels).toHaveBeenCalledTimes(1); return answer(customersHere()) })
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  customers.mockImplementation(async () => answer(customersHere({ customers: null, serverTime: '2026-06-15T05:05:00Z' })))
+  muchLater(spacing)
+  await nextRound(its, 6)
+  await seeCustomers(its, 2, saved)
+  expect(customers.mock.calls.map(([url]) => url)).toEqual(['/api/sale-set/customers', '/api/sale-set/customers?have=c1'])
+  expect(await findHere(its)).toEqual({ is: 'searched', customers: [{ key: 'k1', name: 'ลูกค้าสมมติ ก', phoneEnd: '0001' }], isMore: false, asOf: Date.parse('2026-06-15T05:05:00Z') })
+  const { set } = its.told.at(-1)!
+  customers.mockImplementation(async () => revoked())
+  muchLater(spacing)
+  server.mockImplementationOnce(async () => answer(sent(7))).mockImplementation(async () => revoked())
+  online()
+  await its.see(null, { is: 'revoked', left: null })
+  expect(await saleStore(openStore({ name: `p${last}` })).customers.find(set!, ['view-customers'], '0001')).toEqual({ is: 'no_list', because: 'not_come' })
+})
+test.each<[string, () => Promise<Response>, object]>([
+  ['no net', down, { is: 'no_answer' }], ['a server of before', async () => answer({ code: 'not_found' }, 404), { is: 'server_error' }], ['it is asking already', async () => answer({ code: 'sale_set_busy' }, 429), { is: 'busy' }],
+  ['it fails', async () => answer({ code: 'internal' }, 500), { is: 'server_error' }], ['a wrong answer', async () => answer(customersHere({ version: 'c2', customers: [{ key: 'k2' }] })), { is: 'refused', because: 'wrong', where: '.customers.0.name' }],
+  ['a full disk', async () => {
+    const { put } = IDBObjectStore.prototype
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...row) { if (this.name === 'customers') throw new DOMException('', 'QuotaExceededError'); return put.apply(this, row) })
+    return answer(customersHere({ version: 'c2' }))
+  }, { is: 'failed', because: 'no_room', error: 'QuotaExceededError' }],
+])('CUS-02/S25 %s: the rest is as new as ever, and the customers of before can be found', async (_, says, told) => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => answer(labelsHere()))
+  customers.mockImplementation(async () => answer(customersHere()))
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  customers.mockImplementation(says)
+  muchLater(spacing)
+  await nextRound(its, 6)
+  await seeCustomers(its, 2, told)
+  await nextRound(its, 6)
+  expect(customers).toHaveBeenCalledTimes(2) // CUS-02/S34
+  expect([its.now(), its.told.at(-1)!.drugPull, its.told.at(-1)!.labelPull, await labelOf(its), await findHere(its)]).toMatchObject([{ at: 6, pull: saved }, saved, saved, { is: 'known' }, { is: 'searched', customers: [{ key: 'k1' }] }])
+})
+test.each([{ installation: 'two' }, { deviceAddedAt: 60 }])('CUS-02/S28 a server with the same numbers that is another one, or gave them to another device, does not get the customers of before: %o', async (other) => {
+  server.mockImplementation(async () => answer(sent(5, { installation: 'one', deviceAddedAt: 50 })))
+  customers.mockImplementation(async () => answer(customersHere()))
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  customers.mockImplementation(down)
+  muchLater(spacing)
+  await nextRound(its, 6, { installation: 'one', deviceAddedAt: 50 })
+  await seeCustomers(its, 2, { is: 'no_answer' })
+  expect(await its.db.table('customers').count()).toBe(2)
+  await nextRound(its, 7, { installation: 'one', deviceAddedAt: 50, ...other })
+  await seeCustomers(its, 3, { is: 'no_answer' })
+  expect(await its.db.table('customers').count()).toBe(0)
+})
+test('CUS-02/S33 the customers here cannot be read: each round of prices is kept all the same, and then all of them come again', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  customers.mockImplementation(async () => answer(customersHere()))
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  for (const name of ['get', 'getAll', 'openCursor'] as const) {
+    const was = IDBObjectStore.prototype[name] as (...args: unknown[]) => never
+    vi.spyOn(IDBObjectStore.prototype, name).mockImplementation(function (this: IDBObjectStore, ...args: unknown[]) { if (this.name === 'customers') throw new DOMException('', 'UnknownError'); return was.apply(this, args) })
+  }
+  customers.mockImplementation(down)
+  for (const position of [6, 7, 8]) await nextRound(its, position)
+  vi.restoreAllMocks()
+  customers.mockImplementation(async () => answer(customersHere()))
+  await nextRound(its, 9)
+  await until(() => expect(its.told.at(-1)!.customerPull).toEqual(saved))
+  expect([customers.mock.calls.at(-1)![0], await findHere(its)]).toMatchObject(['/api/sale-set/customers', { is: 'searched', customers: [{ key: 'k1' }] }])
+})
+test('CUS-02/S33 nothing comes of the customers here: each round of prices is kept and told all the same', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  customers.mockImplementation(async () => answer(customersHere()))
+  const its = tab()
+  await seeCustomers(its, 1, saved)
+  let free!: () => void
+  const isHeld = its.db.transaction('rw', 'customers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
+  try { for (const position of [6, 7, 8]) await nextRound(its, position) } finally { free(); await isHeld }
+  expect(await findHere(its)).toMatchObject({ is: 'searched' })
+})
+test('CUS-02/S25 the next round of prices does not wait for the customers', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  customers.mockImplementation((_, options) => new Promise((__, fail) => { options!.signal!.addEventListener('abort', () => fail(new DOMException('', 'AbortError'))) }))
+  const its = tab()
+  await until(() => expect(customers).toHaveBeenCalledTimes(1))
+  await nextRound(its, 6)
+  await until(() => expect(customers).toHaveBeenCalledTimes(2))
+  expect(its.told.at(-1)!.customerPull).toBeUndefined()
 })
 test.each<[string, () => Promise<Response>, object]>([
   ['no net', down, { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'labels_busy' }, 429), { is: 'busy' }], ['it fails', async () => answer({ code: 'internal' }, 500), { is: 'server_error' }],

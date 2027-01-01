@@ -102,6 +102,7 @@ export function keepForgetting() {
     if (left !== null) await forget(left)
     if (isOut && !signal.aborted) await askRevoked()
     await prints.sweep()
+    await store.customers.tidy()
   }
   void turn()
   const timer = setInterval(() => void turn(), again)

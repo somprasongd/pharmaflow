@@ -306,6 +306,29 @@ export interface SaleSetChanges {
   goneProducts: number[];
 }
 
+export interface CustomerInSet {
+  key: string;
+  name: string;
+  /**
+     * Only digits. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface CustomerSet {
+  shopId: number;
+  deviceId: number;
+  /** Another one whenever anything in customers is another, and never otherwise */
+  version: string;
+  serverTime: string;
+  /**
+     * All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none
+     * @nullable
+     */
+  customers: CustomerInSet[] | null;
+}
+
 /**
  * unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
  */
@@ -6667,6 +6690,11 @@ export type AcknowledgeShiftBody = {
 
 export type GetDrugSetParams = {
   /** The version that the device keeps. With the same one there is no data in the answer, and with any other text there is */
+  have?: string;
+};
+
+export type GetCustomerSetParams = {
+  /** The version that the device keeps. With the same one there are no customers in the answer, and with any other text there are */
   have?: string;
 };
 

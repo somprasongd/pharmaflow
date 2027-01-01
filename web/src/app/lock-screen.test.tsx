@@ -40,7 +40,7 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (server.sellsDrugs && path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)'), drug, general], [lot(1, 1), lot(10, 10), lot(11, 11)]), ...till, serverTime: Date.now(), productCount: 3, lotCount: 3 } }
   if (server.sellsDrugs && path.startsWith('/api/sale-set/drugs')) return { status: 200, body: drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), ...Object.entries(regulated).map(([id, nameEn]) => made(Number(id), { nameEn }))], products: [1, 10, 11].map((id) => ({ id, ingredientsKnown: id === 1 ? 'none' : 'complete', ingredientIds: id === 1 ? [] : [1], area: id === 1 ? null : 'systemic', isChecked: true })) } }) }
   if (server.hasPicture && path === '/api/sale-set') return { status: 200, body: { ...setOf([{ ...thing(1, 'Demo Alpha (สมมติ)'), pictureId: 70 }], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
-  if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
+  if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)', { labelKey: null })], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
   return path.startsWith('/api/sale-set') ? { status: 422, body: {} } : session ? { status: 200, body: [] } : refuse('locked')
@@ -126,6 +126,13 @@ test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second per
   const ofDevice = /^\/api\/(me$|bills\?|shift-events$|bill-series|sale-set|device$|device\/(lock|events)$)/
   expect(server.asked.filter(({ path }) => !ofDevice.test(path))).toEqual([])
   expect([cart(), text().includes('ใครใช้เครื่องนี้'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual(['45.00', false, true])
+})
+test('CUS-02/S35 whoever unlocked without the server still has the customers and the labels come, once it is back', async () => {
+  await offline()
+  server.asked = []
+  await net(true)
+  for (let i = 0; i < 3; i++) { await press('a'); await pass(31_000) }
+  await shows(() => expect(server.asked.map(({ path }) => path.split('?')[0])).toEqual(expect.arrayContaining(['/api/sale-set/labels', '/api/sale-set/customers'])))
 })
 const isPicture = (path: unknown) => String(path).startsWith('/api/files/')
 test('OFF-01/S412 whoever unlocked without the server loads no picture, also when it is back', async () => {
