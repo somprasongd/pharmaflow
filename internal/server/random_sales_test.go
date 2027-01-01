@@ -325,7 +325,7 @@ func (w *world) backorder(t *till) bool {
 			to = held
 		}
 		its := only(f.lot.fills, func(o *fill) bool { return o.wait == f.wait })
-		id := w.ids(len(its), "select id::text from stock.stock_movement where backorder_id = %d and lot_id = %d and type = 'sale' order by id", f.wait.id, f.lot.id)[slices.Index(its, f)]
+		id := w.ids(len(its), "select m.id::text from stock.stock_movement m where backorder_id = %d and lot_id = %d and type = 'sale' order by m.id", f.wait.id, f.lot.id)[slices.Index(its, f)]
 		w.does(t, "undo fill", "%d of backorder %d from %s", f.canUndo(), f.wait.id, f.lot.no)
 		w.post(t, fmt.Sprintf("backorder-fills/%d/undo", id), text(obj{"staffId": 1, "reason": "สมมติ", "qty": f.canUndo(), "to": []string{"sellable", "quarantined"}[to]}), 200)
 		f.undo(to)
