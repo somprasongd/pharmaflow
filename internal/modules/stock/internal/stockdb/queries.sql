@@ -61,8 +61,8 @@ from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and 
 where b.shop_id = sqlc.arg(shop)::bigint and b.id = sqlc.arg(id);
 
 -- name: OpenBackorders :many
--- What still waits of these lines of bills, first that of which the seller named no lot.
-select b.id, b.ref, b.product_id, o.qty from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
+-- What still waits of these lines of bills, first that of which the seller named no lot: claimed is 0 then.
+select b.id, b.ref, b.product_id, o.qty, coalesce(b.claimed_lot, 0)::bigint as claimed from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) and o.qty > 0 order by b.why <> 'short', b.id;
 
 -- name: WaitingFor :many
