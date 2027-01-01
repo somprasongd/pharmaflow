@@ -281,6 +281,8 @@ var (
 		134: `insert into customer.customer_change (legal_entity_id, customer_id, name, phone, created_by) select 1, id, 'made up before', '0000000002', 1 from customer.customer;`,
 		136: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up' from sale.sale where shop_id = 1 limit 1;
 			insert into sale.sale_customer (shop_id, legal_entity_id, sale_id, role, customer_key) select 1, 1, max(id), r, gen_random_uuid() from sale.sale, unnest('{patient,buyer}'::text[]) r where shop_id = 1 group by r;`,
+		137: `insert into customer.customer (legal_entity_id, key, name, created_shop_id, created_by, updated_by) values (1, gen_random_uuid(), 'made up twice', 1, 1, 1);
+			insert into customer.customer_merge (legal_entity_id, customer_id, into_id, into_version, created_by, undone_at, undone_by) select 1, max(id), min(id), 1, 1, now(), 1 from customer.customer where legal_entity_id = 1;`,
 	}
 )
 

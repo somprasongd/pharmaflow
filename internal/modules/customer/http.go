@@ -2,6 +2,7 @@ package customer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,7 +23,11 @@ func (h handlers) AddCustomer(ctx context.Context, r customerapi.AddCustomerRequ
 }
 
 func (h handlers) ChangeCustomer(ctx context.Context, r customerapi.ChangeCustomerRequestObject) (customerapi.ChangeCustomerResponseObject, error) {
-	return customerapi.ChangeCustomer204Response{}, h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	err := h.s.change(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	if it, isMerged := errors.AsType[mergedInto](err); isMerged {
+		return customerapi.ChangeCustomer409JSONResponse{Code: errMerged.Code, Message: errMerged.Message, MainKey: &it.main}, nil
+	}
+	return customerapi.ChangeCustomer204Response{}, err
 }
 
 func (h handlers) FindCustomers(ctx context.Context, r customerapi.FindCustomersRequestObject) (customerapi.FindCustomersResponseObject, error) {
@@ -33,4 +38,16 @@ func (h handlers) FindCustomers(ctx context.Context, r customerapi.FindCustomers
 func (h handlers) OpenCustomer(ctx context.Context, r customerapi.OpenCustomerRequestObject) (customerapi.OpenCustomerResponseObject, error) {
 	one, err := h.s.open(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true})
 	return customerapi.OpenCustomer200JSONResponse(one), err
+}
+
+func (h handlers) MergeCustomer(ctx context.Context, r customerapi.MergeCustomerRequestObject) (customerapi.MergeCustomerResponseObject, error) {
+	ask, err := h.s.merge(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, *r.Body)
+	if ask.Code != "" {
+		return customerapi.MergeCustomer409JSONResponse(ask), nil
+	}
+	return customerapi.MergeCustomer204Response{}, err
+}
+
+func (h handlers) SplitCustomer(ctx context.Context, r customerapi.SplitCustomerRequestObject) (customerapi.SplitCustomerResponseObject, error) {
+	return customerapi.SplitCustomer204Response{}, h.s.split(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, r.Body.MergeId)
 }

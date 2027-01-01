@@ -27,7 +27,11 @@ import type {
   Customer,
   CustomerAdd,
   CustomerChange,
+  CustomerMerge,
+  CustomerMergeRefused,
+  CustomerNotChanged,
   CustomerSearch,
+  CustomerSplit,
   CustomersFound,
   ProblemResponse
 } from './api.gen.schemas';
@@ -409,15 +413,20 @@ export type changeCustomerResponse204 = {
   status: 204
 }
 
+export type changeCustomerResponse409 = {
+  data: CustomerNotChanged
+  status: 409
+}
+
 export type changeCustomerResponseDefault = {
   data: ProblemResponse
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 204 | 409>
 }
 
 export type changeCustomerResponseSuccess = (changeCustomerResponse204) & {
   headers: Headers;
 };
-export type changeCustomerResponseError = (changeCustomerResponseDefault) & {
+export type changeCustomerResponseError = (changeCustomerResponse409 | changeCustomerResponseDefault) & {
   headers: Headers;
 };
 
@@ -460,7 +469,7 @@ export const changeCustomer = async (key: string,
 
 export const getChangeCustomerMutationKey = () => ['changeCustomer'] as const;
 
-export const getChangeCustomerMutationOptions = <TError = ProblemResponse,
+export const getChangeCustomerMutationOptions = <TError = CustomerNotChanged | ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
 ): UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext> => {
 
@@ -489,14 +498,14 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
     export type ChangeCustomerMutationResult = NonNullable<Awaited<ReturnType<typeof changeCustomer>>>
     export type ChangeCustomerMutationBody = CustomerChange
-    export type ChangeCustomerMutationError = ProblemResponse
+    export type ChangeCustomerMutationError = CustomerNotChanged | ProblemResponse
     export type ChangeCustomerMutationVariables = {key: string;data: CustomerChange}
 
     /**
  * Another file may have the same phone, as with addCustomer
  * @summary Save the name and the phone of a customer as the form shows them. What was there stays in the file
  */
-export const useChangeCustomer = <TError = ProblemResponse,
+export const useChangeCustomer = <TError = CustomerNotChanged | ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeCustomer>>, TError,ChangeCustomerMutationVariables, TContext>, fetch?: RequestInit}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof changeCustomer>>,
@@ -505,4 +514,216 @@ export const useChangeCustomer = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeCustomerMutationOptions(options), queryClient);
+    }
+    export type mergeCustomerResponse204 = {
+  data: void
+  status: 204
+}
+
+export type mergeCustomerResponse409 = {
+  data: CustomerMergeRefused
+  status: 409
+}
+
+export type mergeCustomerResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204 | 409>
+}
+
+export type mergeCustomerResponseSuccess = (mergeCustomerResponse204) & {
+  headers: Headers;
+};
+export type mergeCustomerResponseError = (mergeCustomerResponse409 | mergeCustomerResponseDefault) & {
+  headers: Headers;
+};
+
+export type mergeCustomerResponse = (mergeCustomerResponseSuccess | mergeCustomerResponseError)
+
+export const getMergeCustomerUrl = (key: string,) => {
+
+
+
+
+  return `/api/customers/${key}/merge`
+}
+
+/**
+ * Only for a pharmacist with a licence number, 403 pharmacist_only for others. Send it without seen first: nothing is merged, and 409 confirm_required has both files to compare. Send it again with the seen of that answer. No row of a file or a bill changes, and a till may go on to use the key of this file. 404 customer_not_found when one of the two is not there, as with openCustomer
+ * @summary Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
+ */
+export const mergeCustomer = async (key: string,
+    customerMerge: CustomerMerge, options?: RequestInit): Promise<mergeCustomerResponse> => {
+
+  const res = await fetch(getMergeCustomerUrl(key),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(customerMerge)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: mergeCustomerResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as mergeCustomerResponse
+}
+
+
+
+
+
+export const getMergeCustomerMutationKey = () => ['mergeCustomer'] as const;
+
+export const getMergeCustomerMutationOptions = <TError = CustomerMergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeCustomer>>, TError,MergeCustomerMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof mergeCustomer>>, TError,MergeCustomerMutationVariables, TContext> => {
+
+const mutationKey = getMergeCustomerMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mergeCustomer>>, MergeCustomerMutationVariables> = (props) => {
+          const {key,data} = props ?? {};
+
+          return  mergeCustomer(key,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MergeCustomerMutationResult = NonNullable<Awaited<ReturnType<typeof mergeCustomer>>>
+    export type MergeCustomerMutationBody = CustomerMerge
+    export type MergeCustomerMutationError = CustomerMergeRefused | ProblemResponse
+    export type MergeCustomerMutationVariables = {key: string;data: CustomerMerge}
+
+    /**
+ * Only for a pharmacist with a licence number, 403 pharmacist_only for others. Send it without seen first: nothing is merged, and 409 confirm_required has both files to compare. Send it again with the seen of that answer. No row of a file or a bill changes, and a till may go on to use the key of this file. 404 customer_not_found when one of the two is not there, as with openCustomer
+ * @summary Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
+ */
+export const useMergeCustomer = <TError = CustomerMergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeCustomer>>, TError,MergeCustomerMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof mergeCustomer>>,
+        TError,
+        MergeCustomerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMergeCustomerMutationOptions(options), queryClient);
+    }
+    export type splitCustomerResponse204 = {
+  data: void
+  status: 204
+}
+
+export type splitCustomerResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type splitCustomerResponseSuccess = (splitCustomerResponse204) & {
+  headers: Headers;
+};
+export type splitCustomerResponseError = (splitCustomerResponseDefault) & {
+  headers: Headers;
+};
+
+export type splitCustomerResponse = (splitCustomerResponseSuccess | splitCustomerResponseError)
+
+export const getSplitCustomerUrl = (key: string,) => {
+
+
+
+
+  return `/api/customers/${key}/split`
+}
+
+/**
+ * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found
+ * @summary Say that a file is not of the same customer as the one that it was merged into
+ * @param key Of the file that was merged
+ */
+export const splitCustomer = async (key: string,
+    customerSplit: CustomerSplit, options?: RequestInit): Promise<splitCustomerResponse> => {
+
+  const res = await fetch(getSplitCustomerUrl(key),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(customerSplit)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: splitCustomerResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as splitCustomerResponse
+}
+
+
+
+
+
+export const getSplitCustomerMutationKey = () => ['splitCustomer'] as const;
+
+export const getSplitCustomerMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof splitCustomer>>, TError,SplitCustomerMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof splitCustomer>>, TError,SplitCustomerMutationVariables, TContext> => {
+
+const mutationKey = getSplitCustomerMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof splitCustomer>>, SplitCustomerMutationVariables> = (props) => {
+          const {key,data} = props ?? {};
+
+          return  splitCustomer(key,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SplitCustomerMutationResult = NonNullable<Awaited<ReturnType<typeof splitCustomer>>>
+    export type SplitCustomerMutationBody = CustomerSplit
+    export type SplitCustomerMutationError = ProblemResponse
+    export type SplitCustomerMutationVariables = {
+/** Of the file that was merged */
+key: string;data: CustomerSplit}
+
+    /**
+ * For whom mergeCustomer is. Each file is as it was. What somebody changed since, and the bills with the key of the main file, stay with that one: see mainChanged before. 404 merge_not_found
+ * @summary Say that a file is not of the same customer as the one that it was merged into
+ */
+export const useSplitCustomer = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof splitCustomer>>, TError,SplitCustomerMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof splitCustomer>>,
+        TError,
+        SplitCustomerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSplitCustomerMutationOptions(options), queryClient);
     }
