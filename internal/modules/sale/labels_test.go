@@ -263,7 +263,9 @@ func TestWhoSeesForWhomALabelWas(t *testing.T) {
 func TestPrintedNextToNow(t *testing.T) {
 	inUse := map[int64]label.InUse{
 		1: {Texts: map[string]map[string]string{"L1": {"dose": "หนึ่ง", "warning": "สอง"}, "L2": {}}},
-		2: {Texts: map[string]map[string]string{"L1": {}, "L2": {}}, Chosen: []string{"L2"}},
+		2: {Texts: map[string]map[string]string{"L1": {}, "L2": {}}, Chosen: []label.Chosen{{Code: "L2", For: "any"}}},
+		4: {Texts: map[string]map[string]string{"L1": {}, "L2": {}}, Chosen: []label.Chosen{{Code: "L2", For: "any"}}, IsToChooseAgain: true},
+		5: {Texts: map[string]map[string]string{"L1": {}, "L2": {}}, Chosen: []label.Chosen{{Code: "L2", For: "child"}}},
 	}
 	of := func(product int64, code string, dose, warning *string, edited ...string) saledb.PrintedLabelsOfRow {
 		return saledb.PrintedLabelsOfRow{ProductID: &product, LabelCode: &code, Dose: dose, Warning: warning, Edited: edited}
@@ -284,12 +286,20 @@ func TestPrintedNextToNow(t *testing.T) {
 		"no label of it now":     {of(1, "L9", nil, nil), saleapi.LabelGone},
 		"another one was chosen": {of(2, "L1", nil, nil), saleapi.LabelNotChosen},
 		"the chosen one":         {of(2, "L2", nil, nil), saleapi.LabelSame},
+		"to choose again":        {of(4, "L1", nil, nil), saleapi.LabelToChoose},
+		"again, and gone":        {of(4, "L9", nil, nil), saleapi.LabelGone},
+		"another for a child":    {of(5, "L1", nil, nil), saleapi.LabelSame},
 		"not sold now":           {of(3, "L1", nil, nil), saleapi.LabelNowUnknown},
 		"somebody wrote all":     {alone, saleapi.LabelNowUnknown},
 		"of no line of the bill": {stray, saleapi.LabelNowUnknown},
 	} {
-		if got := nowOf(c.its, inUse); got != c.want {
+		if got := nowOf(c.its, nil, inUse); got != c.want {
 			t.Errorf("LBL-04/S36 %s: %s, want %s", what, got, c.want)
+		}
+	}
+	for months, want := range map[int32]saleapi.LabelNow{30: saleapi.LabelNotChosen, 300: saleapi.LabelSame} {
+		if got := nowOf(of(5, "L1", nil, nil), &saleapi.LabelPerson{Months: &months}, inUse); got != want {
+			t.Errorf("LBL-04/S36 of %d months, when one for children was chosen: %s, want %s", months, got, want)
 		}
 	}
 

@@ -11,7 +11,7 @@ import { Notice } from '@/ui/notice'
 import { openPrint } from '@/ui/print'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { receiptOf, type NoReceipt, type Receipt } from './receipt-words'
-import { useStray } from './use-scans'
+import { useStray } from '@/ui/scan'
 
 // The receipt of a bill that is still on this device, on the screen and on paper, through the page to print on of the browser (test/scenarios/BIL-02.md).
 

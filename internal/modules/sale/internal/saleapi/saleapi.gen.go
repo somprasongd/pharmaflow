@@ -193,6 +193,7 @@ const (
 	LabelNowUnknown LabelNow = "unknown"
 	LabelReworded   LabelNow = "changed"
 	LabelSame       LabelNow = "same"
+	LabelToChoose   LabelNow = "to_choose"
 )
 
 // Valid indicates whether the value is a known member of the LabelNow enum.
@@ -207,6 +208,8 @@ func (e LabelNow) Valid() bool {
 	case LabelReworded:
 		return true
 	case LabelSame:
+		return true
+	case LabelToChoose:
 		return true
 	default:
 		return false
@@ -1237,7 +1240,7 @@ type KeptSet struct {
 // LabelLineField defines model for LabelLineField.
 type LabelLineField string
 
-// LabelNow What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. not_chosen: the shop chose others for the product. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
+// LabelNow What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. to_choose: the product or a label of it changed since somebody chose, so the shop has to choose again. not_chosen: the shop chose another one for somebody like the one it was for. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
 type LabelNow string
 
 // LabelPerson For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden

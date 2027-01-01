@@ -1,5 +1,5 @@
 import { Printer, X } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { KeptBill } from '@/local/bill'
 import { printKept, spotsOf, type Print, type Spot } from '@/local/label-print'
@@ -23,7 +23,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { ageOf, mostWithMonths } from './history-dialog'
 import { codeWords, hasCode } from './history-words'
 import { asksAge, choicesOf, drugsIn, textsOf, type Texts, type ToLabel } from './label-choice'
-import { useStray } from './use-scans'
+import { useStray } from '@/ui/scan'
 import { WarningPicker } from './warning-picker'
 
 // The labels of a bill that was sold, on the screen and on paper, through the page to print on of the browser (test/scenarios/LBL-01.md). Also of a cart before the payment (cart-labels.tsx). What is typed
@@ -88,14 +88,6 @@ export function LabelDialog({ bill, set, now, by, taker, labels: ofCart, onDraft
   const { labels, signers = [], oldSince, toTick = null } = read ?? {}
   /** The drug and label that somebody chooses warnings for, and for whom. With another one, or after the answers went (LBL-01/S38), what was ticked goes too. */
   const [picking, setPicking] = useState<{ key: string; person: string }>()
-  // Measured again with the letters that it is printed in: until they are here, others stand there.
-  const [, redraw] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    const { fonts } = document as Partial<Document>
-    fonts?.addEventListener('loadingdone', redraw)
-    return () => fonts?.removeEventListener('loadingdone', redraw)
-  }, [])
-
   const [alone, setAlone] = useState(ofCart?.draft ?? untouched)
   const draft = onDraft ? (ofCart?.draft ?? untouched) : alone
   const write = (its: Partial<LabelDraft>) => (onDraft ?? setAlone)({ ...draft, ...its })

@@ -1765,7 +1765,7 @@ export interface PrintedLabel {
 }
 
 /**
- * What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. not_chosen: the shop chose others for the product. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
+ * What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. to_choose: the product or a label of it changed since somebody chose, so the shop has to choose again. not_chosen: the shop chose another one for somebody like the one it was for. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
  */
 export type LabelNow = typeof LabelNow[keyof typeof LabelNow];
 
@@ -1773,6 +1773,7 @@ export type LabelNow = typeof LabelNow[keyof typeof LabelNow];
 export const LabelNow = {
   LabelSame: 'same',
   LabelReworded: 'changed',
+  LabelToChoose: 'to_choose',
   LabelNotChosen: 'not_chosen',
   LabelGone: 'gone',
   LabelNowUnknown: 'unknown',

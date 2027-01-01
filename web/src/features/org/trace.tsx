@@ -99,8 +99,8 @@ function Row({ row: { change, kind, label, name, fields }, rights }: { row: Trac
 function valuesOf({ type, isKept, before, after }: TraceField, change: string, rights: RightInfo[]) {
   if (!isKept) return 'เปลี่ยนแล้ว แต่ไม่แสดงค่า'
   const [was, is] = [before, after].map((value) => inWords(type, value, rights))
-  // What was added was nothing before, and what is gone is nothing now.
-  return change === 'insert' ? is : change === 'delete' ? was : `${was} → ${is}`
+  // What was added was nothing before, and what is gone is nothing now. Neither was what only happened.
+  return change === 'insert' || (change === 'event' && before === null) ? is : change === 'delete' ? was : `${was} → ${is}`
 }
 
 /** A code that has no words here stays as it is. */

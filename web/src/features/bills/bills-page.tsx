@@ -35,6 +35,8 @@ type BillsPageProps = OfProducts & {
   mayRefund: boolean
   /** Who may sell may also print a label again. */
   maySell?: boolean
+  /** For whom a printed label was: gone from the screen with the right to see it. */
+  seesPeople?: boolean
   /** Whoever is here. Nobody can give money back without it. */
   giver: Giver | undefined
   /** Only these may ask for the lists of devices and people. */
@@ -43,7 +45,7 @@ type BillsPageProps = OfProducts & {
 }
 
 /** The bills of this shop, the newest first (docs/design/03-screens-permissions.md section 3). */
-export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, giver: who, mayManage, onQueue, sameAs, onProduct }: BillsPageProps) {
+export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, seesPeople = false, giver: who, mayManage, onQueue, sameAs, onProduct }: BillsPageProps) {
   const giver = mayRefund ? who : undefined
   const returns = useReturns(!!giver)
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField()
@@ -56,7 +58,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySe
   /** The bill that was opened from the list, which is what the browser goes back to. */
   const opened = useRef<string>(undefined)
   const guard = useScanGuard()
-  const rights = `${seesCosts} ${mayRefund}`
+  const rights = `${seesCosts} ${mayRefund} ${seesPeople}`
   /** The rights with which the server refused. With others it is asked again. */
   const [refused, setRefused] = useState<string>()
 

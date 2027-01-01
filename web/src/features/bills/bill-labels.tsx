@@ -6,7 +6,7 @@ import type { BillLabels as Labels, LabelNow, LabelPrint, PrintedLabel } from '@
 import { getBillLabels, getGetBillLabelsQueryKey, getGetKeptLabelsQueryKey, getKeptLabels } from '@/api/sale'
 import { printKept } from '@/local/label-print'
 import { fieldWords } from '@/local/label-words'
-import { inTime, loaded, tooLong } from '@/ui/answers'
+import { inTime, loaded, problemOf, tooLong } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
@@ -16,7 +16,7 @@ import { Part } from '@/ui/part'
 import { openPrint } from '@/ui/print'
 import type { Giver } from '@/ui/return-told'
 import { called } from '@/ui/said'
-import { hasCode } from '@/ui/scan'
+import { hasCode, useStray } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 
 // The labels that were printed for a bill, as they were, and one of them on paper again (test/scenarios/LBL-04.md, from S32 on). Whoever sees a name is in the trace, so nothing is asked for before somebody presses.
@@ -33,7 +33,7 @@ const checkWords: Record<string, string> = {
   staff_no_right: 'คนที่พิมพ์ไม่มีสิทธิ์ขายตอนนั้น',
   bill_other: 'มีเนื้อหามากกว่าหนึ่งแบบมาด้วยเลขภายในเดียวกับบิลนี้ ฉลากอาจเป็นของรายการในอีกแบบ',
 }
-const nowWords: Partial<Record<LabelNow, string>> = { changed: 'ฉลากที่ร้านใช้ตอนนี้ข้อความไม่เหมือนดวงนี้', not_chosen: 'ตอนนี้ร้านเลือกฉลากอื่นให้ยานี้', gone: 'ฉลากต้นทางของดวงนี้ไม่ใช้กับยานี้แล้ว' }
+const nowWords: Partial<Record<LabelNow, string>> = { changed: 'ฉลากที่ร้านใช้ตอนนี้ข้อความไม่เหมือนดวงนี้', to_choose: 'ข้อมูลยาหรือฉลากที่ร้านใช้เปลี่ยนไป ร้านต้องเลือกฉลากของยานี้ใหม่', not_chosen: 'ตอนนี้ร้านเลือกฉลากอื่นให้ยานี้', gone: 'ฉลากต้นทางของดวงนี้ไม่ใช้กับยานี้แล้ว' }
 const typedName = (typed: string) => (hasCode(typed) ? 'มีเลขเหมือน Barcode จึงไม่ใช้เป็นชื่อ' : tooLong(typed, 100))
 const ageOf = ({ years, months }: { years: number | null; months: number | null }) => [years !== null && `${years} ปี`, months !== null && `${months} เดือน`].filter(Boolean).join(' ')
 const whom = ({ person, isPersonHidden, isPersonRemoved }: LabelPrint) =>
@@ -88,12 +88,13 @@ export function BillLabels({ of, rights, printer }: Props) {
     })
     if (!isWithBill) setTold((was) => was && { ...was, isUnkept: true })
   }
+  const isStray = useStray()
   return (
     <Part title="ฉลากที่พิมพ์ไว้">
-      <div ref={box} tabIndex={-1} className="flex flex-col gap-4 wrap-anywhere">
+      <div ref={box} tabIndex={-1} onKeyDown={(event) => { if (isStray(event) && event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }} className="flex flex-col gap-4 wrap-anywhere">
         {!isOpen && <><p className="text-sm">การเปิดดูชื่อหรืออายุผู้รับยาลงร่องรอยไว้ว่าใครเปิด</p><div><Button variant="outline" onClick={() => { box.current?.focus(); setOpen(true) }}>เปิดดูฉลากที่พิมพ์ไว้</Button></div></>}
         {isOpen && !data && !error && <p role="status">กำลังโหลด…</p>}
-        {error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดฉลากที่พิมพ์ไว้ไม่ได้ ฉลากเก็บอยู่ที่เซิร์ฟเวอร์ จึงต้องต่อเซิร์ฟเวอร์ให้ได้ก่อน</Notice>}
+        {error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดฉลากที่พิมพ์ไว้ไม่ได้{!problemOf(error).code && ' ฉลากเก็บอยู่ที่เซิร์ฟเวอร์ จึงต้องต่อเซิร์ฟเวอร์ให้ได้ก่อน'}</Notice>}
         {data?.prints.length === 0 && <p>เซิร์ฟเวอร์ไม่มีฉลากของบิลนี้ แต่อาจเคยพิมพ์ เช่น เครื่องที่พิมพ์ยังไม่ได้ส่งมา หรือเก็บไว้ไม่ได้ตอนพิมพ์</p>}
         {data?.isVoid && data.prints.length > 0 && <Notice kind="warn" title="บิลนี้ถูกยกเลิกแล้ว">ดูให้แน่ก่อนพิมพ์ซ้ำ ว่ายังต้องใช้ฉลากนี้</Notice>}
         {data?.prints.map((p, i) => <OnePrint key={i} n={i + 1} its={p} returned={data.returnedLines} isBusy={isBusy} told={told} onTyped={onTyped} onAgain={printer && 'bill' in of ? again : undefined} />)}

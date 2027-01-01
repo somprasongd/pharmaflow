@@ -14,7 +14,7 @@ import { saleStore, type Asked } from '@/local/sale-store'
 import { seriesStore, type AskedSeries } from '@/local/series-store'
 import { openStore } from '@/local/store'
 import { price, setOf, thing } from '@/samples/sale'
-import { choose, click, find, mount, settled, until } from '@/ui/testing'
+import { choose, click, find, mount, press, scan, settled, until } from '@/ui/testing'
 
 // The labels of an old bill, with the store of the program and a server that is made up, as is every name, text and number.
 const noon = Date.parse('2026-12-01T12:00:00+07:00')
@@ -90,6 +90,55 @@ test('LBL-04/S32 none is not that none was printed, and without the server it sa
   status = 200
   await push('ลองใหม่')
   await shows('เซิร์ฟเวอร์ไม่มีฉลากของบิลนี้ แต่อาจเคยพิมพ์')
+})
+
+test.each([403, 404])('LBL-04/S32 refused with %i, it says so and not to connect to the server', async (code) => {
+  status = code
+  await open()
+  await shows('สมมติว่าไม่ว่างเปิดฉลากที่พิมพ์ไว้ไม่ได้')
+  expect(text()).not.toContain('ต้องต่อเซิร์ฟเวอร์')
+})
+
+const bills = (seesPeople: boolean) => <BillsPage title="บิล" search="?bill=5" onSearch={() => {}} seesCosts={false} mayRefund={false} seesPeople={seesPeople} giver={undefined} mayManage={false} onQueue={() => {}} />
+const waiting = (seesPeople: boolean) => <BillQueue title="คิว" seesCosts={false} seesPeople={seesPeople} />
+test.each([['of a bill', bills], ['from the queue', waiting]])('LBL-04/S33 the name and the age %s go from the screen with the right to see them', async (_, page) => {
+  queue = [entry({ billId: 5, no: 'RX-5', kept: [came('other_content')] })]
+  const client = new QueryClient()
+  const show = await mount(<QueryClientProvider client={client}>{page(true)}</QueryClientProvider>)
+  if (page === waiting) {
+    await shows('ดูรายการ')
+    await click(document.querySelector<HTMLElement>('li button')!)
+  }
+  await shows(look)
+  await push(look)
+  await shows('ผู้รับยา สมมติ ผู้รับยา · อายุ 5 ปี 6 เดือน')
+  status = 0 // nothing that is asked for now comes
+  await show(<QueryClientProvider client={client}>{page(false)}</QueryClientProvider>)
+  expect(text()).not.toMatch(/สมมติ ผู้รับยา|5 ปี/)
+})
+
+test('LBL-04/S34 a label that is too long is measured again when its letters are here', async () => {
+  const fonts = new EventTarget()
+  Object.defineProperty(document, 'fonts', { value: fonts, configurable: true })
+  const high = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1)
+  onTestFinished(() => { high.mockRestore(); Reflect.deleteProperty(document, 'fonts') })
+  await open()
+  await shows('ข้อความยาวเกินดวง')
+  high.mockReturnValue(0)
+  await act(async () => { fonts.dispatchEvent(new Event('loadingdone')) })
+  expect(text()).not.toContain('ข้อความยาวเกินดวง')
+})
+
+test('LBL-04/S34 a slow scanner prints nothing, and a person who presses Enter does', async () => {
+  await open()
+  await shows('ครั้งที่ 1')
+  find(`[aria-label="${again}"]`).focus()
+  for (const key of [...'2000000000022', 'Enter']) await press(key, { after: 120 })
+  await scan('2000000000022')
+  await act(settled)
+  expect(paper).not.toHaveBeenCalled()
+  await press('Enter', { after: 600 })
+  await until(() => { expect(paper).toHaveBeenCalledOnce() })
 })
 
 test('LBL-04/S33 a name that is hidden, one that was removed and none are three things', async () => {
@@ -193,12 +242,13 @@ test('LBL-04/S41 LBL-04/S34 while this device sends, what a browser refused to p
 test.each<[string, Partial<BillLabels>, string]>([
   ['LBL-04/S35 the bill was cancelled', { isVoid: true }, 'บิลนี้ถูกยกเลิกแล้ว'], ['LBL-04/S35 something of the line came back', { returnedLines: [1] }, 'รายการนี้มีของคืนแล้ว'],
   ['LBL-04/S36 it says something else now', { prints: [printed({ now: ['changed'] })] }, 'ฉลากที่ร้านใช้ตอนนี้ข้อความไม่เหมือนดวงนี้'], ['LBL-04/S36 the shop chose another', { prints: [printed({ now: ['not_chosen'] })] }, 'ตอนนี้ร้านเลือกฉลากอื่นให้ยานี้'],
+  ['LBL-04/S36 the shop has to choose again', { prints: [printed({ now: ['to_choose'] })] }, 'ข้อมูลยาหรือฉลากที่ร้านใช้เปลี่ยนไป ร้านต้องเลือกฉลากของยานี้ใหม่'],
   ['LBL-04/S36 it is not used any more', { prints: [printed({ now: ['gone'] })] }, 'ฉลากต้นทางของดวงนี้ไม่ใช้กับยานี้แล้ว'], ['LBL-04/S36 nobody can tell', { prints: [printed({ now: ['unknown'] })] }, 'เทียบกับฉลากที่ร้านใช้ตอนนี้ไม่ได้'],
 ])('%s: it warns and prints the same', async (_, more, words) => {
   its = { ...its, returnedLines: [2], ...more }
   await open()
   await shows(words)
-  expect(['บิลนี้ถูกยกเลิกแล้ว', 'รายการนี้มีของคืนแล้ว', 'ฉลากที่ร้านใช้ตอนนี้ข้อความ', 'ตอนนี้ร้านเลือก', 'ฉลากต้นทาง', 'เทียบกับฉลาก'].filter((each) => text().includes(each))).toHaveLength(1)
+  expect(['บิลนี้ถูกยกเลิกแล้ว', 'รายการนี้มีของคืนแล้ว', 'ฉลากที่ร้านใช้ตอนนี้ข้อความ', 'ตอนนี้ร้านเลือก', 'ต้องเลือกฉลาก', 'ฉลากต้นทาง', 'เทียบกับฉลาก'].filter((each) => text().includes(each))).toHaveLength(1)
   await push(again)
   expect(paper.mock.calls[0]![0]).toContain('ขนาดสมมติ')
 })
