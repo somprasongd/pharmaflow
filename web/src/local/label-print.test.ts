@@ -621,7 +621,9 @@ test.each([false, true])('LBL-04/S43 LBL-04/S27 when that payment sold nothing i
   const { its, page, name, print, payLate, told } = await onScreen(1)
   await print(null)
   const end = await payLate()
+  const mend = stuck('printed')
   await name('ก สมมติ')
+  mend()
   if (isOther) { await name('ข สมมติ'); await print('ข สมมติ') }
   await end('back')
   const bill = await page.sell(its.cart, its.bills)
@@ -664,16 +666,26 @@ test('LBL-04/S44 LBL-04/S26 goods that go on as another bill take along what was
   expect([has(), await told()]).toEqual([[`${uuid(9)} ก สมมติ`], []])
 })
 
-test.each(['sold', 'thrown away'])('LBL-04/S45 a label of a bill that waits longer than a day says nothing any more, and then it is %s', async (how) => {
-  const { its, page, print, told } = await onScreen(1)
+const asked = (cart: Cart): Cart => ({ ...cart, answers: { ...cart.answers, age: { is: 'yes', years: 5, months: null } }, changedAt: Date.now() })
+const nothingOfThem = async (page: { rows: () => Promise<unknown[]> }) => expect(JSON.stringify(await page.rows())).not.toMatch(/ก สมมติ|years/)
+
+test.each(['sold', 'thrown away'].flatMap((how) => [false, true].flatMap((isAsked) => [false, true].map((loads) => ({ how, isAsked, loads })))))('LBL-04/S45 LBL-04/S47 a label of a bill that waits longer than a day says nothing any more, and then it is $how: answered $isAsked, loaded again $loads', async ({ how, isAsked, loads }) => {
+  const { its, page, load, show, name, print, payLate, told } = await onScreen(1)
+  if (isAsked) show(asked(its.cart))
+  await name('ก สมมติ')
   await print('ก สมมติ')
   expect(await its.bills.move({ cart: its.cart, names: new Map() }, null, 3, noon, page.kept.products, uuid(2))).toBeNull()
   await pass(24 * hour + 1)
+  if (loads) await load()
+  its.bills.ageWaiting({ ...page.around(), answersHours: 24 })
   expect([await told(), await told()]).toEqual([[], []])
   expect((await page.rows()).map(({ print: words, text }) => [words, text])).toEqual([[undefined, undefined]])
   if (how === 'sold') {
     expect(await its.bills.move({ cart: page.cartOf(uuid(2)), names: new Map() }, its.cart.id, 3, noon, page.kept.products, uuid(2))).toBeNull()
-    const bill = await page.sell((its.bills.of(page.kept) as { cart: Cart }).cart, its.bills)
+    show(withoutOldAnswers((its.bills.of(page.kept) as { cart: Cart }).cart, { ...page.around(), answersHours: 24 }))
+    await name('ก สมมติ')
+    await (await payLate())('back')
+    const bill = await page.sell(its.cart, its.bills)
     await page.mark(bill.id)
     start()
     await pass(1000)
@@ -685,28 +697,6 @@ test.each(['sold', 'thrown away'])('LBL-04/S45 a label of a bill that waits long
   }
 })
 
-const asked = (cart: Cart): Cart => ({ ...cart, answers: { ...cart.answers, age: { is: 'yes', years: 5, months: null } }, changedAt: Date.now() })
-const nothingOfThem = async (page: { rows: () => Promise<unknown[]> }) => expect(JSON.stringify(await page.rows())).not.toMatch(/ก สมมติ|years/)
-
-test.each([[false, false], [false, true], [true, false], [true, true]])('LBL-04/S47 a label of a bill that waited longer than a day is told once that is sold to the same person: answered %s, loaded again %s', async (isAsked, loads) => {
-  const { its, page, load, show, name, print, payLate, told } = await onScreen(1)
-  if (isAsked) show(asked(its.cart))
-  await name('ก สมมติ')
-  await print('ก สมมติ')
-  expect(await its.bills.move({ cart: its.cart, names: new Map() }, null, 3, noon, page.kept.products, uuid(2))).toBeNull()
-  await pass(24 * hour + 1)
-  if (loads) await load()
-  its.bills.ageWaiting({ ...page.around(), answersHours: 24 })
-  await told()
-  await nothingOfThem(page)
-  expect(await its.bills.move({ cart: page.cartOf(uuid(2)), names: new Map() }, its.cart.id, 3, noon, page.kept.products, uuid(2))).toBeNull()
-  show(withoutOldAnswers((its.bills.of(page.kept) as { cart: Cart }).cart, { ...page.around(), answersHours: 24 }))
-  await name('ก สมมติ')
-  await (await payLate())('back')
-  const bill = await page.sell(its.cart, its.bills)
-  expect([await told(), await page.prints.toSend()]).toEqual([[bill.no], []])
-})
-
 const ends = ['another name', 'cleared', 'loaded again and another name'] as const
 test.each(ends.flatMap((way) => [false, true].flatMap((isAsked) => ([null, 'sold', 'back'] as const).map((paid) => ({ way, isAsked, paid })))))('LBL-04/S48 LBL-04/S27 $way, answered: $isAsked, a payment that began before: $paid: a label of before is told only when that sold', async ({ way, isAsked, paid }) => {
   const { its, page, load, show, name, print, payLate, told } = await onScreen(1)
@@ -716,11 +706,11 @@ test.each(ends.flatMap((way) => [false, true].flatMap((isAsked) => ([null, 'sold
   await name('ก สมมติ')
   await print('ก สมมติ')
   if (way === ends[2]) { await load(); its.bills.see() } // it says itself that it was sold
-  if (way === 'cleared') show({ ...its.cart, lines: [] })
-  else await name('ข สมมติ')
-  await settled()
+  if (way === 'cleared') { show({ ...its.cart, lines: [] }); await settled() } else await name('ข สมมติ')
   if (way !== ends[2]) await nothingOfThem(page)
+  const again = way === ends[0] && paid === 'back' && await payLate()
   const first = end ? await end(paid) : undefined
+  if (again) await again('back')
   if (paid !== 'sold') { if (way === 'cleared') show(page.cartOf(uuid(1), 2)); await page.sell(its.cart, its.bills) }
   show({ ...its.cart, lines: [] })
   await settled()
@@ -728,27 +718,28 @@ test.each(ends.flatMap((way) => [false, true].flatMap((isAsked) => ([null, 'sold
   await nothingOfThem(page)
 })
 
-test('LBL-04/S49 printed for nobody, and two were named with the page loaded again between: nobody knows whose it is, so it is not sent, and told', async () => {
+test('LBL-04/S49 printed for nobody and named again after the page was loaded again: nobody knows whose it is, so only what says it is sent, and somebody is told', async () => {
   const { its, page, load, show, name, print, told } = await onScreen(1)
-  await print(null)
+  for (const who of [null, 'ก สมมติ']) await print(who)
   await name('ก สมมติ')
   await load()
   show((its.bills.of(page.kept) as { cart: Cart }).cart)
-  await name('ข สมมติ')
+  await name('ก สมมติ')
   const bill = await page.sell(its.cart, its.bills)
-  expect([await told(), await page.prints.toSend()]).toEqual([[bill.no], []])
+  await page.mark(bill.id)
+  expect([await told(), ((await page.prints.toSend()) as object[]).length]).toEqual([[bill.no], 1])
 })
 
-test('LBL-04/S46 a bill is counted once also when its label could not be deleted at first', async () => {
-  const page = await ready()
-  await page.ofBill(await page.sell(page.cartOf(uuid(1), 1)))
-  const mend = stuck('printed')
-  const other = setOf({ installation: 'two' })
-  for (let i = 0; i < 2; i++) expect(await page.sale.take(other, (await page.sale.asking()) as Asked)).toMatchObject({ is: 'failed' })
-  mend()
-  expect(localStorage.getItem(lostLabels)).toBeNull()
-  await page.pull({ installation: 'two' })
-  expect([(await page.rows()).length, localStorage.getItem(lostLabels)]).toEqual([0, '1'])
+test('LBL-04/S40 what was answered is too old while a payment is open: what was printed before goes with the bill of that', async () => {
+  const { its, page, show, print, payLate, told } = await onScreen(1)
+  its.bills.ageWaiting({ ...page.around(), answersHours: 4 })
+  show(asked({ ...its.cart, receiver: 'ก สมมติ' }))
+  await print('ก สมมติ')
+  const end = await payLate()
+  await pass(5 * hour)
+  show(addProduct(its.cart, page.around(), 2, 2).cart)
+  await page.mark((await end('sold'))!.id)
+  expect([await told(), ((await page.prints.toSend()) as object[]).length]).toEqual([[], 1])
 })
 
 test.each([['signed out', null], ['another device', { deviceId: 8 }], ['another installation', { installation: 'two' }]])('LBL-04/S46 each bill that was sold and whose label the server does not have is counted once: %s', async (_, other) => {
@@ -765,6 +756,11 @@ test.each([['signed out', null], ['another device', { deviceId: 8 }], ['another 
   await page.pull({}) // as it does all day
   expect(localStorage.getItem(lostLabels)).toBeNull()
   await page.ofCart(page.cartOf(uuid(5), 1))
+  if (other && 'installation' in other) {
+    const mend = stuck('printed')
+    expect([await page.sale.take(setOf(other), (await page.sale.asking()) as Asked), localStorage.getItem(lostLabels)]).toMatchObject([{ is: 'failed' }, null])
+    mend()
+  }
   if (other) await page.pull(other)
   else await page.sale.belongTo(null)
   expect([(await page.rows()).length, localStorage.getItem(lostLabels)]).toEqual([0, '2'])

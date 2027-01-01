@@ -112,25 +112,21 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
     release: (ids) => inOne('rw', [printed], () => change(ids, (r) => { delete r.isOpening; delete r.why; delete r.refusedAt; delete r.isSeen })),
     undo: (ids) => inOne('rw', [printed], () => printed.bulkDelete([...ids])),
     async settle(bill, rounds, how) {
-      const named = typeof how === 'object' ? how : undefined
-      const marked = how !== 'same' && await inOne('rw', [printed, bills], async () => {
-        const isSold = !!(await bills.get(bill))
-        await printed.where('bill').equals(bill).modify((r) => {
-          if (!named) { if (how) r.isLate = true; else delete r.isLate; return }
-          const its = r.print?.sheet.person?.name
-          if (r.text || r.round !== named.from || (its && its !== named.name.trim())) return
-          // For nobody, and somebody was named since. Only after the page was loaded again that is not known here any more.
-          if (r.was && !its && !isSold) { delete r.print; r.isLate = true }
-          (r.was ??= []).push(named.from)
-          r.round = named.to
-        })
-      })
+      const marked = how !== 'same' && await inOne('rw', [printed], () => printed.where('bill').equals(bill).modify((r) => {
+        if (typeof how !== 'object') { if (how) r.isLate = true; else delete r.isLate; return }
+        const its = r.print?.sheet.person?.name
+        if (r.text || r.round !== how.from || (its && its !== how.name.trim())) return
+        // For nobody, and somebody was named since. That is not known here any more once the page was loaded again.
+        if (r.was && !its) delete r.print
+        r.was = [...(r.was ?? []), how.from]
+        r.round = how.to
+      }))
       // A payment that did not end may still sell it.
       return isFailed(marked) ? marked : dropUnsold((r) => r.bill === bill && !rounds().some((its) => isOfRound(r, its)), (r) => !!r.isLate || rounds().length > 1)
     },
     renumber: (bill, next) => inOne('rw', [printed, bills], async () => {
       const sold = await bills.get(bill)
-      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && (!r.print || isOfRound(r, sold.round)))).modify({ bill: next })
+      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && isOfRound(r, sold.round))).modify({ bill: next })
     }),
     async sweep() {
       await dropUnsold((r) => isOld(r.keptAt))
