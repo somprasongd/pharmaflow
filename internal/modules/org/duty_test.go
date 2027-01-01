@@ -215,6 +215,30 @@ func TestOnePINForADutyAndABill(t *testing.T) {
 	}
 }
 
+func TestTwoEventsOfOnePINStillCount(t *testing.T) {
+	s, owner, at, token := pharmacy(t)
+	key, till, now := offline(t, s, at[1]).Key, device(t, s, token), time.Now()
+	exec(t, owner, `insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, created_by, created_at) values (1, 2, 'in_charge', org.today() - 5, 1, now() - interval '1 day')`)
+	if got := sends(t, s, till, approved(t, key, till.Device, pharm, 1, goodPIN, made), onDuty(t, key, till.Device, pharm, 2, now.Add(-time.Hour), goodPIN)); got != "ok ok" {
+		t.Errorf("SYS-04/S77 it hears %s", got)
+	}
+	if got := approvals(t, s, at[1], till.Device, eventOf(1), eventOf(2)); got != "2 right false made 03:00" {
+		t.Errorf("SYS-04/S77 only the approval approves: %s", got)
+	}
+	if got := rows(t, owner, dutiesNow); got != "1 right, 2 right" {
+		t.Errorf("SYS-04/S77 it holds %s", got)
+	}
+	if err := dbtest.Read(t, s.db, at[1], func(ctx context.Context, r db.Reader) error {
+		all, err := DutiesAt(ctx, r, Use{At: now}, func(int64, string, int64) (bool, error) { return true, nil })
+		if len(all) != 1 || all.Of(pharm) != DutyOn {
+			t.Errorf("SYS-04/S77 on duty: %v", all)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWhoIsOnDuty(t *testing.T) {
 	s, owner, at, token := pharmacy(t)
 	a, b := device(t, s, token).Device, device(t, s, signIn(t, s, "", form1(added("หลังร้าน")))).Device
