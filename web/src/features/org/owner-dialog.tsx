@@ -23,10 +23,12 @@ type OwnerDialogProps<Answer> = {
   reason?: { value: string; onChange: (value: string) => void; hint: string }
   /** No answer came: finds out what is known, in words. */
   onLost?: () => Promise<ReactNode>
+  /** What to know before. */
+  children?: ReactNode
 }
 
 /** Something that takes the account of an owner. The server says who may. */
-export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel, onBusy, reason, onLost }: OwnerDialogProps<Answer>) {
+export function OwnerDialog<Answer extends { status: number; data: unknown }>({ title, description, confirm, request, onDone, onCancel, onBusy, reason, onLost, children }: OwnerDialogProps<Answer>) {
   const [account, setAccount] = useState({ login: '', password: '' })
   const { send, refusal, secondsLeft } = useAttempt()
   const [lost, setLost] = useState<ReactNode>()
@@ -41,6 +43,7 @@ export function OwnerDialog<Answer extends { status: number; data: unknown }>({ 
   }
   return (
     <ConfirmDialog title={title} description={description} confirm={confirm} onConfirm={run} onCancel={onCancel}>
+      {children}
       {reason && <TextField label="เหตุผล" autoComplete="off" {...reason} error={wrongWith(refusal, 'reason')} />}
       <AccountFields value={account} onChange={setAccount} refusal={refusal} />
       {refusal === noAnswer && lost ? lost : <Refused refusal={refusal} secondsLeft={secondsLeft} shown={['login', 'password', ...(reason ? ['reason'] : [])]} />}

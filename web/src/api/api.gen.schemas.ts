@@ -555,8 +555,10 @@ export interface BillCheck {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** People have to look at it. getBill says why */
+  /** It is in the queue, as people have to look at it. getBill says why */
   isWaiting: boolean;
+  /** true: all that nobody closed of it is that the stock had too few when it came. So it is not in the queue: what it lacked is or was in listBackorders (receive-goods). Do not say that nothing was wrong with it */
+  isShort?: boolean;
 }
 
 /**
@@ -990,8 +992,10 @@ export interface BillDetails {
   /** What to say about each of costs. There when costs is */
   costParts?: BillCostPart[];
   payments: BillPayment[];
-  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
+  /** All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
+  /** Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now or came back */
+  waitsForLots?: boolean;
   /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for */
   asked?: BillDetailsAsked;
   /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
@@ -1928,7 +1932,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted. What the stock had too few of counts, also when the bill is not in the queue for it (isShort of BillCheck) */
   checks: number;
 }
 
@@ -2828,14 +2832,14 @@ export interface Me {
 
 export interface DeviceEvents {
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock (without the server), lock, approve, duty (a pharmacist goes on duty on this device), off_duty (they left), or opened: the server unlocked this device. off_duty and opened have a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock, approve and duty, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock (without the server), lock, approve, duty (a pharmacist goes on duty on this device), duty_approve (approve and duty with one PIN), off_duty (they left), or opened: the server unlocked this device. off_duty and opened have a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock, approve, duty and duty_approve, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve and duty_approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
      * @maxItems 50
      */
   events: string[];
 }
 
 /**
- * ok: the server has it, and a PIN was right. For lock, opened and off_duty it says only that the server has it, and it never says whether a duty counts. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
+ * ok: the server has it, and a PIN was right. For lock, opened and off_duty it says only that the server has it, and it never says whether a duty counts, also of duty_approve. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
  */
 export type DeviceEventResult = typeof DeviceEventResult[keyof typeof DeviceEventResult];
 

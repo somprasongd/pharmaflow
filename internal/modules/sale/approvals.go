@@ -285,16 +285,37 @@ func inBase(qty, factor int32) *int32 {
 // ofNobody says which lines a pharmacist had to approve and none did. Only of a bill that says who approved, if only that nobody did: a
 // device with an older program has no way to say it.
 func ofNobody(b Bill, seller org.Was, products []*catalog.ToPrice) (all []ask) {
-	if b.Approvals == nil || seller.Standing != org.Worked || seller.May(org.Dispense) || slices.ContainsFunc(b.Approvals, func(a Approval) bool {
-		_, isRight := a.read()
-		return !isRight || slices.Contains(a.Gates, ofControlled)
-	}) {
+	if b.Approvals == nil || seller.Standing != org.Worked || seller.May(org.Dispense) || b.mayBeHandedOver() {
 		return nil
 	}
 	for i, u := range products {
 		all = addTo(all, u != nil && isControlled(*u), i+1, NeedsPharmacist)
 	}
 	return all
+}
+
+// mayBeHandedOver is whether it says that somebody approved gate 4, or something of who approved that nobody can read.
+func (b Bill) mayBeHandedOver() bool {
+	return slices.ContainsFunc(b.Approvals, func(a Approval) bool {
+		_, isRight := a.read()
+		return !isRight || slices.Contains(a.Gates, ofControlled)
+	})
+}
+
+// pharmacistsOf gives who had to be on duty for b: whoever approved more than a discount, and who sold when they needed nobody for gate 4. A device with an older program
+// cannot say that somebody else did. Not others, whom the bill does not mean: another reason says so.
+func pharmacistsOf(b Bill, seller org.Was, others []int64) (all []int64) {
+	for _, a := range b.Approvals {
+		if _, isRight := a.read(); isRight && slices.ContainsFunc(a.Gates, func(gate int) bool { return gate != ofDiscount }) {
+			all = append(all, *a.Staff)
+		}
+	}
+	if b.Approvals != nil && seller.Standing == org.Worked && seller.May(org.Dispense) && !b.mayBeHandedOver() {
+		all = append(all, *b.Seller)
+	}
+	all = slices.DeleteFunc(all, func(one int64) bool { return slices.Contains(others, one) })
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // told counts what the device hears of. Of a bill with an approval nothing that hangs on a PIN is in it, whatever became of that: the device

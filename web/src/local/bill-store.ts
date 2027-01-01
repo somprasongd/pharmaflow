@@ -50,6 +50,8 @@ export interface Queue {
   left: { all: number; unsent: number }
   /** All that no server is known to have, of any till, but for those that somebody was told of, as in left and sentElsewhere. For the sign-in screen. */
   unsent: number
+  /** How many bills have, only here, why somebody went past a gate. That goes when this browser leaves the shop account (sale-store.ts). */
+  withReasons: number
   /** Why the last one did not get through. Null: the server answered since, or none was sent yet. */
   because: Trouble | null
   /** Another number each time that one did not get through, also for the same reason. */
@@ -212,6 +214,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
         ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because, times,
+        withReasons: some.filter((b) => !!b.reasons && !isOnServer(b)).length,
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere + sentElsewhere > 0 || because === 'revoked',
         isOut: from?.isOut === true,
       }
