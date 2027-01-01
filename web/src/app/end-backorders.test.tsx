@@ -266,12 +266,13 @@ test('BUY-04/S109 somebody else unlocks the screen: nothing of the one before is
   await push('เลิกค้าง 5 เม็ด')
   await show(page(both, 6))
   expect(dialogs().length).toBe(0)
+  await push(does) // before the answer, while what was sent is still not known
+  const fresh = () => [field(qty).value, field(why).value, dialog()!.includes(isLost)]
+  expect(fresh()).toEqual(['1200', '', false])
   asked = []
   await act(async () => answer(done(5)))
   await settle()
-  expect([main()!.includes('เลิกค้างแล้ว 5 เม็ด'), asked, sent.length]).toEqual([false, [], 1])
-  await push(does)
-  expect([field(qty).value, field(why).value, dialog()!.includes(isLost)]).toEqual(['1200', '', false])
+  expect([fresh(), document.body.textContent!.includes('เลิกค้างแล้ว 5 เม็ด'), asked, sent.length]).toEqual([['1200', '', false], false, [], 1])
 })
 
 test('BUY-04/S109 every view of it, the bills and what there is of a product count as old after it', () => {
