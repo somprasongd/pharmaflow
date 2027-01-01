@@ -117,11 +117,12 @@ func TestEndedAndConfirmedInAnyOrder(t *testing.T) {
 func TestNoMoreThanTheLotHasLeftOfWhatIsSaidTwice(t *testing.T) {
 	for _, c := range []struct {
 		moved int32
+		from  int64
 		want  string
-	}{{0, "2"}, {3, "2"}} { // 5 are left. 3 of them have to be moved already, or 2 are left after that
+	}{{0, 1, "2"}, {3, 1, "2"}, {3, 2, "3"}} { // 5 are left. 3 of them have to be moved already, or 2 are left after that. BUY-04/S119: or the 3 were of the other lot of the receipt
 		s, _ := holding(t)
 		s.soldOn(t, "2026-03-10", picked(out(1, 1, 9), 99, 9))
-		s.stocked(t, in(1, 1, 7, nil))
+		s.stocked(t, in(1, 1, 7, nil), in(2, 1, 7, nil))
 		says := []string{}
 		for n := range int64(2) {
 			if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
@@ -135,10 +136,10 @@ func TestNoMoreThanTheLotHasLeftOfWhatIsSaidTwice(t *testing.T) {
 				t.Fatal(err)
 			}
 			if says = append(says, fmt.Sprint(out.ToKeepApart)); n == 0 && c.moved > 0 {
-				s.moved(t, owner, 1, 1, sell, hold, c.moved, "x1")
+				s.moved(t, owner, c.from, 1, sell, hold, c.moved, "x1")
 			}
 		}
-		equal(t, fmt.Sprint("BUY-04/S110 ", c.moved, " were moved"), strings.Join(says, " "), "3 "+c.want)
+		equal(t, fmt.Sprint("BUY-04/S110 BUY-04/S119 ", c.moved, " were moved of lot ", c.from), strings.Join(says, " "), "3 "+c.want)
 	}
 }
 

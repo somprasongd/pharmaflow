@@ -60,6 +60,16 @@ func TestOriginOfOneLot(t *testing.T) {
 	}
 }
 
+func TestOriginLeavesOutReturnsFirst(t *testing.T) {
+	its := []stockapi.LotMove{}
+	for id := int64(mostCauses + 5); id > 1; id-- {
+		its = append(its, stockapi.LotMove{Id: id, To: new(string(Quarantined)), Qty: 1, Document: fmt.Sprint("sale.sale_return_line:", id)})
+	}
+	its = append(its, went(1, Sellable, Quarantined, 1))
+	got := knowing(map[Place]Source{{5, Quarantined}: {[]int64{1}, true}}, map[int64][]stockapi.LotMove{1: its}).origin(Place{5, Quarantined})
+	equal(t, "BUY-04/S118 the recall is still there", fmt.Sprint(got.Causes[0].Id, len(got.Causes), got.HasMore), "1 20 true")
+}
+
 func causesOf(o *stockapi.LotMoveOrigin) string {
 	if o == nil {
 		return "none"

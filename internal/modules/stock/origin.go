@@ -56,8 +56,7 @@ func receiptLine(ref string) int64 {
 	return line
 }
 
-// releasedLater says it of those of these lots, which were kept apart when their receipt was voided, of which somebody released for sure what came in their place, also some receipts later. The receipts say what came in place of what. Not when it
-// may have been of two lots, or when nobody can tell: then they stay as if nobody had looked at them.
+// releasedLater says it of those of these lots, which were kept apart when their receipt was voided, of which somebody released for sure what came in their place, also some receipts later. The receipts say what came in place of what. Not when nobody can tell, or when it may be of two lots.
 func (s *Service) releasedLater(ctx context.Context, r db.Reader, lots []int64) (map[int64]bool, error) {
 	if s.sources == nil || len(lots) == 0 {
 		return nil, nil
