@@ -38,7 +38,7 @@ type Kept = Omit<Print, 'bill' | 'round' | 'labels'> & { labels: (ToPrint & { is
 /** bill: the id of it, which is that of its cart. keptAt: by the clock of this device. text: what is sent, always the same, from when the bill is here. isSent: the server has it, and only what tells that a line was printed is left. isOpening: nobody knows yet whether the page to print on opened. goneAt: when it was first seen that the bill is not here any more. */
 interface PrintRow extends Here, Rounds { id: string; bill: string; round?: string | undefined; isOpening?: true; goneAt?: number; keptAt: number; spots: Spot[]; print?: Kept; text?: string; no?: string; isSent?: true; why?: 'refused' | 'other'; refusedAt?: number; isSeen?: true }
 
-/** was: those before round, of the same person who was not named yet then. A payment that began in one of them may still sell the bill in it. isLate: too old to keep what it says, and its cart still waits. */
+/** was: those before round, of the same person who was not named yet then. A payment that began in one of them may still sell the bill in it. isLate: what it says is too old to keep, and its cart still waits. Without print it only tells that there was one. */
 interface Rounds { was?: string[]; isLate?: true }
 const isOfRound = ({ round, was }: PrintRow, its: string | undefined) => round === its || (its !== undefined && !!was?.includes(its))
 
@@ -75,20 +75,20 @@ const textOf = (id: string, bill: string, { at, isBeforeSale, sheet, labels }: K
 export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
   const [printed, bills, carts, numbers] = [printsIn(db), db.table<KeptBill, string>('bills'), db.table<{ id: string }, string>('carts'), seriesTables(db)]
 
-  /** What is not of a bill that was sold. What was for somebody else than that one, or went by its age before, is not sent, and somebody is told. Whether it was sold is looked up as they go. */
-  async function dropUnsold(isGone: (row: PrintRow) => boolean, isByAge = false) {
+  /** What is not of a bill that was sold. What was for somebody else than that one, or went by its age before, is not sent, and somebody is told. mayBeTold: of those that go, which still tell that there was one. Without it: by their age, while the cart waits. Whether it was sold is looked up as they go. */
+  async function dropUnsold(isGone: (row: PrintRow) => boolean, mayBeTold?: (row: PrintRow) => boolean) {
     const some = await inOne('r', [printed], async () => (await printed.toArray()).some(mayGo))
     return some !== true ? some : inOne('rw', [printed, bills, carts], async () => {
       const rows = (await printed.toArray()).filter(mayGo)
       const [sold, open] = [await bills.bulkGet(rows.map((r) => r.bill)), new Set(await carts.toCollection().primaryKeys())]
       const gone = rows.filter((r, i) => sold[i] === undefined && isGone(r))
-      const stays = (r: PrintRow) => isByAge && open.has(r.bill)
-      await change(gone.flatMap((r) => (stays(r) && !r.isLate ? [r.id] : [])), (r) => { delete r.print; r.isLate = true })
+      const stays = (r: PrintRow) => (mayBeTold ? mayBeTold(r) : open.has(r.bill))
+      await change(gone.flatMap((r) => (r.print && stays(r) ? [r.id] : [])), (r) => { delete r.print; if (!mayBeTold) r.isLate = true })
       await printed.bulkDelete(gone.flatMap((r) => (stays(r) ? [] : [r.id])))
       for (const [i, r] of rows.entries()) {
         const its = sold[i]
         // While the cart is still here what is in it may go on as another bill (renumber).
-        if (isBill(its) && (r.isLate || (!isOfRound(r, its.round) && (!open.has(r.bill) || isOld(r.keptAt))))) await change([r.id], (row) => { unname(row); Object.assign(row, { why: 'other', refusedAt: Date.now(), no: its.no }) })
+        if (isBill(its) && (!r.print || (!isOfRound(r, its.round) && (!open.has(r.bill) || isOld(r.keptAt))))) await change([r.id], (row) => { unname(row); Object.assign(row, { why: 'other', refusedAt: Date.now(), no: its.no }) })
       }
     })
   }
@@ -111,16 +111,29 @@ export function printStore({ db, inOne, watch }: Store): Events<One> & Its {
     }),
     release: (ids) => inOne('rw', [printed], () => change(ids, (r) => { delete r.isOpening; delete r.why; delete r.refusedAt; delete r.isSeen })),
     undo: (ids) => inOne('rw', [printed], () => printed.bulkDelete([...ids])),
-    async settle(bill, rounds, named) {
-      const moved = named && await inOne('rw', [printed], () => printed.where('bill').equals(bill).filter((r) => { const its = r.print?.sheet.person?.name; return !r.text && r.round === named.from && (!its || its === named.name.trim()) }).modify((r) => { (r.was ??= []).push(named.from); r.round = named.to }))
-      return isFailed(moved) ? moved : dropUnsold((r) => r.bill === bill && !rounds().some((its) => isOfRound(r, its)))
+    async settle(bill, rounds, how) {
+      const named = typeof how === 'object' ? how : undefined
+      const marked = how !== 'same' && await inOne('rw', [printed, bills], async () => {
+        const isSold = !!(await bills.get(bill))
+        await printed.where('bill').equals(bill).modify((r) => {
+          if (!named) { if (how) r.isLate = true; else delete r.isLate; return }
+          const its = r.print?.sheet.person?.name
+          if (r.text || r.round !== named.from || (its && its !== named.name.trim())) return
+          // For nobody, and somebody was named since. Only after the page was loaded again that is not known here any more.
+          if (r.was && !its && !isSold) { delete r.print; r.isLate = true }
+          (r.was ??= []).push(named.from)
+          r.round = named.to
+        })
+      })
+      // A payment that did not end may still sell it.
+      return isFailed(marked) ? marked : dropUnsold((r) => r.bill === bill && !rounds().some((its) => isOfRound(r, its)), (r) => !!r.isLate || rounds().length > 1)
     },
     renumber: (bill, next) => inOne('rw', [printed, bills], async () => {
       const sold = await bills.get(bill)
-      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && isOfRound(r, sold.round))).modify({ bill: next })
+      await printed.where('bill').equals(bill).filter((r) => !r.text && !r.isSent && !(isBill(sold) && (!r.print || isOfRound(r, sold.round)))).modify({ bill: next })
     }),
     async sweep() {
-      await dropUnsold((r) => isOld(r.keptAt), true)
+      await dropUnsold((r) => isOld(r.keptAt))
       const changes = await inOne('r', [printed, bills], async () => {
         const every = await printed.toArray()
         const [rows, gone] = [every.filter(hasBill), every.flatMap((r) => (hasBill(r) ? [] : [r.id]))]
@@ -189,8 +202,8 @@ interface Its {
   keep: (of: Here, its: Print) => Promise<string[] | Failed>
   release: (ids: readonly string[]) => Promise<unknown>
   undo: (ids: readonly string[]) => Promise<unknown>
-  /** Of a cart: what was printed in none of these rounds goes, unless it was sold in that. named: somebody was named, and what was printed before for them or for nobody is of the next round. */
-  settle: (bill: string, rounds: () => readonly (string | undefined)[], named?: Named) => Promise<unknown>
+  /** Of a cart: what was printed in none of these rounds goes, unless it was sold in that. The first of them is that of the cart, the others of payments that did not end. What went by its age, or may still be sold, says nothing any more but is told once it is sold. */
+  settle: (bill: string, rounds: () => readonly (string | undefined)[], how?: How) => Promise<unknown>
   /** The cart goes on as another bill. What was printed for the one that was sold with this number stays with that. */
   renumber: (bill: string, next: string) => Promise<unknown>
   /** What nobody needs any more, by its age. */
@@ -201,7 +214,9 @@ interface Its {
   watchRefused: (tell: () => void) => () => void
 }
 
-export interface Named { from: string; to: string; name: string }
+/** Nothing: it is for somebody else now, or for nobody. old: its answers were too old. same: only a payment ended.
+ *  Else somebody was named, and what was printed before for them or for nobody is of the next round. */
+export type How = { from: string; to: string; name: string } | 'old' | 'same' | undefined
 
 export const ofLabels = { url: getSendLabelPrintsUrl(), lock: 'pharmaflow-send-labels', atMost: mostPrints, of: printStore }
 
