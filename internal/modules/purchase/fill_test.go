@@ -147,6 +147,8 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	hold := "update stock.backorder set box_expires_on = '2099-01-31'" // so no receipt fills it, and each can be cancelled
 	late := billOf(tablets(5, 500))
 	late.ReceivedOn = new("2026-02-02")
+	lateTwo := billOf(tablets(2, 200))
+	lateTwo.ReceivedOn = late.ReceivedOn
 	for _, c := range []struct {
 		name string
 		sql  string // after the sale of 10 in a bill, and 4 of product 2 in another
@@ -160,6 +162,7 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 		{"the one that said it is cancelled", hold, []any{[3]int32{1, 4, 4}, billOf(tablets(3, 300)), billOf(tablets(5, 500)), 1, billOf(tablets(5, 500)), billOf(tablets(5, 500))}, "[{1 3}] [{1 1}] [{1 3}] []"},
 		{"from a lot that is kept apart", hold + ", why = 'lot_held', claimed_lot = 99", []any{[3]int32{1, 4, 4}, billOf(tablets(5, 500))}, "[]"},
 		{"the goods came after the sale", hold, []any{[3]int32{1, 4, 4}, late, billOf(tablets(5, 500))}, "[] [{1 4}]"},
+		{"what was sold last came back first", hold + "; update stock.backorder set product_id = 1, sold_at = sold_at + interval '9 days' where product_id = 2", []any{[3]int32{2, 2, 2}, [3]int32{1, 2, 2}, billOf(tablets(2, 200)), lateTwo, billOf(tablets(5, 500))}, "[{1 2}] [{1 2}] []"},
 		{"all of it may be sold", hold, []any{[3]int32{1, 4, 0}, billOf(tablets(5, 500))}, "[]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

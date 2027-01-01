@@ -98,6 +98,8 @@ func ToKeepApart(ctx context.Context, r db.Reader, refs []string) (map[int64]int
 		voided, qty int64
 		of          *stockdb.CameBackApartRow
 	}
+	// What was sold first is for the fewest documents, so it goes first: whatever came back first, no later one is left with goods that it cannot speak for.
+	slices.SortStableFunc(back, func(a, b stockdb.CameBackApartRow) int { return strings.Compare(a.SoldOn, b.SoldOn) })
 	all, open := map[int64]int64{}, []said{} // open: what a lot said that is voided later
 	for _, l := range lots {
 		open = slices.DeleteFunc(open, func(s said) bool {
