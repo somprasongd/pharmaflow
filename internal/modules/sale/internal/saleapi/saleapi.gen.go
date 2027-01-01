@@ -1557,7 +1557,7 @@ type PrintedLabel struct {
 	// IsReprint The device had printed one for the line before
 	IsReprint bool `json:"isReprint"`
 
-	// Line That of BillLine. Null: it was taken out of the cart after it was printed
+	// Line That of BillLine. Null: it was taken out of the cart after it was printed, or nobody can tell which line it became
 	Line     *int32  `json:"line"`
 	Meal     *string `json:"meal"`
 	Quantity *string `json:"quantity"`

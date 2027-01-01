@@ -13,10 +13,10 @@ import { addProduct, newCart, removeLine, setNames, type Cart } from './cart'
 import { checkCart } from './cart-check'
 import { thaiTime } from './clock'
 import { keepSendingLabels, sendLast } from './event-send'
-import { mostPrints, printStore, spotsIn, spotsOf, withPrints, type Print } from './label-print'
+import { mostPrints, printKept, printStore, spotsIn, spotsOf, withPrints, type Print } from './label-print'
 import { openBills, type OpenBills } from './open-bill'
 import { onDay } from './sale-data'
-import { saleStore, type Asked } from './sale-store'
+import { lostLabels, saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
 import { openStore } from './store'
 
@@ -78,29 +78,31 @@ async function ready() {
   const rows = () => opened.db.table<{ id: string; bill: string; text?: string; print?: object; isSent?: true; why?: string }>('printed').toArray()
   const cartOf = (id: string, ...ids: number[]) => ids.reduce((cart, one) => addProduct(cart, around(), one, one).cart, newCart(id, around()))
   /** As the page to pay on does it. */
-  const sell = async (cart: Cart, bills?: OpenBills) => {
+  const sell = async (cart: Cart, bills?: OpenBills, its?: string) => {
     let bill: KeptBill | undefined
-    const act = async () => {
-      const is = await store.sell({ set: kept, code: 'A', around: around(), checked: checkCart(cart, around()), tendered: 100_000, others: [] })
+    const act = async (round?: string) => {
+      const is = await store.sell({ round, set: kept, code: 'A', around: around(), checked: checkCart(cart, around()), tendered: 100_000, others: [] })
       if (is.is !== 'sold') throw new Error(JSON.stringify(is))
       bill = is.bill
       bills?.tellSold(bill, 'sold')
       return 'sold' as const
     }
-    await (bills ? bills.pay(cart.id, act) : act())
+    await (bills ? bills.pay(cart.id, act) : act(its))
     bills?.see()
     return bill!
   }
   const mark = (id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck' = 'sent', more = {}) => store.mark(here, id, state, noon, more)
   /** name: who takes it. */
-  const printed = async (bill: string, spots: Print['labels'][number]['spot'][], isBeforeSale: boolean, name: string | null = 'ผู้รับสมมติ', which = spots.map((_, i) => i)) => {
+  const printed = async (bill: string, spots: Print['labels'][number]['spot'][], isBeforeSale: boolean, name: string | null = 'ผู้รับสมมติ', which = spots.map((_, i) => i), round?: string) => {
     const { shopName, shopAddress, shopPhone, day, pharmacist } = file.print
-    const is = await prints.keep(kept, { bill, at: Date.now(), isBeforeSale, sheet: { staffId: 3, epoch: 'a', setAt: new Date(noon).toISOString(), shopName, shopAddress, shopPhone, day, pharmacist, person: name === null ? null : { name, years: 5, months: 6 } },
+    const is = await prints.keep(kept, { bill, round: isBeforeSale ? round : undefined, at: Date.now(), isBeforeSale, sheet: { staffId: 3, epoch: 'a', setAt: new Date(noon).toISOString(), shopName, shopAddress, shopPhone, day, pharmacist, person: name === null ? null : { name, years: 5, months: 6 } },
       labels: which.map((i) => { const { copies: _, isReprint: __, line: ___, ...its } = file.print.labels[i % 2]!; return { ...its, line: isBeforeSale ? null : i + 1, spot: spots[i]! } }) as Print['labels'] })
     if (!Array.isArray(is)) throw new Error(JSON.stringify(is))
+    await prints.release(is)
     return is
   }
-  const ofCart = (cart: Cart, name?: string | null, which?: number[]) => printed(cart.id, spotsIn(cart.lines.map((l) => ({ product: l.productId, unit: l.unitId }))), true, name, which)
+  /** bills: where the cart is on the screen. */
+  const ofCart = (cart: Cart, name?: string | null, bills?: OpenBills) => printed(cart.id, spotsIn(cart.lines.map((l) => ({ product: l.productId, unit: l.unitId }))), true, name, undefined, bills?.roundOf(cart.id))
   const ofBill = (bill: KeptBill, name?: string | null, which?: number[]) => printed(bill.id, spotsOf(bill.content.lines), false, name, which)
   return { opened, prints, rows, cartOf, sell, mark, printed, ofCart, ofBill, pull, kept, around, sale, store }
 }
@@ -219,7 +221,7 @@ test('LBL-04/S25 LBL-04/S26 of a cart that was sold it stays also when that cart
   const [spot] = spotsOf(bill.content.lines)
   await page.printed(bill.id, [spot!], true)
   await page.printed(bill.id, [{ ...spot!, of: 2 }], true)
-  await page.prints.drop(bill.id)
+  await page.prints.settle(bill.id, () => [])
   expect(await page.rows()).toHaveLength(2)
   says = () => null
   await page.mark(bill.id)
@@ -240,11 +242,11 @@ test('LBL-04/S26 LBL-04/S29 what is not sold is never sent, and is gone with its
   const gone = (n = 0) => until(async () => expect(await page.rows()).toHaveLength(n))
   const show = (cart: Cart) => { bills.keep(page.kept, { cart, names: new Map() }); return cart }
   const cart = show(page.cartOf(uuid(1), 1))
-  await page.ofCart(cart)
+  await page.ofCart(cart, null, bills)
   show({ ...cart, lines: [] })
   await gone()
   const aside = show(page.cartOf(uuid(2), 1))
-  await page.ofCart(aside)
+  await page.ofCart(aside, null, bills)
   expect(await bills.move({ cart: aside, names: new Map() }, null, 3, noon, page.kept.products, uuid(3))).toBeNull()
   show(page.cartOf(uuid(3)))
   await settled()
@@ -262,6 +264,7 @@ test('LBL-04/S26 LBL-04/S29 what is not sold is never sent, and is gone with its
   await page.ofBill(await page.sell(page.cartOf(uuid(5), 1)))
   await page.sale.belongTo(null)
   await gone()
+  expect(localStorage.getItem(lostLabels)).toBe('1')
   expect([bodies.length, await withPrints((prints) => prints.refused())]).toEqual([0, []])
 })
 
@@ -274,27 +277,27 @@ test('LBL-04/S27 what was printed for the one before does not go with the bill o
   const named = (cart: Cart, receiver: string | null) => setNames(cart, page.around(), { receiver, buyer: null, isForAnother: cart.isForAnother }).cart
   const names = async () => { await settled(); return (await page.rows()).map(({ print }) => (print as Print | undefined)?.sheet.person?.name) }
   let cart = keep(page.cartOf(uuid(1), 1))
-  await page.ofCart(cart, 'ก สมมติ')
-  await page.ofCart(cart, 'ข สมมติ')
+  await page.ofCart(cart, 'ก สมมติ', bills)
+  await page.ofCart(cart, 'ข สมมติ', bills)
   // Nobody was named before: only what says somebody else goes.
   cart = keep(named(cart, 'ก สมมติ'))
   expect(await names()).toEqual(['ก สมมติ'])
-  const person = bills.person()
-  await page.ofCart(cart, null)
+  const round = bills.roundOf(cart.id)
+  await page.ofCart(cart, null, bills)
   cart = keep(named(cart, 'ค สมมติ'))
   expect(await names()).toEqual([])
-  expect(bills.person()).not.toBe(person)
-  await page.ofCart(cart, 'ค สมมติ')
+  expect(bills.roundOf(cart.id)).not.toBe(round)
+  await page.ofCart(cart, 'ค สมมติ', bills)
   bills.dropDraft()
   expect(await names()).toEqual([])
   // What was answered is too old: whoever changes the bill then is with somebody else.
   cart = keep({ ...cart, answers: { ...cart.answers, age: { is: 'yes', years: 5, months: null } } as Cart['answers'], changedAt: Date.now() })
-  await page.ofCart(cart, 'ค สมมติ')
+  await page.ofCart(cart, 'ค สมมติ', bills)
   expect(await names()).toEqual(['ค สมมติ'])
   await pass(25 * hour)
   cart = keep(addProduct(cart, page.around(), 2, 2).cart)
   expect(await names()).toEqual([])
-  await page.ofCart(cart, 'ง สมมติ')
+  await page.ofCart(cart, 'ง สมมติ', bills)
   const bill = await page.sell(cart, bills)
   await page.mark(bill.id)
   await seen(1)
@@ -356,7 +359,7 @@ test('LBL-04/S25 LBL-04/S26 LBL-04/S27 in any order of it all each label of a bi
       story.push(what)
       const [aside] = [...waits.keys()]
       if (what === 'add') { const id = 1 + oneOf(2); show(addProduct(cart, page.around(), id, id).cart) }
-      if (what === 'print' && cart.lines.length) mine.push(...await page.ofCart(cart, null))
+      if (what === 'print' && cart.lines.length) mine.push(...await page.ofCart(cart, null, bills))
       if (what === 'sell' && cart.lines.length) { sold.push(await page.sell(cart, bills)); for (const id of mine) should.add(id); next() }
       if (what === 'print sold' && sold.length) for (const id of await page.ofBill(sold[oneOf(sold.length)]!)) should.add(id)
       if (what === 'send' && sold.length) { const { id } = sold[oneOf(sold.length)]!; await (oneOf(3) ? page.mark(id) : page.mark(id, 'stuck', { why: 'kept' })) }
@@ -404,3 +407,162 @@ test('LBL-04/S25 LBL-04/S26 LBL-04/S27 in any order of it all each label of a bi
   }
   expect(Math.min(all.sent, all.gone)).toBeGreaterThan(5)
 }, 60_000)
+
+/** Nothing can be written there until it is undone. */
+function stuck(...stores: string[]) {
+  const its = IDBObjectStore.prototype
+  const [put, remove] = [its.put, its.delete]
+  const check = ({ name }: IDBObjectStore) => { if (stores.includes(name)) throw new DOMException('', 'UnknownError') }
+  const spies = [vi.spyOn(its, 'put').mockImplementation(function (this: IDBObjectStore, ...all) { check(this); return put.apply(this, all) }), vi.spyOn(its, 'delete').mockImplementation(function (this: IDBObjectStore, ...all) { check(this); return remove.apply(this, all) })]
+  return () => { for (const spy of spies) spy.mockRestore() }
+}
+const ways = ['the cart is cleared', 'another name', 'asked anew', 'the answers are too old', 'the bill that waits is thrown away'] as const
+const payments = [undefined, 'back', 'sold'] as const
+test.each(ways.flatMap((way) => payments.flatMap((paid) => [[], ['printed'], ['printed', 'carts']].flatMap((broken) => [false, true].map((loads) => ({ way, paid, broken, loads }))))).filter(({ way, paid, broken, loads }) => (!paid || broken.length !== 1) && (way !== ways[4] || (!paid && !loads))))(
+  'LBL-04/S40 LBL-04/S27 $way, paid before: $paid, cannot be written: $broken, loaded again: $loads: what was printed for one never goes with the bill of another', async ({ way, paid, broken, loads }) => {
+    const page = await ready()
+    let bills = openBills()
+    await bills.bringBack(page.kept, allWords)
+    start()
+    const show = (next: Cart) => { bills.keep(page.kept, { cart: next, names: new Map() }); return next }
+    const asked = { answers: { ...page.cartOf('x').answers, age: { is: 'yes', years: 5, months: null } } as Cart['answers'], changedAt: Date.now() }
+    let cart = show({ ...setNames(page.cartOf(uuid(1), 1), page.around(), { receiver: 'ก สมมติ', buyer: null, isForAnother: null }).cart, ...asked })
+    await page.ofCart(cart, 'ก สมมติ', bills)
+    await settled()
+    let end: ((how: 'back' | 'sold') => void) | undefined
+    const paying = paid && bills.pay(cart.id, async (round) => { const how = await new Promise<'back' | 'sold'>((done) => { end = done }); if (how === 'sold') await page.sell(cart, undefined, round); return how })
+    if (paid) bills.comeBack()
+    const before = cart
+    const mend = broken.length ? stuck(...broken) : () => {}
+    if (way === ways[0]) { show({ ...cart, lines: [] }); cart = show(page.cartOf(uuid(1), 2)) }
+    if (way === ways[1]) cart = show({ ...cart, receiver: 'ข สมมติ' })
+    if (way === ways[2]) { bills.dropDraft(); cart = show({ ...cart, receiver: null, answers: page.cartOf('x').answers }) }
+    if (way === ways[3]) { await pass(25 * hour); cart = show(addProduct(cart, page.around(), 2, 2).cart) }
+    if (way === ways[4]) { mend(); expect(await bills.move({ cart, names: new Map() }, null, 3, noon, page.kept.products, uuid(2))).toBeNull(); const again = broken.length ? stuck('printed') : () => {}; expect(await bills.discard(cart.id)).toBeNull(); await settled(); again(); cart = show(page.cartOf(uuid(2), 2)) }
+    await settled()
+    mend()
+    if (paid) { const [next, now] = [cart, bills]; cart = before; end!(paid); await paying; cart = next; if (paid === 'sold') { now.renumber(cart.id, uuid(9)); cart = { ...cart, id: uuid(9) }; show(cart) } await settled(); if (!broken.length) expect(JSON.stringify(await page.rows()).includes('ก สมมติ')).toBe(paid === 'sold') }
+    if (loads) {
+      bills = openBills()
+      await bills.bringBack(page.kept, allWords)
+      const back = bills.of(page.kept)
+      cart = back && 'cart' in back ? back.cart : show(page.cartOf(uuid(8), 2))
+    }
+    await page.ofCart(cart, 'ข สมมติ', bills)
+    const bill = await page.sell(cart, bills)
+    for (const { id } of [bill, ...(paid === 'sold' ? [before] : [])]) await page.mark(id)
+    await seen(paid === 'sold' ? 2 : 1)
+    expect([...server.values()].map(({ billEventId, person }) => [billEventId, person.name]).toSorted()).toEqual([...(paid === 'sold' ? [[before.id, 'ก สมมติ']] : []), [bill.id, 'ข สมมติ']].toSorted())
+    // Nothing of the one before stays here either.
+    await page.prints.sweep()
+    expect(JSON.stringify(await page.rows())).not.toContain('ก สมมติ')
+  })
+
+test('LBL-04/S40 what was printed before somebody was named stays when it was for them, also when that could not be written at once, and when the page is loaded again', async () => {
+  const page = await ready()
+  let bills = openBills()
+  await bills.bringBack(page.kept, allWords)
+  let cart = page.cartOf(uuid(1), 1)
+  const show = (next: Cart) => { cart = next; bills.keep(page.kept, { cart, names: new Map() }) }
+  show(cart)
+  for (const name of ['ก สมมติ', 'ข สมมติ', null]) await page.ofCart(cart, name, bills)
+  const mend = stuck('printed')
+  show({ ...cart, receiver: 'ก สมมติ' })
+  await settled()
+  mend()
+  show(addProduct(cart, page.around(), 2, 2).cart)
+  await settled()
+  expect(await bills.move({ cart, names: new Map() }, null, 3, noon, page.kept.products, uuid(2))).toBeNull()
+  bills = openBills()
+  await bills.bringBack(page.kept, allWords)
+  expect(await bills.move({ cart: page.cartOf(uuid(2)), names: new Map() }, cart.id, 3, noon, page.kept.products, uuid(2))).toBeNull()
+  const back = bills.of(page.kept) as { cart: Cart }
+  const bill = await page.sell(back.cart, bills)
+  await page.mark(bill.id)
+  start()
+  await seen(2)
+  expect([...server.values()].map(({ person }) => person?.name).toSorted()).toEqual(['ก สมมติ', undefined])
+})
+
+test('LBL-04/S41 with the bill on the server and this device sending, nothing goes before the page to print on opened, nor when it never did, and one that nobody knows of is told', async () => {
+  const page = await ready()
+  const bill = await page.sell(page.cartOf(uuid(1), 1))
+  await page.mark(bill.id)
+  const [row] = await page.rows().then(async () => { await page.ofBill(bill); const all = await page.rows(); await page.prints.undo(all.map(({ id }) => id)); return all })
+  const { shopName, shopAddress, shopPhone, day, pharmacist } = file.print
+  const its = { bill: bill.id, at: noon, isBeforeSale: false, sheet: { staffId: 3, epoch: 'a', setAt: thaiTime(noon), shopName, shopAddress, shopPhone, day, pharmacist, person: { name: 'ผู้รับสมมติ', years: 5, months: 6 } }, labels: (row!.print as Print).labels }
+  start()
+  let there = 0
+  const isKept = (opens: boolean) => printKept((prints) => prints.keep(page.kept, its), () => { there++; return opens })
+  expect(await isKept(false)).toBe(false)
+  await pass(1000)
+  await until(async () => expect(await page.rows()).toEqual([]))
+  expect([there, server.size]).toEqual([1, 0])
+  expect(await isKept(true)).toBe(true)
+  await seen(1)
+  // The page went away while it was open.
+  await page.prints.keep(page.kept, its)
+  await page.prints.sweep()
+  await pass(600_001)
+  expect(await page.prints.refused()).toEqual([])
+  await page.prints.sweep()
+  expect([await page.prints.refused(), server.size]).toEqual([[bill.no], 1])
+  // It was only long, and another tab said so.
+  await page.prints.release((await page.rows()).filter((r) => r.why).map(({ id }) => id))
+  await seen(2)
+  expect(await page.prints.refused()).toEqual([])
+  // Nobody waits long for the store, and what comes too late is not kept.
+  let late: (() => void) | undefined
+  const wait = printKept(async (prints) => { await new Promise<void>((done) => { late = done }); return prints.keep(page.kept, its) }, () => { there++; return true })
+  await pass(2_000)
+  expect([await wait, there]).toEqual([false, 3])
+  late!()
+  await settled()
+  expect([(await page.rows()).length, server.size]).toEqual([2, 2])
+})
+
+test('LBL-04/S42 LBL-04/S30 a label whose bill is not here any more loses the name after a day and is told, and a damaged one keeps no other back', async () => {
+  const page = await ready()
+  const bill = await page.sell(page.cartOf(uuid(1), 1))
+  await page.ofBill(bill)
+  await page.mark(bill.id)
+  await page.prints.toSend()
+  await page.opened.db.table('printed').bulkPut([{ id: 'broken', bill: {} }, { ...(await page.rows())[0], id: 'worse', print: {}, text: undefined, round: undefined }])
+  says = () => 'no_bill'
+  start()
+  await until(() => expect(came.size).toBe(1))
+  await pass(48 * hour)
+  await page.opened.db.table('bills').clear()
+  await page.prints.sweep()
+  await pass(24 * hour)
+  await page.prints.sweep()
+  expect([await page.prints.refused(), JSON.stringify(await page.rows()).includes('ผู้รับสมมติ')]).toEqual([[], true])
+  await pass(1)
+  await page.prints.sweep()
+  expect([await page.prints.refused(), JSON.stringify(await page.rows()).includes('ผู้รับสมมติ')]).toEqual([[bill.no], false])
+})
+
+test('LBL-04/S27 LBL-04/S29 a bill that waits with answers that are too old has no name here', async () => {
+  const page = await ready()
+  const bills = openBills()
+  await bills.bringBack(page.kept, allWords)
+  const none = page.cartOf(uuid(1), 1)
+  const cart = { ...none, answers: { ...none.answers, age: { is: 'yes', years: 5, months: null } } as Cart['answers'], changedAt: Date.now() }
+  bills.keep(page.kept, { cart, names: new Map() })
+  await page.ofCart(cart, 'ก สมมติ', bills)
+  expect(await bills.move({ cart, names: new Map() }, null, 3, noon, page.kept.products, uuid(2))).toBeNull()
+  await pass(23 * hour)
+  bills.ageWaiting({ ...page.around(), answersHours: 24 })
+  await settled()
+  expect(await page.rows()).toHaveLength(1)
+  await pass(2 * hour)
+  bills.ageWaiting({ ...page.around(), answersHours: 24 })
+  await until(async () => expect(await page.rows()).toEqual([]))
+})
+
+test.each([{ installation: 'two' }, { deviceAddedAt: 60 }])('LBL-04/S29 a browser that is of another installation or device by now has none: %o', async (other) => {
+  const page = await ready()
+  await page.ofBill(await page.sell(page.cartOf(uuid(1), 1)))
+  await page.pull(other)
+  expect([await page.rows(), localStorage.getItem(lostLabels)]).toEqual([[], null])
+})

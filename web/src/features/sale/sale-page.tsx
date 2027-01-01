@@ -149,7 +149,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       return null
     }
     try {
-      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'), { at: bill.around.at, total: bill.checked.checked.priced?.totalSatang ?? null })
+      await bills.pay(cart.id, async (round) => (onPay ? onPay({ ...bill, round, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'), { at: bill.around.at, total: bill.checked.checked.priced?.totalSatang ?? null })
     } catch {
       sale.warn({ kind: 'block', title: notPaying.failed, text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }

@@ -4,19 +4,20 @@ import { readCart } from './cart-read'
 import { cartKeeper, hasMoved, readKept, type LeftCart, type NotMoved, type SoldCart, type WaitingRow } from './cart-store'
 import { goesWith, type Mark } from './forget'
 import { isSameHere, type Here } from './origin'
-import { withPrints } from './label-print'
+import { withPrints, type Named } from './label-print'
 import type { LabelLineField } from './label-words'
 import type { OtherPaid } from './paid'
 import { newKey } from './new-key'
 import { numbersIn } from './new-product'
 import { isSame, type SaleSet } from './sale-data'
+import { isFailed } from './store'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
 // (test/scenarios/POS-01.md, S39 and S40). It may have answers about health in it, so all of it is in memory alone and never in a log.
 // cart-store.ts keeps the rest of it on this device, for when the page is closed.
 
 /** names: of its products, also of those that this device does not have any more. */
-export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
+export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string>; round?: string | undefined }
 /** How a payment ended. back: nothing was sold, and the bill goes on. */
 export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
@@ -92,10 +93,15 @@ interface Aside { till: Here; mark: string; cart: Cart; labels: LabelDraft | nul
 /** A bill that may have been sold, and that somebody took all goods out of. asked: how much, and when. This page does not know it of one that a closed page left. */
 export interface Doubt { till: Here; id: string; asked: { at: number; total: number | null } | undefined }
 
+/** Rounds that are over, at once and also when the store cannot be written, so that a cart that comes back is in none of them. */
+const overKey = 'pharmaflow-rounds-over'
+const over = (): unknown[] => { try { const its: unknown = JSON.parse(localStorage.getItem(overKey) ?? '[]'); return Array.isArray(its) ? its : [] } catch { return [] } }
+const mostOver = 300
+
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill, and those that wait (test/scenarios/POS-08.md). */
 export function openBills() {
   let its: (Here & OpenBill) | null = null
-  type Attempt = { id: string; isOld: boolean }
+  type Attempt = { id: string; isOld: boolean; round: string }
   let paying: Attempt | null = null
   /** Payments that did not end yet. isOld: somebody began another one of the same bill since. */
   const attempts = new Set<Attempt>()
@@ -103,10 +109,26 @@ export function openBills() {
   let taken: Taken | null = null
   let labels: { id: string; draft: LabelDraft } | null = null
   let hours: Around['answersHours']
-  /** Another number each time that somebody else takes the drug of what is on the screen. */
-  let person = 0
-  /** Labels that were printed of a cart that is not sold like that go too. Not while it is being paid: then it may be sold in a moment. name: see drop in label-print.ts. */
-  const dropPrints = (id: string, name?: string) => { if (![...attempts].some((each) => each.id === id)) void withPrints((prints) => prints.drop(id, name)) }
+  /** By the id of a cart: another one each time that somebody else takes the drug of it. What was printed in one goes only with a bill that was sold in the same, also when the rest could not be deleted. */
+  const rounds = new Map<string, string>()
+  const roundOf = (id: string) => { const round = rounds.get(id) ?? newKey(); rounds.set(id, round); return round }
+  /** Those in which something may have been printed: only these are noted as over. */
+  const mayHavePrints = new Set<string>()
+  /** Carts of which the labels that go could not be deleted yet. */
+  const unsettled = new Map<string, Named | undefined>()
+  /** Not what is being paid: that may be sold in a moment. */
+  function settle(id: string, named = unsettled.get(id)) {
+    unsettled.delete(id)
+    const failed = () => { unsettled.set(id, named) }
+    void withPrints((prints) => prints.settle(id, () => [rounds.get(id), ...[...attempts].flatMap((each) => (each.id === id ? [each.round] : []))], named)).then((did) => { if (isFailed(did)) failed() }, failed)
+  }
+  /** Of a cart that is not sold like that. name: somebody was named, and all printed for them or for nobody stays. */
+  function endRound(id: string, name?: string) {
+    const from = rounds.get(id)
+    if (from && mayHavePrints.has(from)) try { localStorage.setItem(overKey, JSON.stringify([...over(), from].slice(-mostOver))) } catch { /* It is written with the cart too. */ }
+    rounds.delete(id)
+    settle(id, from && name !== undefined ? { from, to: roundOf(id), name } : undefined)
+  }
   const sold = new Set<string>()
   const unsure = new Set<string>()
   let last: JustSold | null = null
@@ -171,8 +193,9 @@ export function openBills() {
     tell()
   }
   /** word: beside it, unless it is worse. */
-  function show(till: Here, { cart, names }: OpenBill, { isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+  function show(till: Here, { cart, names }: OpenBill, { row, isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
     its = { ...till, cart, names }
+    if (!rounds.has(cart.id) && row.round && !over().includes(row.round)) { rounds.set(cart.id, row.round); mayHavePrints.add(row.round) }
     if (isUnsure) unsure.add(cart.id)
     // Not that of a cart that went with another installation.
     follows = after && { id: cart.id, bill: after }
@@ -236,17 +259,18 @@ export function openBills() {
      *  isUnsure: the same for whether nobody knows that those were not sold. */
     keep({ shopId, deviceId, installation, deviceAddedAt }: Here, { cart, names }: OpenBill) {
       const here = { shopId, deviceId, installation, deviceAddedAt }
-      const [before, followed, drafted, whose] = [now(), follows, labels?.draft, person]
+      const [before, followed, drafted, whose] = [now(), follows, labels?.draft, rounds.get(cart.id)]
+      for (const id of unsettled.keys()) settle(id)
       const cartBefore = its?.cart.id === cart.id ? its.cart : cart
-      if (cart.lines.length && !isSamePerson(labels?.id === cart.id ? labels.draft.name : undefined, cartBefore, cart, hours)) { person++; dropPrints(cart.id) }
-      else if (cart.receiver && cartBefore.receiver !== cart.receiver) dropPrints(cart.id, cart.receiver)
+      if (cart.lines.length && !isSamePerson(labels?.id === cart.id ? labels.draft.name : undefined, cartBefore, cart, hours)) endRound(cart.id)
+      else if (cart.receiver && cartBefore.receiver !== cart.receiver) endRound(cart.id, cart.receiver)
       if (labels) {
         const draft = labels.id === cart.id && cart.lines.length ? (its?.cart.id === cart.id ? draftAfter(labels.draft, its.cart, cart, hours) : labels.draft) : null
         labels = draft && { id: cart.id, draft }
       }
       // With the last of it out, what comes next is for somebody else.
       if (!cart.lines.length) {
-        for (const id of new Set([cart.id, its?.cart.id ?? cart.id])) dropPrints(id)
+        for (const id of new Set([cart.id, its?.cart.id ?? cart.id])) if (rounds.has(id)) endRound(id)
         emptied = cart.id
         if (unsaid?.id === cart.id) unsaid = null
         if (taken?.id === cart.id) taken = null
@@ -260,8 +284,8 @@ export function openBills() {
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) && !disk.isAside(cart.id) ? { ...here, cart, names } : null
       lost = none
       if (cart.lines.length && last?.how === 'otherwise' && cart.id !== last.bill.id && (follows?.id !== cart.id || follows.bill.id !== last.bill.id)) follows = { id: cart.id, bill: last.bill }
-      if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep(here, { cart, names }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
-      if (now() !== before || went.lines || follows !== followed || labels?.draft !== drafted || person !== whose) tell()
+      if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep(here, { cart, names, round: cart.lines.length ? roundOf(cart.id) : undefined }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
+      if (now() !== before || went.lines || follows !== followed || labels?.draft !== drafted || rounds.get(cart.id) !== whose) tell()
       return went
     },
     /** null: there is none of this shop and this device. wrong: where it cannot be read. */
@@ -271,11 +295,11 @@ export function openBills() {
       return cart ? { cart, names: its.names } : { wrong }
     },
     /** What the next page tells of another device stays. */
-    clear() { if (its) dropPrints(its.cart.id); its = null; void disk.drop(); tell() },
+    clear() { if (its) endRound(its.cart.id); its = null; void disk.drop(); tell() },
     /** Somebody wants the page without what is in the cart. False: it may come back, so nothing was thrown away. */
     async throwAway() {
       if (its && !(await disk.throwAway(its.cart.id))) return false
-      if (its) dropPrints(its.cart.id)
+      if (its) endRound(its.cart.id)
       its = null
       tell()
       return true
@@ -291,7 +315,7 @@ export function openBills() {
       hours = around.answersHours
       for (const [id, known] of asides) {
         const cart = withoutOldAnswers(known.cart, around)
-        if (cart !== known.cart) dropPrints(id)
+        if (cart !== known.cart) endRound(id)
         known.labels &&= draftAfter(known.labels, known.cart, cart, hours)
         known.cart = cart
       }
@@ -306,7 +330,7 @@ export function openBills() {
       const mark = newKey()
       moving = own
       tell()
-      const did = await disk.move(mine.till, isOpen ? { ...open, after: follows?.id === own ? follows.bill.id : undefined } : null, { by, at, mark }, id, products)
+      const did = await disk.move(mine.till, isOpen ? { ...open, round: roundOf(own), after: follows?.id === own ? follows.bill.id : undefined } : null, { by, at, mark }, id, products)
       moving = null
       const isGone = before !== forgets || brought !== mine
       if (isGone || !hasMoved(did)) { tell(); return isGone || hasMoved(did) ? 'other_till' : did }
@@ -324,6 +348,7 @@ export function openBills() {
         const mayBe = asides.get(whose)
         const known = mayBe?.mark === waits?.mark ? mayBe : undefined
         asides.delete(whose)
+        if (!known) rounds.delete(whose)
         const { receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared } = known?.cart ?? cart
         const itsCart = { ...cart, receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared }
         show(mine.till, { cart: itsCart, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
@@ -340,7 +365,7 @@ export function openBills() {
     /** What was answered in it goes too. null: it is gone. */
     async discard(id: string) {
       const why = await disk.discard(id)
-      if (!why) { dropPrints(id); asides.delete(id); waiting = waiting && waiting.filter((r) => r.id !== id); tell() }
+      if (!why) { endRound(id); asides.delete(id); waiting = waiting && waiting.filter((r) => r.id !== id); tell() }
       return why
     },
     gone: () => gone,
@@ -348,7 +373,7 @@ export function openBills() {
     /** Nobody knows whether what is in the cart was sold. */
     isOpenUnsure: () => !!its && left(its).isUnsure,
     /** The goods in the cart go on as another bill, as nobody can read the one with this number. */
-    renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next }; if (labels?.id === id) labels = { ...labels, id: next }; void withPrints((prints) => prints.renumber(id, next)) },
+    renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next }; if (labels?.id === id) labels = { ...labels, id: next }; rounds.set(next, roundOf(id)); void withPrints((prints) => prints.renumber(id, next)) },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null; waiting = [] }
@@ -370,10 +395,10 @@ export function openBills() {
     leave() { if (last && forgotten.has(last.bill.id)) { last = null; tell() } },
 
     /** Until open ends, or somebody says that it is over, the bill is not changed and not paid again. What it ends with counts, also when no page is there. */
-    async pay(id: string, open: () => Promise<Paid>, what?: Doubt['asked']) {
+    async pay(id: string, open: (round: string) => Promise<Paid>, what?: Doubt['asked']) {
       if (stateOf(id)) return
       asked.set(id, what)
-      const mine = { id, isOld: false }
+      const mine = { id, isOld: false, round: roundOf(id) }
       for (const each of attempts) if (each.id === id) each.isOld = true
       attempts.add(mine)
       unsaid = null
@@ -382,11 +407,12 @@ export function openBills() {
       paying = mine
       tell()
       try {
-        if (await open() !== 'sold') return
+        if (await open(mine.round) !== 'sold') return
         sold.add(id)
         if (its?.cart.id === id) its = null
       } finally {
         attempts.delete(mine)
+        if (rounds.get(id) !== mine.round) settle(id)
         if (paying === mine) paying = null
         tell()
       }
@@ -441,8 +467,9 @@ export function openBills() {
     /** Only before the payment. */
     keepDraft(id: string, draft: LabelDraft) { if (!sold.has(id) && !forgotten.has(id)) labels = { id, draft }; tell() },
     /** Somebody else takes the drug. */
-    dropDraft() { labels = null; person++; if (its) dropPrints(its.cart.id); tell() },
-    person: () => person,
+    dropDraft() { labels = null; if (its) endRound(its.cart.id); tell() },
+    /** For whoever prints labels of it. */
+    roundOf(id: string) { const round = roundOf(id); mayHavePrints.add(round); return round },
     forgetTaker() { if (last?.taker || last?.labels) { const { taker: _, labels: __, ...rest } = last; last = rest; tell() } },
     see() { if (last) void disk.drop(last.bill.id); last = null; tellNext(); tell() },
     stateOf,
