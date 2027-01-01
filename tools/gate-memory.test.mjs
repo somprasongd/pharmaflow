@@ -351,7 +351,7 @@ test('gate/S62 the tests that a change adds or changes run in Thai time too, and
   assert.ok(/has a pass/.test(github.text) && !/ในเวลาไทย/.test(github.text), github.text)
 })
 
-test('gate/S63 a new test that passes only in UTC gives no pass, and the next run goes on from there', (t) => {
+test('gate/S63 gate/S68 a new test that passes only in UTC gives no pass, and the next run goes on from there', (t) => {
   const r = zones(t, {})
   const [thai, utc] = [inZone('Asia/Bangkok'), inZone('UTC')]
   const files = { 'tools/a.test.mjs': 'tool', 'web/src/a.test.ts': 'web', ...(!onWindows && { 'internal/a/a_test.go': 'go' }) }

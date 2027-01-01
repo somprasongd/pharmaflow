@@ -411,7 +411,7 @@ test.each<[string, Partial<BillQueueEntry>, string[], string | null, boolean]>([
 })
 test.each([['one thing came', false], ['two came', true]])('BIL-01/S304 BIL-01/S305 %s: it is read after a press, and goes when the entry turns out to be a bill', async (_, isMore) => {
   rights = ['refund', 'view-health', 'sell']
-  pages = [[{ ...reasoned, kept: isMore ? [kept('failed'), kept('failed')] : reasoned.kept }]]
+  pages = [[{ ...reasoned, gateReasonCount: 1, kept: isMore ? [kept('failed'), kept('failed')] : reasoned.kept }]]
   await open()
   await look('A1-3', 'ดูแล้ว')
   await push(openIt)
@@ -439,4 +439,41 @@ test('BIL-01/S305 more came to what is still no bill: the reasons are asked for 
   expect(dialog()).not.toContain('เหตุผลสมมติ')
   await push('ยังไม่ปิด')
   expect([isClosed(), document.body.textContent.includes('เหตุผลสมมติ')]).toEqual([true, false])
+})
+test.each<[string, string, () => void]>([['does not come', 'โหลดของล่าสุดไม่ได้', () => { isDown = 503 }], ['is not there', 'หาในคิวที่โหลดใหม่ไม่พบ', () => { pages = [[]] }]])('BIL-01/S305 it turned out to be another one, and the new one %s: the reasons go all the same', async (_, says, next) => {
+  rights = ['refund', 'view-health']
+  pages = [[reasoned]]
+  await open()
+  await look('A1-3', 'ดูแล้ว')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  next()
+  answers = [changed]
+  await push('ปิดรายการนี้')
+  expect([sent.length, dialog().includes(says), dialog().includes('เหตุผลสมมติ'), !!button(openIt), read.length]).toEqual([1, true, false, true, 1])
+})
+test('BIL-01/S305 the right to see health data was withdrawn: the reasons go at once', async () => {
+  rights = ['refund', 'view-health']
+  pages = [[reasoned]]
+  await open()
+  await look('A1-3')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  rights = ['refund']
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect([document.body.textContent.includes('เหตุผลสมมติ'), !!button(openIt), read.length]).toEqual([false, false, 1])
+})
+test.each<[string, Partial<BillQueueEntry>, boolean]>([
+  ['as many as the queue said', { gateReasonCount: 1 }, false],
+  ['another number of them, as more came since', { gateReasonCount: 2 }, true],
+  ['one that somebody closed before', { gateReasonCount: 1, lastClosing: { at: '2026-12-01T05:00:00Z', by: null, isByParty: null } }, true],
+])('BIL-01/S304 %s: whether it says that they may be of another one', async (_, more, says) => {
+  rights = ['refund', 'view-health']
+  pages = [[{ ...reasoned, ...more }]]
+  await open()
+  await look('A1-3')
+  await push(openIt)
+  await until(() => expect(dialog()).toContain('เหตุผลสมมติ'))
+  expect(dialog().includes('อาจเป็นของฉบับอื่น')).toBe(says)
 })

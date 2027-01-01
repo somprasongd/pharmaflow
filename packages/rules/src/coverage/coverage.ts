@@ -86,6 +86,9 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
   const ofFile = fileGates(bill, facts, [...ofBill, ...ofWarfarin])
   const now = [...ofBill, ...ofFile.filter((f) => !isOfWarfarin(f))]
   const fileGaps = ofFile.flatMap((f) => f.fileGaps ?? [])
+  // What somebody has, and nobody can compare, whoever said it.
+  const unmatched = new Set<Topic>([...gaps, ...fileGaps].flatMap(({ topic, why }) => (why === 'unmatched' ? [topic] : [])))
+  if (ofFile.some(({ because }) => because === 'allergy_unmatched')) unmatched.add('allergies')
   const ofAll = gates({ ...bill, answers: asIfAll(bill, facts, gaps.flatMap(({ topic, why }) => (why === 'unmatched' ? [] : [topic]))) }).filter((f) => isLacking(f) && !f.ask)
   const everywhere = [...ofAll, ...notSaid(ofFile.filter(isLacking), ofAll)]
   const lacking = everywhere.filter((f) => isOfCoverage(f, bill))
@@ -97,7 +100,7 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
     // Nobody can compare it with something in the bill of which not all is known, whatever that is.
     const isBlind = products.some((p) => p !== its && p.gap)
     const isIn = (all: readonly Finding[]) => all.some((f) => f.lines.some((i) => bill.lines[i]!.productId === productId))
-    const lacks = (Object.keys(asked) as Subject[]).filter((subject) => its.gap || (isBlind && ofPairs.includes(subject)) || isIn(lacking.filter((f) => subjectOf(f) === subject)) || gaps.some(({ topic, why }) => why === 'unmatched' && asked[subject].includes(topic)))
+    const lacks = (Object.keys(asked) as Subject[]).filter((subject) => its.gap || (isBlind && ofPairs.includes(subject)) || isIn(lacking.filter((f) => subjectOf(f) === subject)) || asked[subject].some((topic) => unmatched.has(topic)))
     const isUnbuilt = isIn(unbuilt)
     return { productId, isConfirmed: its.isConfirmed, isUnbuilt, lacks, checked: its.gap && !its.ingredients.length ? 'none' : lacks.length || isUnbuilt ? 'part' : 'all' }
   })
@@ -111,7 +114,7 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
     return { subject, gaps: its, why, checked: isNothing ? 'none' : its.length || fileGaps.some(({ topic }) => asked[subject].includes(topic)) || drugs.some(({ lacks }) => lacks.includes(subject)) || (ofPairs.includes(subject) && everywhere.some((f) => subjectOf(f) === subject)) ? 'part' : 'all' }
   })
   const [ask, isWarned] = [now.flatMap((f) => f.ask ?? []), now.some(({ outcome }) => outcome !== 'unknown')]
-  const undecided = gaps.filter(({ why }) => why === 'unmatched').length + now.filter((f) => mayHide(f) && isOfCoverage(f, bill)).length
+  const undecided = unmatched.size + now.filter((f) => mayHide(f) && isOfCoverage(f, bill)).length
   // Any drug may be the one that somebody is allergic to, or takes already. Of the other answers ask says whether a warning is about them.
   const isOpen = undecided > 0 || unbuilt.length > 0 || ask.length > 0 || fileGaps.length > 0 || gaps.some(({ topic }) => topic === 'allergies' || topic === 'medicines') || everywhere.some(mayHide)
   return { drugs, subjects, contents, ask, isWarned, undecided, isNoneFound: !isWarned && !isOpen && subjects.every(({ checked }) => checked !== 'none') }

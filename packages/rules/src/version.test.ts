@@ -5,7 +5,7 @@ import { rulesVersion } from './index'
 
 // What the rules were when rulesVersion last went up. While a version is not in main yet, more changes need no other
 // one: empty the code here, and the test tells the new one.
-const recorded = { version: 25, code: '23e8b413a99c1fc2' }
+const recorded = { version: 25, code: 'd545c4897b7f9b4a' }
 
 /** The code without comments and spaces, so that only a change of what it does counts. Strings stay as they are. */
 const bare = (code: string) => code.replace(/(['"`])(?:\\[^]|(?!\1)[^\\])*\1|\/\*[^]*?\*\/|\/\/.*|\s+/g, (part, quote) => (quote ? part : ''))

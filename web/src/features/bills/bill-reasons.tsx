@@ -44,7 +44,7 @@ export function BillReasons({ of, has, seesHealth, rights }: Props) {
           {!isOpen && <><p className="text-sm">{some} เป็นข้อมูลสุขภาพ การเปิดดูลงร่องรอยไว้ว่าใครเปิด</p><div><Button variant="outline" onClick={() => { box.current?.focus(); setOpen(true) }}>เปิดดูเหตุผล</Button></div></>}
           {isOpen && !data && !error && <p role="status">กำลังโหลด…</p>}
           {error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดเหตุผลไม่ได้</Notice>}
-          {data && !error && 'entry' in of && of.mayBeOfOther && <p className="text-sm">มีของมามากกว่าหนึ่งฉบับด้วยเลขภายในเดียวกัน เหตุผลบางข้ออาจเป็นของฉบับอื่น</p>}
+          {data && !error && 'entry' in of && (of.mayBeOfOther || data.reasons.length !== of.count) && <p className="text-sm">มีของมามากกว่าหนึ่งฉบับด้วยเลขภายในเดียวกัน เหตุผลบางข้ออาจเป็นของฉบับอื่น</p>}
           {data && !error && <ul className="flex list-disc flex-col gap-2 pl-5">{data.reasons.map((each, i) => (
             <li key={i}>
               <p>{each.gates.length ? `${each.gates.map((gate) => gateWords[gate] ?? `ด่าน ${gate}`).join(' และ ')}: ` : ''}{whyOf(each)}</p>
