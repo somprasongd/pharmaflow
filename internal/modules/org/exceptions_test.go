@@ -30,6 +30,7 @@ var notInTrace = map[string]string{
 	"customer.customer_access": "as customer.customer",
 	"customer.customer_change": "the names and phones that a customer had",
 	"customer.customer_merge":  "as customer.customer",
+	"customer.customer_asked":  "as customer.customer. An entry is only that an answer was confirmed",
 
 	"purchase.supplier":         "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",

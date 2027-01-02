@@ -179,6 +179,130 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 	return items, nil
 }
 
+const listAllergies = `-- name: ListAllergies :many
+select a.asked_id, a.ingredient_id, a.drug_group, a.raw_text, (a.ended_at is not null)::boolean as is_ended
+from customer.customer_allergy a where a.customer_id = any ($1::bigint[]) order by a.id desc
+`
+
+type ListAllergiesRow struct {
+	AskedID      *int64
+	IngredientID *int64
+	DrugGroup    *string
+	RawText      *string
+	IsEnded      bool
+}
+
+// Also those that a pharmacist ended.
+func (q *Queries) ListAllergies(ctx context.Context, ids []int64) ([]ListAllergiesRow, error) {
+	rows, err := q.db.Query(ctx, listAllergies, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllergiesRow
+	for rows.Next() {
+		var i ListAllergiesRow
+		if err := rows.Scan(
+			&i.AskedID,
+			&i.IngredientID,
+			&i.DrugGroup,
+			&i.RawText,
+			&i.IsEnded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAsked = `-- name: ListAsked :many
+select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed,
+  (select min(m.created_at) from customer.customer_merge m where a.customer_id in (m.customer_id, m.into_id) and m.undone_at is null)::timestamptz as merged_at
+from customer.customer_asked a where a.customer_id = any ($1::bigint[]) and (a.about = 'allergy') = $2::boolean order by a.id
+`
+
+type ListAskedParams struct {
+	Ids       []int64
+	IsAllergy bool
+}
+
+type ListAskedRow struct {
+	ID            int64
+	CustomerID    int64
+	About         string
+	IsYes         bool
+	AskedAt       pgtype.Timestamptz
+	AskedBy       int64
+	AskedAtShopID int64
+	IsConfirmed   bool
+	MergedAt      pgtype.Timestamptz
+}
+
+// What was asked of these files about allergies, or about everything else. merged_at: since when the file counts as another one, or, of the main one, another counts as it.
+func (q *Queries) ListAsked(ctx context.Context, arg ListAskedParams) ([]ListAskedRow, error) {
+	rows, err := q.db.Query(ctx, listAsked, arg.Ids, arg.IsAllergy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAskedRow
+	for rows.Next() {
+		var i ListAskedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CustomerID,
+			&i.About,
+			&i.IsYes,
+			&i.AskedAt,
+			&i.AskedBy,
+			&i.AskedAtShopID,
+			&i.IsConfirmed,
+			&i.MergedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMedicines = `-- name: ListMedicines :many
+select m.asked_id, m.ingredient_id, m.raw_text from customer.customer_medicine m where m.asked_id = any ($1::bigint[]) order by m.id
+`
+
+type ListMedicinesRow struct {
+	AskedID      int64
+	IngredientID *int64
+	RawText      *string
+}
+
+func (q *Queries) ListMedicines(ctx context.Context, asked []int64) ([]ListMedicinesRow, error) {
+	rows, err := q.db.Query(ctx, listMedicines, asked)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMedicinesRow
+	for rows.Next() {
+		var i ListMedicinesRow
+		if err := rows.Scan(&i.AskedID, &i.IngredientID, &i.RawText); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMerged = `-- name: ListMerged :many
 select m.id, m.customer_id, c.key, c.name, c.phone, m.created_at, m.created_by, (main.version <> m.into_version)::boolean as main_changed
 from customer.customer_merge m join customer.customer c on c.id = m.customer_id join customer.customer main on main.id = m.into_id
@@ -233,6 +357,21 @@ select from customer.customer c where c.key = any ($1::uuid[]) order by c.id for
 // Before they are read to be changed or merged. The lower number first, as customer.merge_is_right does.
 func (q *Queries) LockCustomers(ctx context.Context, keys []pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockCustomers, keys)
+	return err
+}
+
+const logHealthOpened = `-- name: LogHealthOpened :exec
+insert into customer.health_access_log (customer_id, about) select unnest($1::bigint[]), $2::text
+`
+
+type LogHealthOpenedParams struct {
+	Ids   []int64
+	About string
+}
+
+// Before the rows are read, for every file. PostgreSQL adds who, when, where and on which device.
+func (q *Queries) LogHealthOpened(ctx context.Context, arg LogHealthOpenedParams) error {
+	_, err := q.db.Exec(ctx, logHealthOpened, arg.Ids, arg.About)
 	return err
 }
 
