@@ -21,7 +21,7 @@ const ofPaperOnly = `select coalesce(string_agg(concat(coalesce(l.position, 0), 
 var saltA, saltB = strings.Repeat("0a", 32), strings.Repeat("0b", 32)
 
 func madeUp(lines ...int32) *prescription {
-	return &prescription{lines, new(ofPatient), new(int32(40)), nil, new(atHome), new(ofPrescriber), new("physician"), new(atWork), new(paperNo), &saltA, false}
+	return &prescription{lines, new(ofPatient), new(int32(40)), nil, new(atHome), new(ofPrescriber), new("physician"), new(atWork), new(paperNo), &saltA, false, nil, 0}
 }
 
 // in is b with what it says of p as its prescription.

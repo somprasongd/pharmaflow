@@ -340,11 +340,11 @@ func (q *Queries) AddPayment(ctx context.Context, arg AddPaymentParams) error {
 }
 
 const addPrescription = `-- name: AddPrescription :exec
-insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, seal_salt, is_late)
+insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, seal_salt, pictures, is_late)
 select $1, $2, $3::integer[] is not null, $4, $3::integer[], $5, $6, $7, $8,
-  $9, $10, $11, $12, $13,
-  not $14::boolean and exists (select from sale.sale s where s.shop_id = $15::bigint and s.event_id = $1)
-    or exists (select from sale.sale_prescription p where p.shop_id = $15::bigint and p.bill_event_id = $1 and p.is_readable)
+  $9, $10, $11, $12, $13, $14::text[],
+  not $15::boolean and exists (select from sale.sale s where s.shop_id = $16::bigint and s.event_id = $1)
+    or exists (select from sale.sale_prescription p where p.shop_id = $16::bigint and p.bill_event_id = $1 and p.is_readable)
 on conflict do nothing
 `
 
@@ -362,6 +362,7 @@ type AddPrescriptionParams struct {
 	PrescriberPlace      *string
 	PrescriptionNo       *string
 	SealSalt             *string
+	Pictures             []string
 	IsNew                bool
 	Shop                 int64
 }
@@ -382,10 +383,30 @@ func (q *Queries) AddPrescription(ctx context.Context, arg AddPrescriptionParams
 		arg.PrescriberPlace,
 		arg.PrescriptionNo,
 		arg.SealSalt,
+		arg.Pictures,
 		arg.IsNew,
 		arg.Shop,
 	)
 	return err
+}
+
+const addPrescriptionPicture = `-- name: AddPrescriptionPicture :execrows
+insert into sale.sale_prescription_picture (prescription_id, n, file_id) values ($1, $2, $3) on conflict (shop_id, prescription_id, n) do nothing
+`
+
+type AddPrescriptionPictureParams struct {
+	Prescription int64
+	N            int32
+	File         int64
+}
+
+// None: another request was first.
+func (q *Queries) AddPrescriptionPicture(ctx context.Context, arg AddPrescriptionPictureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addPrescriptionPicture, arg.Prescription, arg.N, arg.File)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const addPriced = `-- name: AddPriced :exec
@@ -912,6 +933,24 @@ func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (Bil
 		&i.Content,
 	)
 	return i, err
+}
+
+const billOfPicture = `-- name: BillOfPicture :one
+select s.id from sale.sale_prescription_picture c join sale.sale_prescription p on p.shop_id = c.shop_id and p.id = c.prescription_id join sale.sale s on s.shop_id = p.shop_id and s.event_id = p.bill_event_id
+where c.shop_id = $1::bigint and c.file_id = $2::bigint
+`
+
+type BillOfPictureParams struct {
+	Shop int64
+	File int64
+}
+
+// No row: no prescription of a recorded bill has this file.
+func (q *Queries) BillOfPicture(ctx context.Context, arg BillOfPictureParams) (int64, error) {
+	row := q.db.QueryRow(ctx, billOfPicture, arg.Shop, arg.File)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const billPayments = `-- name: BillPayments :many
@@ -1947,6 +1986,23 @@ func (q *Queries) HasReasons(ctx context.Context, arg HasReasonsParams) (bool, e
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const hasSentBill = `-- name: HasSentBill :one
+select exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2::bigint and t.event_id = $3)::boolean
+`
+
+type HasSentBillParams struct {
+	Shop   int64
+	Device int64
+	Bill   pgtype.UUID
+}
+
+func (q *Queries) HasSentBill(ctx context.Context, arg HasSentBillParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSentBill, arg.Shop, arg.Device, arg.Bill)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const heardOfShifts = `-- name: HeardOfShifts :many
@@ -3030,6 +3086,44 @@ func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams
 	return items, nil
 }
 
+const pictureToCome = `-- name: PictureToCome :one
+select p.id, array_position(p.pictures, $1::text)::integer as n, p.seal_salt, c.file_id from sale.sale_prescription p
+left join sale.sale_prescription_picture c on c.shop_id = p.shop_id and c.prescription_id = p.id and c.n = array_position(p.pictures, $1::text)
+where p.shop_id = $2::bigint and p.device_id = $3::bigint and p.bill_event_id = $4 and $1::text = any (p.pictures) order by p.id limit 1
+`
+
+type PictureToComeParams struct {
+	Picture string
+	Shop    int64
+	Device  int64
+	Bill    pgtype.UUID
+}
+
+type PictureToComeRow struct {
+	ID       int64
+	N        int32
+	SealSalt *string
+	FileID   *int64
+}
+
+// The first prescription of this device for a bill that names the picture, where in it, and the file when it came before. No row: none does.
+func (q *Queries) PictureToCome(ctx context.Context, arg PictureToComeParams) (PictureToComeRow, error) {
+	row := q.db.QueryRow(ctx, pictureToCome,
+		arg.Picture,
+		arg.Shop,
+		arg.Device,
+		arg.Bill,
+	)
+	var i PictureToComeRow
+	err := row.Scan(
+		&i.ID,
+		&i.N,
+		&i.SealSalt,
+		&i.FileID,
+	)
+	return i, err
+}
+
 const prescribedBills = `-- name: PrescribedBills :many
 select s.id, s.bill_no, s.listed_at, s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
 from sale.sale s where s.shop_id = $1::bigint and s.listed_at >= $2::timestamptz and ($3::bigint is null or s.seller_id = $3::bigint)
@@ -3137,8 +3231,45 @@ func (q *Queries) PrescriptionFills(ctx context.Context, arg PrescriptionFillsPa
 	return items, nil
 }
 
+const prescriptionPictures = `-- name: PrescriptionPictures :many
+select p.pictures[c.n]::text as picture, c.file_id from sale.sale_prescription_picture c join sale.sale_prescription p on p.shop_id = c.shop_id and p.id = c.prescription_id
+where p.shop_id = $1::bigint and p.device_id = $2::bigint and p.bill_event_id = $3
+`
+
+type PrescriptionPicturesParams struct {
+	Shop   int64
+	Device int64
+	Bill   pgtype.UUID
+}
+
+type PrescriptionPicturesRow struct {
+	Picture string
+	FileID  int64
+}
+
+// Those that came of what one device sent for a bill, each as its prescription names it.
+func (q *Queries) PrescriptionPictures(ctx context.Context, arg PrescriptionPicturesParams) ([]PrescriptionPicturesRow, error) {
+	rows, err := q.db.Query(ctx, prescriptionPictures, arg.Shop, arg.Device, arg.Bill)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PrescriptionPicturesRow
+	for rows.Next() {
+		var i PrescriptionPicturesRow
+		if err := rows.Scan(&i.Picture, &i.FileID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const prescriptionsOf = `-- name: PrescriptionsOf :many
-select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
+select p.bill_event_id, p.device_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt, p.pictures from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
 `
 
 type PrescriptionsOfParams struct {
@@ -3148,6 +3279,7 @@ type PrescriptionsOfParams struct {
 
 type PrescriptionsOfRow struct {
 	BillEventID          pgtype.UUID
+	DeviceID             int64
 	Lines                []int32
 	PatientName          *string
 	PatientYears         *int32
@@ -3158,6 +3290,7 @@ type PrescriptionsOfRow struct {
 	PrescriberPlace      *string
 	PrescriptionNo       *string
 	SealSalt             *string
+	Pictures             []string
 }
 
 // All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
@@ -3172,6 +3305,7 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 		var i PrescriptionsOfRow
 		if err := rows.Scan(
 			&i.BillEventID,
+			&i.DeviceID,
 			&i.Lines,
 			&i.PatientName,
 			&i.PatientYears,
@@ -3182,6 +3316,7 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 			&i.PrescriberPlace,
 			&i.PrescriptionNo,
 			&i.SealSalt,
+			&i.Pictures,
 		); err != nil {
 			return nil, err
 		}

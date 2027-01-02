@@ -31,6 +31,7 @@ import type {
   PictureSent,
   ProblemResponse,
   SendBillParams,
+  SendPrescriptionPictureParams,
   SendProductPictureParams,
   SentBill
 } from './api.gen.schemas';
@@ -344,7 +345,7 @@ export const getGetFileUrl = (kind: 'logo' | 'prescription' | 'authority_answer'
 }
 
 /**
- * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
+ * The right depends on the kind. A prescription is only for who may read getBillPrescription of its bill, and the trace says each time who looked at that of which bill. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
 export const getFile = async (kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
@@ -402,7 +403,7 @@ export type GetFileQueryError = ProblemResponse
 
 
 /**
- * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
+ * The right depends on the kind. A prescription is only for who may read getBillPrescription of its bill, and the trace says each time who looked at that of which bill. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
@@ -417,7 +418,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> }
 /**
- * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
+ * The right depends on the kind. A prescription is only for who may read getBillPrescription of its bill, and the trace says each time who looked at that of which bill. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
@@ -432,7 +433,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> }
 /**
- * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
+ * The right depends on the kind. A prescription is only for who may read getBillPrescription of its bill, and the trace says each time who looked at that of which bill. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
@@ -441,7 +442,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> }
 /**
- * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
+ * The right depends on the kind. A prescription is only for who may read getBillPrescription of its bill, and the trace says each time who looked at that of which bill. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
@@ -792,4 +793,113 @@ export const useSendBill = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getSendBillMutationOptions(options), queryClient);
+    }
+    export type sendPrescriptionPictureResponse204 = {
+  data: void
+  status: 204
+}
+
+export type sendPrescriptionPictureResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type sendPrescriptionPictureResponseSuccess = (sendPrescriptionPictureResponse204) & {
+  headers: Headers;
+};
+export type sendPrescriptionPictureResponseError = (sendPrescriptionPictureResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendPrescriptionPictureResponse = (sendPrescriptionPictureResponseSuccess | sendPrescriptionPictureResponseError)
+
+export const getSendPrescriptionPictureUrl = (params: SendPrescriptionPictureParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/prescription-pictures?${stringifiedParams}` : `/api/prescription-pictures`
+}
+
+/**
+ * After sendBill said that the server has the bill, from the same device, one picture at a time. No bill waits for a picture, and none gets a reason to look at it because one is late. 409 bill_not_here: this device has not sent that bill, or the server forgot it in a restore, so send the picture again after the bill. 409 picture_not_taken: no prescription that could be read and that this device sent with the bill names it, or what came is not what the name says. It is never taken, and nor is what is refused with 422. 429 too_many_pictures, 503 and 500: send the same again later. 401 as for sendBill
+ * @summary Give the server one picture that the prescription of a bill names, also when the device is locked
+ */
+export const sendPrescriptionPicture = async (sendPrescriptionPictureBody: Blob,
+    params: SendPrescriptionPictureParams, options?: RequestInit): Promise<sendPrescriptionPictureResponse> => {
+
+  const res = await fetch(getSendPrescriptionPictureUrl(params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'image/jpeg' }, options?.headers),
+    body: sendPrescriptionPictureBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendPrescriptionPictureResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as sendPrescriptionPictureResponse
+}
+
+
+
+
+
+export const getSendPrescriptionPictureMutationKey = () => ['sendPrescriptionPicture'] as const;
+
+export const getSendPrescriptionPictureMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendPrescriptionPicture>>, TError,SendPrescriptionPictureMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendPrescriptionPicture>>, TError,SendPrescriptionPictureMutationVariables, TContext> => {
+
+const mutationKey = getSendPrescriptionPictureMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendPrescriptionPicture>>, SendPrescriptionPictureMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  sendPrescriptionPicture(data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendPrescriptionPictureMutationResult = NonNullable<Awaited<ReturnType<typeof sendPrescriptionPicture>>>
+    export type SendPrescriptionPictureMutationBody = Blob
+    export type SendPrescriptionPictureMutationError = ProblemResponse
+    export type SendPrescriptionPictureMutationVariables = {data: Blob;params: SendPrescriptionPictureParams}
+
+    /**
+ * After sendBill said that the server has the bill, from the same device, one picture at a time. No bill waits for a picture, and none gets a reason to look at it because one is late. 409 bill_not_here: this device has not sent that bill, or the server forgot it in a restore, so send the picture again after the bill. 409 picture_not_taken: no prescription that could be read and that this device sent with the bill names it, or what came is not what the name says. It is never taken, and nor is what is refused with 422. 429 too_many_pictures, 503 and 500: send the same again later. 401 as for sendBill
+ * @summary Give the server one picture that the prescription of a bill names, also when the device is locked
+ */
+export const useSendPrescriptionPicture = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendPrescriptionPicture>>, TError,SendPrescriptionPictureMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendPrescriptionPicture>>,
+        TError,
+        SendPrescriptionPictureMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendPrescriptionPictureMutationOptions(options), queryClient);
     }

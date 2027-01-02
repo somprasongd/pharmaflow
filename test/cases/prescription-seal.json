@@ -3,7 +3,8 @@
     "ค่าผูกของใบสั่งยากับบิล กติกาอยู่ใน test/scenarios/POS-07.md ข้อ 60 ถึง 73 · เซิร์ฟเวอร์และเครื่องขายใช้ไฟล์เดียวกัน · ชื่อ ที่อยู่ และเลขทุกตัวเป็นค่าสมมติ เลขสุ่มในไฟล์นี้ใครก็สร้างได้ ห้ามใช้จริง",
     "salt คือเลขสุ่ม 32 ไบต์ เขียนเป็นเลขฐานสิบหกตัวเล็ก 64 ตัว เครื่องขายสุ่มใหม่ทุกครั้งที่กรอกหรือแก้ใบสั่งของบิลหนึ่ง · ไปกับใบสั่งเท่านั้น ห้ามอยู่ในบิล การยืนยัน หรือ log",
     "seal คือ SHA-256 เขียนเป็นเลขฐานสิบหกตัวเล็ก ของส่วนเหล่านี้ต่อกันตามลำดับ: salt ตามที่เขียน · event คือ event_id ของบิล ตัวพิมพ์เล็กมีขีด · คำว่า prescription · patientName · patientYears · patientMonths · patientAddress · prescriberName · prescriberProfession · prescriberPlace · prescriptionNo · lines ไม่อยู่ในนี้ เพราะลำดับเลื่อนเมื่อแก้บิล บิลและเนื้อหาที่ยืนยันบอก lines ของตัวเองใน prescribed",
-    "ทุกส่วนเป็นข้อความ UTF-8 นำหน้าด้วยจำนวนไบต์เป็นเลข 4 ไบต์ ไบต์ใหญ่ก่อน · ตัวเลขเขียนเป็นเลขฐานสิบ · null คือ 4 ไบต์ที่เป็น ff ทั้งหมดและไม่มีอะไรตาม · ช่องที่ว่างหรือมีแต่ช่องว่างต้องส่งเป็น null เพราะเซิร์ฟเวอร์เก็บเป็นไม่ทราบก่อนคิดค่าผูก"
+    "ทุกส่วนเป็นข้อความ UTF-8 นำหน้าด้วยจำนวนไบต์เป็นเลข 4 ไบต์ ไบต์ใหญ่ก่อน · ตัวเลขเขียนเป็นเลขฐานสิบ · null คือ 4 ไบต์ที่เป็น ff ทั้งหมดและไม่มีอะไรตาม · ช่องที่ว่างหรือมีแต่ช่องว่างต้องส่งเป็น null เพราะเซิร์ฟเวอร์เก็บเป็นไม่ทราบก่อนคิดค่าผูก",
+    "pictures คือค่าของรูปใบสั่ง ไม่เกิน 4 รูป ตามลำดับที่เครื่องขายส่ง · seal ต่อค่าเหล่านี้ท้ายสุด ค่าละหนึ่งส่วน · ไม่มีรูป ไม่มีช่องนี้และไม่มีส่วนใดเพิ่ม · ค่าของรูปหนึ่งคือ SHA-256 แบบเดียวกันของ salt คำว่า picture และไบต์ของรูปที่ส่ง ต่อกันตามลำดับ จึงใช้แฮชของรูปเปล่า ๆ แทนไม่ได้ · ตัวอย่างอยู่ใน pictures ท้ายไฟล์ ซึ่ง bytes คือข้อความ UTF-8 แทนไบต์ของรูป"
   ],
   "cases": [
     { "name": "ตัวอย่างใน sent-bill.json", "event": "00000000-0000-4000-8000-000000000001",
@@ -17,6 +18,20 @@
       "seal": "06d5d16fb92dc541b168758c4b3588497fb7e027c641113c597eb020cd0cc4aa" },
     { "name": "ตัวอักษรนอก BMP ขึ้นบรรทัดใหม่ และอัญประกาศ", "event": "00000000-0000-4000-8000-00000000000b",
       "prescription": {"lines": [3], "patientName": "ผู้ป่วย \"สมมติ\" 𝒜", "patientYears": null, "patientMonths": 0, "patientAddress": "บรรทัดหนึ่ง\nบรรทัดสอง", "prescriberName": "ผู้สั่ง\\สมมติ", "prescriberProfession": "dentist", "prescriberPlace": null, "prescriptionNo": " มีช่องว่างหน้าหลัง ", "salt": "5a1cbb8e04b83a42131cc22bdf89eaa86482ca3e0bed01f0afec8daa44189709"},
-      "seal": "02c4118f46792f0771acf3ac7651efa805f8755d4e73abee892e1116f778d9b8" }
+      "seal": "02c4118f46792f0771acf3ac7651efa805f8755d4e73abee892e1116f778d9b8" },
+    { "name": "มีรูปเดียว", "event": "00000000-0000-4000-8000-000000000001",
+      "prescription": {"lines": [1], "patientName": "ผู้ป่วยสมมติ", "patientYears": 40, "patientMonths": null, "patientAddress": "ที่อยู่ผู้ป่วยสมมติ", "prescriberName": "ผู้สั่งสมมติ", "prescriberProfession": "physician", "prescriberPlace": "ที่ทำงานสมมติ", "prescriptionNo": null, "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b", "pictures": ["38d740964be1a868c3eeb69bfc5d0e4e8054eb2df071c5bc149fb8677f791d94"]},
+      "seal": "1e11157cdc85d002b68bac5a16a2b8e163ddba643482459baef19a761a68f587" },
+    { "name": "มีสองรูป", "event": "00000000-0000-4000-8000-000000000001",
+      "prescription": {"lines": [1], "patientName": "ผู้ป่วยสมมติ", "patientYears": 40, "patientMonths": null, "patientAddress": "ที่อยู่ผู้ป่วยสมมติ", "prescriberName": "ผู้สั่งสมมติ", "prescriberProfession": "physician", "prescriberPlace": "ที่ทำงานสมมติ", "prescriptionNo": null, "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b", "pictures": ["38d740964be1a868c3eeb69bfc5d0e4e8054eb2df071c5bc149fb8677f791d94", "d04cce7d3e48b4bd5211b95bf008efb7e5b6fd8cd87087c05360343913781c9a"]},
+      "seal": "fce44c563aebacde6cbe9441a779b4fe28a22c5df9f51d6aaca19b90f68c84a2" },
+    { "name": "สองรูปเดิมสลับลำดับ", "event": "00000000-0000-4000-8000-000000000001",
+      "prescription": {"lines": [1], "patientName": "ผู้ป่วยสมมติ", "patientYears": 40, "patientMonths": null, "patientAddress": "ที่อยู่ผู้ป่วยสมมติ", "prescriberName": "ผู้สั่งสมมติ", "prescriberProfession": "physician", "prescriberPlace": "ที่ทำงานสมมติ", "prescriptionNo": null, "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b", "pictures": ["d04cce7d3e48b4bd5211b95bf008efb7e5b6fd8cd87087c05360343913781c9a", "38d740964be1a868c3eeb69bfc5d0e4e8054eb2df071c5bc149fb8677f791d94"]},
+      "seal": "d91e51f00594d6c337dc3131aaee797f6bfdec5ef6aec04802c0e937269e8317" }
+  ],
+  "pictures": [
+    {"name": "รูปหนึ่ง", "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b", "bytes": "ไบต์สมมติของรูปหนึ่ง", "picture": "38d740964be1a868c3eeb69bfc5d0e4e8054eb2df071c5bc149fb8677f791d94"},
+    {"name": "รูปเดียวกัน เลขสุ่มอื่น", "salt": "5a1cbb8e04b83a42131cc22bdf89eaa86482ca3e0bed01f0afec8daa44189709", "bytes": "ไบต์สมมติของรูปหนึ่ง", "picture": "e1a1b1b5012b5797388f9afca94597df603cb1ef3b120e23e89c788c7a5b504f"},
+    {"name": "รูปที่สอง", "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b", "bytes": "ไบต์สมมติของรูปที่สอง", "picture": "d04cce7d3e48b4bd5211b95bf008efb7e5b6fd8cd87087c05360343913781c9a"}
   ]
 }

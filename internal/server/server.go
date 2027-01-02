@@ -61,7 +61,7 @@ func New(version string, pool *pgxpool.Pool, web fs.FS, store *files.Store) *fib
 	staff := org.New(at)
 	shelf, goods, products := files.NewShelf(at, store), stock.New(at).Telling(sale.ReturnsOf).Tracing(purchase.KeptFrom).Naming(sale.BillsOf).Undoing(sale.CameBack).Numbering(purchase.ReceiptsOf), catalog.New(at, drugref.New(), stock.HasMoved).Telling(label.DrugChanged).Merging(stock.HadLot)
 	sales := sale.New(at, goods, products)
-	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), cash.New(at), products, label.New(at, products, drugref.New()), report.New(at, pending...), goods, purchase.New(at, goods), customer.New(at).Counting(sales.CountCustomerBills), sales, fileAPI{shelf, products, sending}, uploadAPI{staff, products, shelf, sending})
+	return build(api.Spec, web, staff.SignedIn, staff, staff, ops.New(version, pool), cash.New(at), products, label.New(at, products, drugref.New()), report.New(at, pending...), goods, purchase.New(at, goods), customer.New(at).Counting(sales.CountCustomerBills), sales, fileAPI{shelf, products, sales, sending}, uploadAPI{staff, products, sales, shelf, sending})
 }
 
 // mostBytes is the size of a request that is not a file. JSON takes far more memory than its text, and the machine of a shop is small.

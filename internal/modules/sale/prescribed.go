@@ -43,6 +43,9 @@ func (p prescription) seal(event pgtype.UUID) string {
 		p.PatientName, number(p.PatientYears), number(p.PatientMonths), p.PatientAddress, p.PrescriberName, p.Profession, p.Place, p.No} {
 		add(part)
 	}
+	for _, one := range p.Pictures { // without any the seal is as before there were pictures
+		add(&one)
+	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
 

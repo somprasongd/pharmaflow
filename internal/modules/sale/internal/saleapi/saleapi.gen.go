@@ -843,6 +843,9 @@ type BillPrescription struct {
 	// Missing Those that are not known, so they can be filled in
 	Missing []PrescriptionField `json:"missing"`
 
+	// Pictures Those of what came, in its order. Not there: it has none, or state is not came
+	Pictures *[]PrescriptionPicture `json:"pictures,omitempty"`
+
 	// Sold What came, which nobody can change. Nothing is known unless state is came: what came and is not of this bill is not told, as it may be of somebody else
 	Sold PrescriptionFields `json:"sold"`
 
@@ -2012,6 +2015,12 @@ type PrescriptionGlance struct {
 	State PrescriptionState `json:"state"`
 }
 
+// PrescriptionPicture defines model for PrescriptionPicture.
+type PrescriptionPicture struct {
+	// FileId For getFile, as prescription. null: the device has not sent it yet
+	FileId *int64 `json:"fileId"`
+}
+
 // PrescriptionState came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
 type PrescriptionState string
 
@@ -2257,6 +2266,9 @@ type SettingsInSet struct {
 
 	// ShowPictures False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId
 	ShowPictures bool `json:"showPictures"`
+
+	// TakesPrescriptionPictures True: a prescription may have pictures, and sendPrescriptionPicture takes them. Not there: this server cannot read a prescription that has them, so a device must send none
+	TakesPrescriptionPictures bool `json:"takesPrescriptionPictures"`
 
 	// TakesPrescriptions True: this server takes the prescription out of what sendBill sends before it keeps the bill. Not there: it may not, and a device must send none, as the name of the patient would stay in the bill
 	TakesPrescriptions bool `json:"takesPrescriptions"`

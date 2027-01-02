@@ -54,6 +54,8 @@ export interface SettingsInSet {
   asksPinAgain: boolean;
   /** True: this server takes the prescription out of what sendBill sends before it keeps the bill. Not there: it may not, and a device must send none, as the name of the patient would stay in the bill */
   takesPrescriptions: boolean;
+  /** True: a prescription may have pictures, and sendPrescriptionPicture takes them. Not there: this server cannot read a prescription that has them, so a device must send none */
+  takesPrescriptionPictures: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
   cutoffs?: CutoffsInSet;
@@ -1265,6 +1267,14 @@ export interface PrescriptionFill {
   fields: PrescriptionFields;
 }
 
+export interface PrescriptionPicture {
+  /**
+     * For getFile, as prescription. null: the device has not sent it yet
+     * @nullable
+     */
+  fileId: number | null;
+}
+
 export interface BillPrescription {
   state: PrescriptionState;
   /** Those that it is for, as the bill says, from 1. Empty: the bill does not say */
@@ -1279,6 +1289,8 @@ export interface BillPrescription {
   sold: PrescriptionFields;
   /** Each time that somebody filled it in, the first one first. The last one counts */
   fills: PrescriptionFill[];
+  /** Those of what came, in its order. Not there: it has none, or state is not came */
+  pictures?: PrescriptionPicture[];
 }
 
 export interface GateReason {
@@ -7016,6 +7028,13 @@ export type SendBillParams = {
   setAt?: string;
   /** What the clock of the device says as it sends this, as 2026-12-31T10:15:00+07:00. More than 5 minutes off, or no time: people have to look at the bill. Without it nothing of this is looked for */
   clock?: string;
+};
+
+export type SendPrescriptionPictureParams = {
+  /** The same as of sendBill */
+  event: string;
+  /** What pictures of the prescription says for it, as test/cases/prescription-seal.json makes it. It is made of the bytes that are sent here, and the server takes out of those what shows no picture, such as the place where it was taken */
+  picture: string;
 };
 
 export type FillBillPrescriptionBody = {

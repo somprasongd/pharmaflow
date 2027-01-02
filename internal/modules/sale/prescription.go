@@ -28,7 +28,7 @@ const (
 
 var (
 	// prescriptionNames are those of its fields that a bill never has, and its own, which is the first.
-	prescriptionNames = []string{"prescription", "patientName", "patientYears", "patientMonths", "patientAddress", "prescriberName", "prescriberProfession", "prescriberPlace", "prescriptionNo", "salt"}
+	prescriptionNames = []string{"prescription", "patientName", "patientYears", "patientMonths", "patientAddress", "prescriberName", "prescriberProfession", "prescriberPlace", "prescriptionNo", "salt", "pictures"}
 	prescriptionField = fieldOf(prescriptionNames)
 	professions       = []string{"physician", "dentist", "veterinarian"} // as the database has them
 )
@@ -46,6 +46,9 @@ type prescription struct {
 	No             *string `json:"prescriptionNo"`
 	Salt           *string `json:"salt,omitzero"` // what its seal was made with. Nil: it came without one, so nobody can tell whether it is the one of the bill
 	isOver         bool    // nothing of it is left because its device sent too many for the bill, and not because nobody could read it
+
+	Pictures []string `json:"pictures,omitzero"` // as pictureHash makes each. Nil: none
+	device   int64    // that sent it, of one that was kept
 }
 
 // fieldOf finds where one of names is a field in what is no JSON, or in a text that has JSON in it, also when its letters or quotes are written as \u0070, and with blanks (isBlank) around it.
@@ -164,6 +167,10 @@ func readPrescription(said json.RawMessage) *prescription {
 		isRight = isRight && (*one.text == nil || utf8.RuneCountInString(**one.text) <= one.most)
 	}
 	slices.Sort(p.Lines)
+	isRight = isRight && len(p.Pictures) <= mostPaperPictures && (len(p.Pictures) == 0 || p.Salt != nil) && !slices.ContainsFunc(p.Pictures, func(one string) bool { return !hex64.MatchString(one) })
+	if len(p.Pictures) == 0 {
+		p.Pictures = nil
+	}
 	isRight = isRight && (p.Profession == nil || slices.Contains(professions, *p.Profession))
 	isRight = isRight && (p.PatientYears == nil || *p.PatientYears >= 0 && *p.PatientYears <= 150) && (p.PatientMonths == nil || *p.PatientMonths >= 0 && *p.PatientMonths <= 11)
 	if !isRight {
@@ -211,6 +218,6 @@ func keepPrescription(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *pres
 	}
 	return saledb.New(tx).AddPrescription(ctx, saledb.AddPrescriptionParams{
 		Bill: event, Staff: seller, ContentHash: p.hash(tx.Actor().Device), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
-		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, IsNew: isNew, Shop: tx.Actor().Shop,
+		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, Pictures: p.Pictures, IsNew: isNew, Shop: tx.Actor().Shop,
 	})
 }

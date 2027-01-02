@@ -56,7 +56,7 @@ func readSheets(ctx context.Context, r db.Reader, ask saledb.PrescribedBillsPara
 	}
 	for _, c := range came {
 		s := byEvent[c.BillEventID]
-		s.came = append(s.came, prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false})
+		s.came = append(s.came, prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false, c.Pictures, c.DeviceID})
 	}
 	fills, err := q.PrescriptionFills(ctx, saledb.PrescriptionFillsParams{Shop: ask.Shop, Sales: slices.Collect(maps.Keys(byID))})
 	for _, f := range fills {
@@ -157,6 +157,11 @@ func (s *Service) seePaper(ctx context.Context, who db.Actor, bill int64) (out s
 		out = saleapi.BillPrescription{State: of.state, Lines: append([]int32{}, of.lines...), IsVoid: of.IsVoid, Fields: of.now(), Missing: of.missing(), Sold: of.its.fields()}
 		if out.Fills, err = of.told(ctx, tx); err != nil {
 			return err
+		}
+		if its, err := of.pictures(ctx, tx); err != nil {
+			return err
+		} else if its != nil {
+			out.Pictures = &its
 		}
 		return audit.Event(ctx, tx, paperSeen, "", audit.Row{Table: "sale.sale", ID: bill})
 	})
