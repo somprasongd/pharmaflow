@@ -41,6 +41,28 @@ from customer.customer_merge m join customer.customer c on c.id = m.customer_id 
 -- name: SplitCustomer :exec
 update customer.customer_merge m set undone_at = now(), undone_by = sqlc.arg(by)::bigint where m.id = sqlc.arg(merge);
 
+-- name: ListAlike :many
+-- Everybody of whom some file has the phone or the name of a file of somebody else. Who shares one has the same place: of the first file that has it. found_name and found_phone are of the file of this
+-- person that has it, the main one when it does. Not by name when all files with that name have one phone: they are there by phone. It reads each file once and compares no pairs.
+with file as (select c.id, coalesce(m.into_id, c.id) as main_id, c.phone, c.name_key from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null),
+has as (select f.*, false as by_name, f.phone as value from file f where f.phone is not null union all select f.*, true, f.name_key from file f),
+shared as (select h.by_name, h.value, min(h.id) * 2 + h.by_name::integer as place from has h group by h.by_name, h.value
+  having min(h.main_id) <> max(h.main_id) and not (h.by_name and count(h.phone) = count(*) and min(h.phone) = max(h.phone))),
+person as (select s.place, s.by_name, h.main_id, (array_agg(h.id order by h.id <> h.main_id, h.id))[1] as file_id from shared s join has h on h.by_name = s.by_name and h.value = s.value group by s.place, s.by_name, h.main_id)
+select p.place::bigint as place, p.by_name, main.id, main.key, main.version, main.name, main.phone, (found.id <> main.id)::boolean as is_merged, found.name as found_name, found.phone as found_phone
+from person p join customer.customer main on main.id = p.main_id join customer.customer found on found.id = p.file_id order by p.place, main.id;
+
+-- name: ListDifferent :many
+-- Who was said to be two people, as long as neither file changed since.
+select d.customer_id, d.other_id from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version;
+
+-- name: SaveDifferent :execrows
+-- Each of these files with each other one, as they are now. Lock them first. None: all of it was said before.
+insert into customer.customer_different (customer_id, version, other_id, other_version)
+select one.id, one.version, other.id, other.version from customer.customer one join customer.customer other on other.id > one.id
+where one.id = any (sqlc.arg(ids)::bigint[]) and other.id = any (sqlc.arg(ids)::bigint[]) on conflict do nothing;
+
 -- name: SaveCustomer :exec
 -- PostgreSQL keeps what was there, in customer.customer_change.
 update customer.customer c set name = sqlc.arg(name), phone = sqlc.narg(phone), version = c.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where c.id = sqlc.arg(id);

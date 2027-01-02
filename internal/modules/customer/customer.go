@@ -40,7 +40,7 @@ const (
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{customerAdded: "เพิ่มลูกค้า", customerChanged: "แก้ชื่อหรือเบอร์ของลูกค้า", customerOpened: "เปิดแฟ้มลูกค้า",
 	customerFromTill: "เพิ่มลูกค้าที่เครื่องขาย คนเพิ่มตามที่เครื่องบอก", customerFromTillNoRight: "เพิ่มลูกค้าที่เครื่องขาย คนที่เครื่องบอกไม่มีสิทธิ์ดูลูกค้าตอนที่ส่งมา หรือไม่ทราบว่าใคร",
-	customerMerged: "รวมแฟ้มลูกค้าซ้ำ", customerSplit: "แยกแฟ้มลูกค้าที่รวมไว้"}
+	customerMerged: "รวมแฟ้มลูกค้าซ้ำ", customerSplit: "แยกแฟ้มลูกค้าที่รวมไว้", customersDiffer: "ตอบว่าแฟ้มลูกค้าที่คล้ายกันเป็นคนละคน"}
 
 const (
 	longestName  = 200 // letters. The database has the same limits

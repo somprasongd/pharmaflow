@@ -1871,6 +1871,40 @@ paths:
           description: "Added, or the same was sent before. 409 customer_key_taken: this key has a file with another name or phone, which stays as it is"
         default:
           $ref: "#/components/responses/Problem"
+  /api/customers/alike:
+    get:
+      tags: [customer]
+      operationId: listAlikeCustomers
+      x-permission: view-customers
+      summary: Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+      description: "For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone"
+      parameters:
+        - { name: after, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: Up to 20 groups, the one with the oldest file first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlikeCustomers" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/different:
+    post:
+      tags: [customer]
+      operationId: sayCustomersDiffer
+      x-permission: view-customers
+      summary: Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
+      description: "For whom mergeCustomer is. All of it is saved or nothing. 404 customer_not_found as with openCustomer. 409 changed: one of them was changed or merged after it was read, so read the list again"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DifferentCustomers" }
+      responses:
+        "204":
+          description: Saved, also when somebody said it before
+        default:
+          $ref: "#/components/responses/Problem"
   /api/customers/from-till:
     post:
       tags: [customer]
@@ -7158,6 +7192,41 @@ components:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
         mainKey: { type: string, format: uuid, description: Only with merged }
+    AlikeCustomers:
+      type: object
+      required: [groups]
+      properties:
+        groups: { type: array, items: { $ref: "#/components/schemas/AlikeGroup" } }
+        next: { type: integer, format: int64, description: "For after. Missing: there are no more" }
+    AlikeGroup:
+      type: object
+      required: [by, customers, isMore]
+      properties:
+        by: { type: string, enum: [phone, name], description: What all of them have in common }
+        phoneEnd: { type: string, description: "The last 4 digits of that phone. Missing: it is the name" }
+        customers: { type: array, items: { $ref: "#/components/schemas/AlikeCustomer" }, description: "From 2 to 20. Who was compared with the fewest of the others comes first" }
+        isMore: { type: boolean, description: "true: there are more. They come once these are merged or said to be different" }
+    AlikeCustomer:
+      type: object
+      required: [key, version, name, phoneEnd, differentFrom]
+      properties:
+        key: { type: string, format: uuid, description: Of the main file }
+        version: { type: integer, format: int32, description: For DifferentCustomer }
+        name: { type: string }
+        phoneEnd: { type: [string, "null"], description: As in CustomerInList }
+        foundAs: { type: string, description: "The name of a file that was merged into this one and has that phone or name, when this one does not. Say so" }
+        differentFrom: { type: array, items: { type: string, format: uuid }, description: The keys of those in customers of whom somebody said already that this is another person }
+    DifferentCustomers:
+      type: object
+      required: [customers]
+      properties:
+        customers: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/DifferentCustomer" }, description: At least 2 }
+    DifferentCustomer:
+      type: object
+      required: [key, version]
+      properties:
+        key: { type: string, format: uuid }
+        version: { type: integer, format: int32, description: Of AlikeCustomer as it was shown }
     CustomerMerge:
       type: object
       required: [intoKey]

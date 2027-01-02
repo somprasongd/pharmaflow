@@ -5929,6 +5929,65 @@ export interface CustomerNotChanged {
   mainKey?: string;
 }
 
+/**
+ * What all of them have in common
+ */
+export type AlikeGroupBy = typeof AlikeGroupBy[keyof typeof AlikeGroupBy];
+
+
+export const AlikeGroupBy = {
+  phone: 'phone',
+  name: 'name',
+} as const;
+
+export interface AlikeCustomer {
+  /** Of the main file */
+  key: string;
+  /** For DifferentCustomer */
+  version: number;
+  name: string;
+  /**
+     * As in CustomerInList
+     * @nullable
+     */
+  phoneEnd: string | null;
+  /** The name of a file that was merged into this one and has that phone or name, when this one does not. Say so */
+  foundAs?: string;
+  /** The keys of those in customers of whom somebody said already that this is another person */
+  differentFrom: string[];
+}
+
+export interface AlikeGroup {
+  /** What all of them have in common */
+  by: AlikeGroupBy;
+  /** The last 4 digits of that phone. Missing: it is the name */
+  phoneEnd?: string;
+  /** From 2 to 20. Who was compared with the fewest of the others comes first */
+  customers: AlikeCustomer[];
+  /** true: there are more. They come once these are merged or said to be different */
+  isMore: boolean;
+}
+
+export interface AlikeCustomers {
+  groups: AlikeGroup[];
+  /** For after. Missing: there are no more */
+  next?: number;
+}
+
+export interface DifferentCustomer {
+  key: string;
+  /** Of AlikeCustomer as it was shown */
+  version: number;
+}
+
+export interface DifferentCustomers {
+  /**
+     * At least 2
+     * @maxItems 20
+     */
+  customers: DifferentCustomer[];
+}
+
 export interface CustomerMerge {
   /** Of the main file */
   intoKey: string;
@@ -6705,6 +6764,11 @@ export type ListBackorderFillsParams = {
   q?: string;
   /** next of the answer before */
   before?: number;
+};
+
+export type ListAlikeCustomersParams = {
+  /** next of the answer before */
+  after?: number;
 };
 
 export type ListCustomerBillsParams = {

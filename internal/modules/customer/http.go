@@ -64,3 +64,12 @@ func (h handlers) MergeCustomer(ctx context.Context, r customerapi.MergeCustomer
 func (h handlers) SplitCustomer(ctx context.Context, r customerapi.SplitCustomerRequestObject) (customerapi.SplitCustomerResponseObject, error) {
 	return customerapi.SplitCustomer204Response{}, h.s.split(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, r.Body.MergeId)
 }
+
+func (h handlers) ListAlikeCustomers(ctx context.Context, r customerapi.ListAlikeCustomersRequestObject) (customerapi.ListAlikeCustomersResponseObject, error) {
+	out, err := h.s.alike(ctx, org.CallerOf(ctx).Actor, r.Params.After)
+	return customerapi.ListAlikeCustomers200JSONResponse(out), err
+}
+
+func (h handlers) SayCustomersDiffer(ctx context.Context, r customerapi.SayCustomersDifferRequestObject) (customerapi.SayCustomersDifferResponseObject, error) {
+	return customerapi.SayCustomersDiffer204Response{}, h.s.differ(ctx, org.CallerOf(ctx).Actor, r.Body.Customers)
+}
