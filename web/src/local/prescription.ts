@@ -11,8 +11,8 @@ export interface PrescriptionSaid {
 }
 /** billId: the seal is for that one alone. salt: made anew with every change. It goes with the prescription, and never into the bill or an approval. */
 export interface SealedPrescription extends PrescriptionSaid { billId: string; salt: string; seal: string }
-/** keys: of the lines that it is for. */
-export interface PrescriptionOfCart extends SealedPrescription { keys: readonly number[] }
+/** keys: of the lines that it is for. of: the name that somebody typed for who takes the drug, as it was when this came to them (withTheirPaper in cart.ts). Nothing but the cart has it. Missing: nobody typed one. */
+export interface PrescriptionOfCart extends SealedPrescription { keys: readonly number[]; of?: string }
 /** Next to a bill, and no part of it. lines: as the bill says them. */
 export interface SentPrescription extends PrescriptionSaid { lines: number[]; salt: string }
 

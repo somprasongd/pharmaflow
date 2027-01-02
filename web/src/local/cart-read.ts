@@ -42,7 +42,7 @@ const cart = fields({
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'), askedOf,
   ownAnswers: orNull(fields({ answers, askedOf })),
   isPrescriptionGone: is((x) => typeof x === 'boolean'),
-  prescription: orNull((x) => only([...sealedFields, 'keys'])(x) ?? list(id)((x as { keys: unknown }).keys) ?? (isSealed(x) ? null : '')),
+  prescription: orNull((x) => only([...sealedFields, 'keys', 'of'])(x) ?? list(id)((x as { keys: unknown }).keys) ?? at('of', is((its) => its === undefined || typeof its === 'string')((x as { of?: unknown }).of)) ?? (isSealed(x) ? null : '')),
   // Who, when and how many is for the rules, which look at it each time.
   inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })), numbers: is((x) => x === undefined || typeof x === 'string') })) })),
 })

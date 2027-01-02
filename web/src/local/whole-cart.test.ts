@@ -30,7 +30,7 @@ const whole: Whole<Cart> = {
   }],
   receiver: 'ผู้รับยาสมมติ', buyer: 'ผู้ซื้อสมมติ', isForAnother: true, customer: { key: 'demo-taker', name: 'ผู้รับยาสมมติ' }, buyerCustomer: { key: 'demo-buyer', name: 'ผู้ซื้อสมมติ' },
   answers, askedOf: { key: 'demo-taker', name: 'ผู้รับยาสมมติ', isForAnother: true }, ownAnswers: { answers, askedOf: { key: 'demo-buyer', name: 'ผู้ซื้อสมมติ', isForAnother: false } },
-  prescription: { patientName: 'ผู้ป่วยสมมติ', patientYears: 34, patientMonths: 5, patientAddress: 'ที่อยู่ผู้ป่วยสมมติ', prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: 'ที่ทำงานสมมติ', prescriptionNo: 'สมมติ/1', billId: 'demo-bill', salt: '0a'.repeat(32), seal: '0b'.repeat(32), keys: [1] }, isPrescriptionGone: false, // with one in the bill none is gone (POS-07/S106)
+  prescription: { patientName: 'ผู้ป่วยสมมติ', patientYears: 34, patientMonths: 5, patientAddress: 'ที่อยู่ผู้ป่วยสมมติ', prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: 'ที่ทำงานสมมติ', prescriptionNo: 'สมมติ/1', billId: 'demo-bill', salt: '0a'.repeat(32), seal: '0b'.repeat(32), keys: [1], of: 'ผู้รับยาสมมติ' }, isPrescriptionGone: false, // with one in the bill none is gone (POS-07/S106)
   changedAt: at, areAnswersCleared: true, inDate: { by: 2, on: '2026-12-24', items: [{ productId: 1, quantity: 2, held: [{ lotId: 1, quantity: 1 }], numbers: 'demo' }] },
 }
 

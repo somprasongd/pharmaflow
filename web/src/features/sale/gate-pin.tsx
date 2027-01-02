@@ -7,6 +7,7 @@ import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { TextField } from '@/ui/form-fields'
 import { PinPad } from '@/ui/pin-pad'
+import { professions } from '@/ui/prescription-words'
 import { UNKNOWN } from '@/ui/unknown'
 import { lacksWords } from './gate-coverage'
 import { coverageIn, discountsOf, hasNoPlace, isOfTaker, isPatientGap, itemsOf, unitNameIn, type Item, type Names } from './gate-items'
@@ -152,7 +153,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
         </>}
         {(toKnow.length > 0 || coverage || prescribed.length > 0) && <>
           <h4 className="font-semibold">ดูก่อนยืนยัน</h4>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">{prescribed.length > 0 && <li>บิลนี้มีใบสั่งยา ดูใบสั่งตัวจริงก่อนยืนยันว่ามี และตรงกับที่กรอกไว้<p>ผู้สั่ง {paper?.prescriberName} · {paper?.prescriptionNo ? `เลขใบสั่ง ${paper.prescriptionNo}` : 'ไม่มีเลขใบสั่ง'} · ผู้ป่วย {paper?.patientName ?? `${UNKNOWN}ชื่อ`}</p>{prescribed.map(({ key, productId, unitId, quantity }) => <p key={key} className="text-muted-foreground">{names.productName(productId)} {quantity.toLocaleString('en-US')} {unitNameIn(result.cart, productId, unitId)}</p>)}</li>}{coverage && <li>{lacksWords(coverage).map((line) => <p key={line}>{line}</p>)}</li>}<Told items={toKnow} /></ul>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">{prescribed.length > 0 && <li>บิลนี้มีใบสั่งยา ดูใบสั่งตัวจริงก่อนยืนยันว่ามี และตรงกับที่กรอกไว้<p>{professions.find(([code]) => code === paper?.prescriberProfession)?.[1] ?? `${UNKNOWN}วิชาชีพ`}ผู้สั่ง {paper?.prescriberName} · {paper?.prescriptionNo ? `เลขใบสั่ง ${paper.prescriptionNo}` : 'ไม่มีเลขใบสั่ง'} · ผู้ป่วย {paper?.patientName ?? `${UNKNOWN}ชื่อ`}</p>{prescribed.map(({ key, productId, unitId, quantity }) => <p key={key} className="text-muted-foreground">{names.productName(productId)} {quantity.toLocaleString('en-US')} {unitNameIn(result.cart, productId, unitId)}</p>)}</li>}{coverage && <li>{lacksWords(coverage).map((line) => <p key={line}>{line}</p>)}</li>}<Told items={toKnow} /></ul>
         </>}
         <p className="text-sm">{[...(isTwice ? ['ผลตรวจจะเปลี่ยนเมื่อลงเวร'] : until), ...(isNotAll ? ['ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'] : []), ...(warnings > 0 ? [`มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`] : [])].join(' · ')}</p>
       </section>
