@@ -32,7 +32,7 @@ func (s shop) sees(t *testing.T, scenario string, n int) (out saleapi.BillPrescr
 	if err != nil || glance == nil || glance.State != out.State || glance.Missing != int64(len(out.Missing)) {
 		t.Errorf("%s the details say %s, and the prescription %s, %v", scenario, body(glance), body(out), err)
 	}
-	if out.State != saleapi.PrescriptionCame && (body(out.Fields) != body(saleapi.PrescriptionFields{}) || out.PrescriberProfession != nil) {
+	if out.State != saleapi.PrescriptionCame && (body(out.Sold) != body(paperFields{}) || len(out.Fills) == 0 && body(out.Fields) != body(paperFields{}) || out.PrescriberProfession != nil) {
 		t.Errorf("POS-07/S145 %s it tells what may be of somebody else: %s", scenario, body(out))
 	}
 	return out, short

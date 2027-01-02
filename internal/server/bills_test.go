@@ -182,7 +182,12 @@ func TestBillsOfADevice(t *testing.T) {
 	if err := dbtest.Exec(t, d.Owner, "create function public.fail_seen() returns trigger language plpgsql as $$ begin raise exception '%', (select string_agg(concat(patient_name, patient_address), '') from sale.sale_prescription); end $$; create trigger fail_seen before insert on platform.audit_log for each row when (new.action = 'bill.paper_seen') execute function public.fail_seen()"); err != nil {
 		t.Fatal(err)
 	}
-	asks("POS-07/S149 whose prescription it is is in no log", token, "/api/bills/"+dbtest.Rows(t, d.Owner, "select id::text from sale.sale where event_id::text like '%a'")+"/prescription", "", "", 500, `"requestId"`)
+	paperOf := "/api/bills/" + dbtest.Rows(t, d.Owner, "select id::text from sale.sale where event_id::text like '%a'") + "/prescription"
+	asks("POS-07/S149 whose prescription it is is in no log", token, paperOf, "", "", 500, `"requestId"`)
+	if err := dbtest.Exec(t, d.Owner, "update org.staff set license_no = 'สมมติ 1' where id = 1; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'view-health', true), (1, 1, 'edit-drug-register', true); create trigger fail before insert on sale.sale_prescription_fill for each row execute function public.fail_paper()"); err != nil {
+		t.Fatal(err)
+	}
+	asks("POS-07/S159 nor what somebody filled in", token, paperOf, "application/json", `{"fillsSeen":0,"fields":{"patientName":"`+madeUp[1]+`","patientYears":null,"patientMonths":null,"patientAddress":"`+madeUp[2]+`","prescriberName":null,"prescriberPlace":null,"prescriptionNo":null,"hasNoNumber":false}}`, 500, `"requestId"`)
 	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
 		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)
 	}

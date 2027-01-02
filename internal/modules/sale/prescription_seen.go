@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -15,7 +17,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-// What the prescription of a bill says, for who may see health data, and in prescription_fill.go what a pharmacist fills in of it (test/scenarios/POS-07.md, from S140 on). It is kept because the law asks for it, without a
+// What the prescription of a bill says, for who may see health data (test/scenarios/POS-07.md, from S140 on). What a pharmacist fills in is in prescription_fill.go. It is kept because the law asks for it, without a
 // consent, so none of it may go to the file of a customer or to a warning (docs/design/04-legal.md section 6).
 
 // paperSeen does not name what was looked at: an entry of the trace stays for ever.
@@ -28,6 +30,7 @@ type sheet struct {
 	saledb.PrescribedBillsRow
 	state saleapi.PrescriptionState // empty: the bill has none
 	lines []int32                   // as the bill says
+	came  []prescription            // all that did, also what may be of somebody else
 	its   prescription              // nothing, unless it is the one that the bill was sold with
 	fills []saledb.SaleSalePrescriptionFill
 }
@@ -43,45 +46,42 @@ func readSheets(ctx context.Context, r db.Reader, ask saledb.PrescribedBillsPara
 	if err != nil {
 		return nil, err
 	}
-	events, ids := make([]pgtype.UUID, len(bills)), make([]int64, len(bills))
+	all, byEvent, byID := make([]sheet, len(bills)), map[pgtype.UUID]*sheet{}, map[int64]*sheet{}
 	for i, b := range bills {
-		events[i], ids[i] = b.EventID, b.ID
+		all[i].PrescribedBillsRow, byEvent[b.EventID], byID[b.ID] = b, &all[i], &all[i]
 	}
-	rows, err := q.PrescriptionsOf(ctx, saledb.PrescriptionsOfParams{Shop: ask.Shop, Bills: events})
+	came, err := q.PrescriptionsOf(ctx, saledb.PrescriptionsOfParams{Shop: ask.Shop, Bills: slices.Collect(maps.Keys(byEvent))})
 	if err != nil {
 		return nil, err
 	}
-	came := map[pgtype.UUID][]prescription{}
-	for _, c := range rows {
-		came[c.BillEventID] = append(came[c.BillEventID], prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false})
+	for _, c := range came {
+		s := byEvent[c.BillEventID]
+		s.came = append(s.came, prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false})
 	}
-	filled, err := q.PrescriptionFills(ctx, saledb.PrescriptionFillsParams{Shop: ask.Shop, Sales: ids})
-	fills := map[int64][]saledb.SaleSalePrescriptionFill{}
-	for _, f := range filled {
-		fills[f.SaleID] = append(fills[f.SaleID], f)
+	fills, err := q.PrescriptionFills(ctx, saledb.PrescriptionFillsParams{Shop: ask.Shop, Sales: slices.Collect(maps.Keys(byID))})
+	for _, f := range fills {
+		byID[f.SaleID].fills = append(byID[f.SaleID].fills, f)
 	}
-	all := make([]sheet, len(bills))
-	for i, row := range bills {
-		all[i] = sheet{PrescribedBillsRow: row, fills: fills[row.ID]}
-		all[i].read(came[row.EventID])
+	for i := range all {
+		all[i].read()
 	}
 	return all, err
 }
 
 // read finds the one of those that came that the bill was sold with.
-func (s *sheet) read(came []prescription) {
+func (s *sheet) read() {
 	var b Bill // the server wrote it, so it can be read
 	_ = json.Unmarshal(s.Content, &b)
 	if b.Prescribed != nil {
 		s.lines = b.Prescribed.Lines
 	}
 	switch {
-	case len(came) == 0 && b.Prescribed == nil:
+	case len(s.came) == 0 && b.Prescribed == nil:
 		return
-	case len(came) == 0 && len(s.lines) > 0: // else nobody can read what the bill says, as in ofPaper
+	case len(s.came) == 0 && len(s.lines) > 0: // else nobody can read what the bill says, as in ofPaper
 		s.state = saleapi.PrescriptionNotArrived
 	}
-	for _, p := range came {
+	for _, p := range s.came {
 		if p.isOf(b, s.EventID) {
 			s.state, s.its = saleapi.PrescriptionCame, p
 		}

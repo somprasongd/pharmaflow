@@ -120,7 +120,7 @@ func (s *Service) fillPaper(ctx context.Context, who viewer, bill int64, saw int
 			return err
 		}
 		n, isSame := len(its.fills), reflect.DeepEqual(f, its.last())
-		if n > 0 && int(saw) == n-1 && isSame && its.fills[n-1].CreatedBy == who.Staff { // the same request again
+		if isSame && (int(saw) == n || int(saw) == n-1 && its.fills[n-1].CreatedBy == who.Staff) { // nothing new, or the same request again
 			return nil
 		} else if int(saw) != n {
 			return errFilled
@@ -130,9 +130,6 @@ func (s *Service) fillPaper(ctx context.Context, who viewer, bill int64, saw int
 			if !slices.Contains(sold, one) && !slices.Contains(left, one) {
 				return errHasField
 			}
-		}
-		if isSame {
-			return nil
 		}
 		if err := audit.Event(ctx, tx, paperFilled, "", audit.Row{Table: "sale.sale", ID: bill}); err != nil {
 			return err
