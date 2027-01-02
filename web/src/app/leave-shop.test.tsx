@@ -534,6 +534,25 @@ test('OFF-01/S164 it finds out by itself that the server was restored, when nobo
   await act(settled)
   expect(asks()).toBe(1)
 })
+test('CUS-02/S64 a customer that waits goes after somebody signed in, without a bill and without the page to sell on, and with nobody who waits nothing is asked', async () => {
+  const db = await restored()
+  await db.table('bills').clear()
+  const customersUrl = '/api/customers/from-till'
+  replies[customersUrl] = { status: 200, body: { results: ['ok'] } }
+  await open(signedOut)
+  await until(async () => expect(await db.table('server').get('origin')).toMatchObject({ isOut: true }))
+  await openAgain(me())
+  await shows('งานของ สมมติ หนึ่ง')
+  await pass(30_000)
+  await act(settled)
+  expect([asks(), sent.includes(customersUrl)]).toEqual([0, false])
+  await db.table('newCustomers').add({ key: 'made-up', shopId, deviceId, name: 'ลูกค้าสมมติ', typed: null, phone: null, by: 1, at: Date.now(), state: 'waiting' })
+  await pass(15_000)
+  await until(async () => { await act(async () => {}); expect(await db.table('newCustomers').get('made-up')).toMatchObject({ state: 'sent' }) })
+  await pass(60_000)
+  await act(settled)
+  expect([asks(), sent.includes(seriesUrl), sent.filter((path) => path === customersUrl).length]).toEqual([1, false, 1])
+})
 test('PAY-03/S59 what happened to a shift goes by itself, whatever page is shown, also when no bill is here', async () => {
   const db = await restored()
   await db.table('bills').clear()

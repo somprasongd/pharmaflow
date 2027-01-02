@@ -91,6 +91,55 @@ func TestABillSaysWhomItIsFor(t *testing.T) {
 	}
 }
 
+// A server from before a bill said whom it is for kept it without that, with all of it beside as unknown_fields. Or nobody could read it, and all of it waits.
+func TestABillAgainAfterAnUpdate(t *testing.T) {
+	s := setup(t)
+	said := `"customer":"` + patient + `","buyerCustomer":"` + buyer + `",`
+	older := func(n int, text string) {
+		t.Helper()
+		// What it understood it kept as the bill, and all of it beside.
+		if got := result(t, s.send(t, 1, event(n), fmt.Sprint(n), strings.Replace(text, said, "", 1))); !strings.HasPrefix(got, "recorded ") {
+			t.Fatal(got)
+		}
+		s.run(t, fmt.Sprintf(`alter table sale.sale_sent disable trigger keep; update sale.sale_sent set why = 'unknown_fields', body = convert_to('%[2]s', 'UTF8') where event_id = '%[1]s'; alter table sale.sale_sent enable trigger keep`, event(n), text))
+	}
+	again := func(what string, n int, text, want string) {
+		t.Helper()
+		if got := result(t, s.send(t, 1, event(n), fmt.Sprint(n), text)); !strings.HasPrefix(got, want+" ") {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+	kept := func(n int) string {
+		return s.rows(t, fmt.Sprintf("select concat_ws(' ', (select count(*) from sale.sale where event_id = '%[1]s'), (select count(*) from sale.sale_other o join sale.sale s on s.id = o.sale_id where s.event_id = '%[1]s'), (select count(*) from sale.sale_sent where event_id = '%[1]s' and body is not null))", event(n)))
+	}
+	text := saying(bill(1, pieces(1, 1)), said)
+	older(1, text)
+	for range 2 {
+		again("CUS-02/S60 the same bill", 1, text, "same")
+	}
+	equal(t, "CUS-02/S60 one bill, and nothing else beside it", kept(1), "1 0 1")
+	for i, other := range []string{strings.Replace(text, patient, buyer, 1), strings.Replace(text, `"total":`, `"total":1`, 1), strings.Replace(text, said, "", 1), strings.Replace(text, "{", `{"coupon":1,`, 1)} {
+		n := 10 + i
+		older(n, text)
+		again(fmt.Sprint("CUS-02/S60 another one ", i), n, other, "other")
+		// The last two are the bill that is here already but for what it does not hold, so all of them is kept with what was sent.
+		equal(t, fmt.Sprint("CUS-02/S60 it is kept ", i), kept(n), []string{"1 1 2", "1 1 2", "1 0 2", "1 0 2"}[i])
+		again(fmt.Sprint("CUS-02/S60 and then the same ", i), n, text, "same")
+	}
+	older(20, strings.Replace(text, "{", `{"coupon":1,`, 1))
+	again("CUS-02/S60 with something that nobody knows yet", 20, strings.Replace(text, "{", `{"coupon":1,`, 1), "same")
+	again("CUS-02/S60 of which another one came", 20, strings.Replace(text, "{", `{"coupon":2,`, 1), "other")
+	s.send(t, 1, event(30), "30", body(bill(30, pieces(1, 1))))
+	again("CUS-02/S60 nobody was ever in it before", 30, saying(bill(30, pieces(1, 1)), said), "other")
+
+	waits := saying(bill(2, pieces(1, 1)), said)
+	s.run(t, fmt.Sprintf("insert into sale.sale_sent (shop_id, device_id, device_seq, event_id, why, body) values (1, 1, 2, '%s', 'failed', convert_to('%s', 'UTF8'))", event(2), waits))
+	equal(t, "CUS-02/S61 it is no bill yet", kept(2), "0 0 1")
+	again("CUS-02/S61 it is one now", 2, waits, "recorded")
+	again("CUS-02/S61 once", 2, waits, "same")
+	equal(t, "CUS-02/S61 one bill, and for whom", kept(2)+" "+s.rows(t, "select string_agg(c.role, ' ' order by c.role) from sale.sale_customer c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(2)+"'"), "1 0 1 buyer patient")
+}
+
 func TestWhomABillIsForThatCannotBeRead(t *testing.T) {
 	s := setup(t)
 	without := result(t, s.send(t, 1, event(99), "99", body(bill(99, pieces(1, 1)))))

@@ -123,6 +123,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   const isOwn = !!server?.onPin
   const pending = usePending(path, isOwn)
   const stuck = useStuckCustomers(rights.has('view-customers'))
+  const hasStuck = stuck.n !== 0 || !!stuck.late
   const maySend = !isOwn && (rights.has('receive-goods') || rights.has('count-stock'))
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = isOwn || !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
@@ -149,7 +150,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     navigate(address, true) // so going back finds the product open
     navigate(`/stock/lots?product=${product.id}`)
   }
-  return <Shell note={note} groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data && pending.data.length + (stuck.n === 0 ? 0 : 1)}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
+  return <Shell note={note} groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data && pending.data.length + (hasStuck ? 1 : 0)}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
 
   function content() {
     if (isOwn && selling && (path === '/' || (closed && page?.path !== '/sale'))) {
@@ -163,7 +164,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/sale/owner-list') return <OwnerList title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} rights={[...rights].join(' ')} onQueue={() => navigate('/sale/bill-queue')} onBackorders={toBackorders} onShift={mayOpen(rights, pageAt('/sale/shifts')!) ? (id) => navigate(`/sale/shifts?shift=${id}`) : undefined} />
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} seesPeople={seesPeople} seesHealth={seesHealth} onBill={toBill} />
-    if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} here={<StuckCustomers {...stuck} />} isHere={stuck.n !== 0} />
+    if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} here={<StuckCustomers {...stuck} />} isHere={hasStuck} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} finder={mainFinder} renderLabels={labelsFor(rights, search)} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />

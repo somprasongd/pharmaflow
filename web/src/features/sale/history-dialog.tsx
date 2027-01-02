@@ -1,7 +1,7 @@
 import { asksOfWarfarin, topics, warfarinIn, type Answer, type OfWarfarin, type Topic } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
+import { areOfAnother, askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
 import type { Drugs } from '@/local/drug-data'
 import { countOf, withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -10,7 +10,7 @@ import { RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { inrText, topicsAsked, warfarinAsked } from './gate-words'
 import { HistoryPicker } from './history-picker'
-import { codeWords, finderOf, hasCode, isAnyAsked, isList, isOfSomebody, listTopics, partsOf, summaryOf, withParts, type ListTopic, type Part } from './history-words'
+import { codeWords, finderOf, hasCode, isList, isOfSomebody, listTopics, partsOf, summaryOf, withParts, type ListTopic, type Part } from './history-words'
 import type { Sale } from './use-sale'
 
 /** What was typed and does not count yet. It goes with the dialog: nothing else has it. */
@@ -52,9 +52,7 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   /** What stood in a list before somebody chose another answer, which one press of an arrow does. It goes with the answers. */
   const [left, setLeft] = useState<Partial<Record<ListTopic, readonly Part[]>>>({})
   if (cart.areAnswersCleared && Object.keys(left).length) setLeft({})
-  /** Who it was for when the answers were given, once somebody chose another one. */
-  const [askedFor, setAskedFor] = useState<boolean>()
-  const isMoved = askedFor !== undefined && askedFor !== !!isForAnother && isAnyAsked(cart)
+  const isMoved = areOfAnother(cart)
   const fields = useRef<HTMLDivElement>(null)
   const type = (its: Typed) => setTyped((now) => ({ ...now, ...its }))
 
@@ -117,19 +115,17 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     type({ [of]: undefined })
   }
   function chooseWho(to: boolean) {
-    if (isAnyAsked(cart)) setAskedFor((before) => before ?? !!isForAnother)
     // What whoever buys said of themselves comes back with them, and nothing of the other one may (setNames).
-    if (!to && cart.buyerCustomer) { setAskedFor(undefined); setTyped({}); setUnnamed([]); setLeft({}) }
+    if (!to && (cart.buyer || cart.ownAnswers)) { setTyped({}); setUnnamed([]); setLeft({}) }
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   /** Whoever was just chosen stays. */
   function startAnew() {
     onAnew()
-    run(what, (now, around) => askAnew(now, around, isMoved ? isForAnother : null))
+    run(what, (now, around) => askAnew(now, around, isMoved || cart.buyer ? isForAnother : null))
     setTyped({})
     setUnnamed([])
     setLeft({})
-    setAskedFor(undefined)
     fields.current?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus()
   }
   /** Whoever closes it means what they typed. A lock takes the dialog away without this. */

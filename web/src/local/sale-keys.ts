@@ -20,7 +20,7 @@ export function nameOfKey({ key, code, altKey, ctrlKey, metaKey, shiftKey }: Pre
 export function whyNotKey(name: string, does: SaleAction, keys: SaleKeys) {
   if (/^(F([135679]|1[0-2])|Alt\+[DEF])$/.test(name)) return `เบราว์เซอร์ใช้ ${name} อยู่`
   if (name === 'F8' && does !== 'customer') return 'F8 จองไว้ให้ช่องลูกค้า'
-  if (!/^(F2|F4|F8|Alt\+[A-Z\d])$/.test(name)) return 'ใช้ได้เฉพาะ F2 F4 หรือ Alt กับตัวอักษรหรือเลขแถวบน คีย์อื่นชนกับการพิมพ์ เบราว์เซอร์ หรือเครื่องยิง'
+  if (!/^(F2|F4|F8|Alt\+[A-Z\d])$/.test(name)) return `ใช้ได้เฉพาะ F2 F4 ${does === 'customer' ? 'F8 ' : ''}หรือ Alt กับตัวอักษรหรือเลขแถวบน คีย์อื่นชนกับการพิมพ์ เบราว์เซอร์ หรือเครื่องยิง`
   const other = actions.find((each) => each !== does && keys[each] === name)
   return other ? `${name} ใช้กับ "${saleActions[other]}" อยู่แล้ว` : null
 }
