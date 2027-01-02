@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,15 +40,17 @@ type till struct {
 type world struct {
 	*testing.T
 	*rand.Rand
-	d               dbtest.DB
-	app             *fiber.App
-	seed            uint64
-	at              time.Time
-	said, returns   []string
-	done            map[string]int
-	tills           []*till
-	n, lots, unread int
-	want            string // what should happen now, when it can
+	d             dbtest.DB
+	app           *fiber.App
+	seed          uint64
+	at            time.Time
+	said, returns []string
+	unread        []string
+	isRight       int // so many of said had happened when all was last as the model says
+	done          map[string]int
+	tills         []*till
+	n, lots       int
+	want          string // what should happen now, when it can
 }
 
 // What both branches sell, in which units. It is received in the last one: another one than before has to be looked at.
@@ -65,7 +68,7 @@ func (w *world) pick(of ...string) string {
 
 func (w *world) fail(format string, about ...any) {
 	w.Helper()
-	w.Fatalf("random/S6 seed %d, event %d: %s\nthe last ones:\n%s\nagain: PF_TEST_RANDOM=%[1]d go test -count=1 -run '^TestRandomSales$' ./internal/server", w.seed, w.n, fmt.Sprintf(format, about...), strings.Join(w.said[max(0, len(w.said)-20):], "\n"))
+	w.Fatalf("random/S6 seed %d, event %d: %s\nsince all was right, and at least the last 20:\n%s\nagain: PF_TEST_RANDOM=%[1]d go test -count=1 -run '^TestRandomSales$' ./internal/server", w.seed, w.n, fmt.Sprintf(format, about...), strings.Join(w.said[min(w.isRight, max(0, len(w.said)-20)):], "\n"))
 }
 
 // does says what happens now, for who reads why it failed.
@@ -99,11 +102,16 @@ type answer struct {
 	status int
 	text   string
 	said   struct {
-		ID, EndID      int
-		Series, Result string
-		Results        []string
-		Draft          struct{ ID int }
+		ID, BillID, ReturnID, FillID, EndID, MoveID int
+		Series, Result, At, Code                    string
+		Results                                     []string
+		Draft                                       struct{ ID int }
 	}
+}
+
+// number is that of the document that it is about.
+func (a answer) number() int {
+	return a.said.ID + a.said.BillID + a.said.ReturnID + a.said.FillID + a.said.EndID + a.said.MoveID + a.said.Draft.ID
 }
 
 // ask sends a request, or only reads when there is nothing to send. Without a key it breaks off midway.
@@ -136,8 +144,8 @@ func text(body any) string {
 	return string(all)
 }
 
-// post sends it once, again as if no answer came, twice at the same moment, or after a request that broke off. All of them count once.
-func (w *world) post(t *till, path, body string, status int) answer {
+// post sends it once, again as if no answer came, twice at the same moment, or after a request that broke off. All of them count once. refused: why it has to be, or nothing when it may not be.
+func (w *world) post(t *till, path, body, refused string) answer {
 	w.Helper()
 	key, way, isBill, all := w.uuid(), w.IntN(8), strings.HasPrefix(path, "bills?"), make(chan answer, 2)
 	send := func() { all <- w.ask(t, path, key, body) }
@@ -158,14 +166,28 @@ func (w *world) post(t *till, path, body string, status int) answer {
 	}
 	send()
 	a := <-all
+	got, want := []string{a.said.Result}, []string{""}
+	if isBill {
+		if want[0] = "recorded"; !json.Valid([]byte(body)) {
+			want[0] = "kept"
+		}
+	}
 	if way > 0 {
 		b := <-all
-		if isBill && a.said.Result != "kept" && (a.said.Result == "recorded") == (b.said.Result == "recorded") || a.status != b.status || a.said.ID != b.said.ID || a.said.EndID != b.said.EndID {
+		if got, want = append(got, b.said.Result), append(want, want[0]); want[0] == "recorded" {
+			want[1] = "same"
+		}
+		if a.status != b.status || a.number() != b.number() || a.said.At != b.said.At || a.said.Series != b.said.Series {
 			w.fail("random/S4 %s %s: two answers, %v and %v", path, body, a, b)
 		}
 	}
-	if a.status != status {
-		w.fail("random/S5 %s %s: %v, not %d", path, body, a, status)
+	slices.Sort(got)
+	hasNone := want[0] == "kept" || slices.Contains([]string{"bill-series", "shift-events", "offline-returns", "void", "undo", "change", "confirm"}, path[strings.LastIndex(path, "/")+1:])
+	if !slices.Equal(got, want) || a.status == 200 && !hasNone && a.number() == 0 {
+		w.fail("random/S4 %s %s: %v, %q and not %q", path, body, a, got, want)
+	}
+	if status := map[bool]int{true: http.StatusOK, false: http.StatusConflict}[refused == ""]; a.status != status || a.said.Code != refused {
+		w.fail("random/S5 random/S15 %s %s: %v, not %d %s", path, body, a, status, refused)
 	}
 	return a
 }
@@ -249,7 +271,7 @@ func (w *world) sale(t *till) bool {
 		}
 		return cash - cash%t.branch.step
 	})
-	if s.paid = s.total + rounded; kind != "sale" {
+	if s.paid, s.cash = s.total+rounded, cash; kind != "sale" {
 		cash = 0 // nobody can tell
 	}
 	seq := t.number(cash, 0)
@@ -259,8 +281,9 @@ func (w *world) sale(t *till) bool {
 	if kind != "sale" {
 		w.does(t, "unreadable bill", "%s", s.no)
 		return w.later(t, func() {
-			w.unread++
-			w.post(t, path, all[:len(all)/2], 200)
+			body := all[:len(all)/2]
+			w.unread = append(w.unread, fmt.Sprintf("branch %d device %d %s %d %s unreadable: %x", 1+t.id/3, t.id, t.series, seq, s.event, sha256.Sum256([]byte(body))))
+			w.post(t, path, body, "")
 		})
 	}
 	w.does(t, "sale", "%s%s; %d satang, %d in cash, %d rounded", s.no, said, s.total, cash, rounded)
@@ -268,7 +291,7 @@ func (w *world) sale(t *till) bool {
 		w.done["rounded sale"]++
 	}
 	return w.later(t, func() {
-		w.post(t, path, all, 200)
+		w.post(t, path, all, "")
 		s.id = w.ids(1, "select id::text from sale.sale where event_id = '%s'", s.event)[0]
 		t.branch.sell(s)
 		waits := (&branch{bills: []*bill{s}}).waits()
@@ -302,9 +325,9 @@ func (w *world) giveBack(t *till) bool {
 }
 
 func (w *world) takeBack(t *till, s *bill, kind string, all []part) {
-	lines, to, status, satang := []obj{}, []int{}, 200, s.worth(all)
+	lines, to, refused, satang := []obj{}, []int{}, "", s.worth(all)
 	if kind == "return too much" {
-		all[0].qty, status = all[0].qty+1, http.StatusConflict
+		all[0].qty, refused = all[0].qty+1, "returned_too_many"
 	}
 	for i, p := range all {
 		id := 0
@@ -313,7 +336,7 @@ func (w *world) takeBack(t *till, s *bill, kind string, all []part) {
 		}
 		if to = append(to, w.IntN(2)); p.isOver() {
 			if to[i] = held; kind == "return to sell what is over" {
-				to[i], status = sellable, http.StatusConflict
+				to[i], refused = sellable, "lot_expired"
 			}
 		}
 		lines = append(lines, obj{"line": slices.Index(s.lines, p.line) + 1, "lotId": id, "qty": p.qty, "condition": []string{"sellable", "unchecked"}[to[i]]})
@@ -326,11 +349,11 @@ func (w *world) takeBack(t *till, s *bill, kind string, all []part) {
 	})
 	satang += up
 	w.does(t, kind, "%s: %v, %d satang, %d in cash, %d of it rounded", s.no, lines, satang, cash, up)
-	w.post(t, fmt.Sprintf("bills/%d/returns", s.id), text(obj{"reason": "สมมติ", "amountSatang": satang, "isVoid": kind == "void bill", "lines": lines, "payments": ways, "staffId": 1, "series": t.series, "seq": t.seq + 1}), status)
-	if status == 200 {
+	w.post(t, fmt.Sprintf("bills/%d/returns", s.id), text(obj{"reason": "สมมติ", "amountSatang": satang, "isVoid": kind == "void bill", "lines": lines, "payments": ways, "staffId": 1, "series": t.series, "seq": t.seq + 1}), refused)
+	if refused == "" {
 		t.number(0, cash)
 		s.refunded += satang
-		w.returns = append(w.returns, fmt.Sprintf("bill %d device %d now %d", s.id, t.id, satang))
+		w.returns = append(w.returns, fmt.Sprintf("bill %d device %d now %d, cash %d, transfer %d", s.id, t.id, satang, cash, satang-cash))
 		for i, p := range all {
 			p.comeBack(to[i])
 		}
@@ -358,12 +381,12 @@ func (w *world) giveBackOffline(t *till) bool {
 			want, t.queue = "no_bill", append(t.queue, send)
 			w.done["offline return before its bill"]++
 		}
-		if a := w.post(t, "offline-returns", body, 200); !slices.Equal(a.said.Results, []string{want}) {
+		if a := w.post(t, "offline-returns", body, ""); !slices.Equal(a.said.Results, []string{want}) {
 			w.fail("random/S11 a return of %s: %v, not %s", s.no, a, want)
 		}
 		if s.id > 0 {
 			s.refunded += satang
-			w.returns = append(w.returns, fmt.Sprintf("bill %d device %d %s %d", s.id, t.id, day, satang))
+			w.returns = append(w.returns, fmt.Sprintf("bill %d device %d %s %[4]d, cash %[4]d, transfer 0", s.id, t.id, day, satang))
 			l.comeBackOffline(qty)
 		}
 	}
@@ -408,13 +431,13 @@ func (w *world) details() (*receipt, obj, string) {
 func (w *world) receive(t *till) bool {
 	r, details, said := w.details()
 	w.does(t, "receipt", "%s%s", r.no, said)
-	r.id = w.post(t, "goods-receipts", text(details), 200).said.ID
+	r.id = w.post(t, "goods-receipts", text(details), "").said.ID
 	w.confirm(t, r, 1)
 	return true
 }
 
 func (w *world) confirm(t *till, r *receipt, version int) {
-	w.post(t, fmt.Sprintf("goods-receipts/%d/confirm", r.id), text(obj{"version": version, "sameBills": []int{}}), 200)
+	w.post(t, fmt.Sprintf("goods-receipts/%d/confirm", r.id), text(obj{"version": version, "sameBills": []int{}}), "")
 	for _, x := range r.lots {
 		x.id = w.ids(1, "select id::text from stock.lot where lot_no = '%s'", x.no)[0]
 	}
@@ -423,7 +446,7 @@ func (w *world) confirm(t *till, r *receipt, version int) {
 
 // voids takes a receipt out of the stock, and brings another one in when somebody corrects it.
 func (w *world) voids(t *till) bool {
-	some, kind, path, status := t.branch.receipts[max(0, len(t.branch.receipts)-4):], w.pick("void receipt", "correct receipt"), "void", 200
+	some, kind, path, refused := t.branch.receipts[max(0, len(t.branch.receipts)-4):], w.pick("void receipt", "correct receipt"), "void", ""
 	if kind == "correct receipt" { // what is kept apart would have to be so in the next one too
 		path, some = "correct", only(some, func(r *receipt) bool {
 			return !slices.ContainsFunc(r.lots, func(x *lot) bool { return x.has[held]+x.has[toDestroy] > 0 })
@@ -434,15 +457,15 @@ func (w *world) voids(t *till) bool {
 	}
 	r := one(w, some)
 	if !t.branch.void(r) {
-		kind, status = "void receipt without its goods", http.StatusConflict
+		kind, refused = "void receipt without its goods", "goods_gone"
 	}
 	w.does(t, kind, "%s", r.no)
-	draft := w.post(t, fmt.Sprintf("goods-receipts/%d/%s", r.id, path), text(obj{"reason": "สมมติ"}), status).said.Draft.ID
+	draft := w.post(t, fmt.Sprintf("goods-receipts/%d/%s", r.id, path), text(obj{"reason": "สมมติ"}), refused).said.Draft.ID
 	if kind == "correct receipt" {
 		again, details, said := w.details()
 		again.id, details["version"] = draft, 1
 		w.does(t, "receipt", "%s%s", again.no, said)
-		w.post(t, fmt.Sprintf("goods-receipts/%d/change", draft), text(details), 200)
+		w.post(t, fmt.Sprintf("goods-receipts/%d/change", draft), text(details), "")
 		w.confirm(t, again, 2)
 	}
 	return true
@@ -453,9 +476,9 @@ var parts = []string{"sellable", "quarantined", "to_destroy"}
 // move is between the parts of a lot: kept apart, released, or to be destroyed.
 func (w *world) move(t *till) bool {
 	kind := w.pick("move to sellable", "move to quarantined", "move to to_destroy", "move too much", "release what is over")
-	to, from, status := max(0, slices.Index(parts, strings.TrimPrefix(kind, "move to "))), one(w, []int{sellable, held, toDestroy}), 200
+	to, from, refused := max(0, slices.Index(parts, strings.TrimPrefix(kind, "move to "))), one(w, []int{sellable, held, toDestroy}), ""
 	if kind == "move too much" {
-		to, status = one(w, []int{sellable, held, toDestroy}), http.StatusConflict
+		to, refused = one(w, []int{sellable, held, toDestroy}), "not_enough"
 	}
 	if to == sellable {
 		from = held
@@ -471,11 +494,11 @@ func (w *world) move(t *till) bool {
 	if kind == "move too much" {
 		qty = x.has[from] + 1
 	} else if kind == "release what is over" {
-		status = http.StatusConflict
+		refused = "lot_expired"
 	}
 	w.does(t, kind, "%d of %s from %s to %s", qty, x.no, parts[from], parts[to])
-	w.post(t, fmt.Sprintf("lots/%d/move", x.id), text(obj{"staffId": 1, "reason": "สมมติ", "from": parts[from], "to": parts[to], "qty": qty}), status)
-	if status == 200 {
+	w.post(t, fmt.Sprintf("lots/%d/move", x.id), text(obj{"staffId": 1, "reason": "สมมติ", "from": parts[from], "to": parts[to], "qty": qty}), refused)
+	if refused == "" {
 		x.has[from], x.has[to] = x.has[from]-qty, x.has[to]+qty
 	}
 	return true
@@ -518,13 +541,13 @@ func (w *world) backorder(t *till) bool {
 		b := one(w, only(t.branch.waits(), func(b *wait) bool { return b.open > 0 }))
 		qty := 1 + w.IntN(b.open)
 		w.does(t, "end", "%d of backorder %d", qty, b.id)
-		b.ends = append(b.ends, &end{w.post(t, fmt.Sprintf("backorders/%d/end", b.id), text(obj{"staffId": 1, "qty": qty, "reason": "สมมติ"}), 200).said.EndID, qty})
+		b.ends = append(b.ends, &end{w.post(t, fmt.Sprintf("backorders/%d/end", b.id), text(obj{"staffId": 1, "qty": qty, "reason": "สมมติ"}), "").said.EndID, qty})
 		b.open -= qty
 	case "undo end":
 		e := one(w, ends)
 		b := only(t.branch.waits(), func(b *wait) bool { return slices.Contains(b.ends, e) })[0]
 		w.does(t, "undo end", "%d of backorder %d", e.left, b.id)
-		w.post(t, fmt.Sprintf("backorder-ends/%d/undo", e.id), text(obj{"staffId": 1, "reason": "สมมติ"}), 200)
+		w.post(t, fmt.Sprintf("backorder-ends/%d/undo", e.id), text(obj{"staffId": 1, "reason": "สมมติ"}), "")
 		b.open, e.left = b.open+e.left, 0
 	}
 	return true
@@ -537,7 +560,7 @@ func (w *world) toFill(t *till, b *wait) []*lot {
 
 func (w *world) fill(t *till, b *wait, x *lot, qty int) {
 	w.does(t, "fill", "%d of backorder %d from %s", qty, b.id, x.no)
-	w.post(t, fmt.Sprintf("backorders/%d/fill", b.id), text(obj{"staffId": 1, "lotId": x.id, "qty": qty, "unfit": b.unfit(x)}), 200)
+	w.post(t, fmt.Sprintf("backorders/%d/fill", b.id), text(obj{"staffId": 1, "lotId": x.id, "qty": qty, "unfit": b.unfit(x)}), "")
 	b.fill(x, qty)
 }
 
@@ -545,9 +568,39 @@ func (w *world) undo(t *till, f *fill) {
 	its, to, qty := only(f.lot.fills, func(o *fill) bool { return o.wait == f.wait }), f.undoesTo(), f.canUndo()
 	id := w.ids(len(its), "select m.id::text from stock.stock_movement m where backorder_id = %d and lot_id = %d and type = 'sale' order by m.id", f.wait.id, f.lot.id)[slices.Index(its, f)]
 	w.does(t, "undo fill", "%d of backorder %d from %s", qty, f.wait.id, f.lot.no)
-	w.post(t, fmt.Sprintf("backorder-fills/%d/undo", id), text(obj{"staffId": 1, "reason": "สมมติ", "qty": qty, "to": parts[to]}), 200)
+	w.post(t, fmt.Sprintf("backorder-fills/%d/undo", id), text(obj{"staffId": 1, "reason": "สมมติ", "qty": qty, "to": parts[to]}), "")
 	f.undo(to)
 	f.wait.not = append(f.wait.not, f.lot)
+}
+
+// elsewhere asks for what only the other branch has. It gets what anybody gets who asks for what nobody has, so that tells them nothing.
+func (w *world) elsewhere(t *till) bool {
+	other := w.tills[2-t.id/3*2].branch
+	if len(other.waits()) == 0 || len(other.receipts) == 0 {
+		return false
+	}
+	s, r, b := one(w, other.bills), one(w, other.receipts), one(w, other.waits())
+	x, staff := one(w, r.lots), obj{"staffId": 1, "reason": "สมมติ", "qty": 1, "from": "sellable", "to": "quarantined"}
+	way := one(w, []struct {
+		path, body string
+		id         int
+	}{{"bills/%d", "", s.id}, {"goods-receipts/%d", "", r.id}, {"goods-receipts/%d/void", text(obj{"reason": "สมมติ"}), r.id}, {"lots/%d/move", text(staff), x.id}, {"backorders/%d/end", text(obj{"staffId": 1, "qty": 1, "reason": "สมมติ"}), b.id},
+		{"backorders/%d/fill", text(obj{"staffId": 1, "lotId": x.id, "qty": 1, "unfit": []string{}}), b.id},
+		{"bills/%d/returns", text(obj{"reason": "สมมติ", "amountSatang": 100, "isVoid": false, "lines": []obj{{"line": 1, "lotId": x.id, "qty": 1, "condition": "unchecked"}}, "payments": []obj{{"method": "cash", "channel": nil, "amountSatang": 100}}, "staffId": 1, "series": t.series, "seq": t.seq + 1}), s.id}})
+	w.does(t, "ask of the other branch", way.path, way.id)
+	said := []string{}
+	for _, id := range []int{way.id, 1_000_000_000} {
+		a, all := w.ask(t, fmt.Sprintf(way.path, id), w.uuid(), way.body), obj{}
+		if err := json.Unmarshal([]byte(a.text), &all); err != nil || a.status != http.StatusNotFound {
+			w.fail("random/S14 %s %d: %v", way.path, id, a)
+		}
+		delete(all, "requestId")
+		said = append(said, text(all))
+	}
+	if said[0] != said[1] {
+		w.fail("random/S14 %s: %s", way.path, said)
+	}
+	return true
 }
 
 // twice fills two backorders of one line from a lot, and some of that comes back. It is of the first one only, so people can undo all of the other.
@@ -611,7 +664,7 @@ func (w *world) drawer(t *till) bool {
 	body := text(obj{"events": []string{text(about)}})
 	w.does(t, kind, "%d satang", satang)
 	return w.later(t, func() {
-		if a := w.post(t, "shift-events", body, 200); !slices.Equal(a.said.Results, []string{"ok"}) {
+		if a := w.post(t, "shift-events", body, ""); !slices.Equal(a.said.Results, []string{"ok"}) {
 			w.fail("random/S7 %s: %v", body, a)
 		}
 	})
@@ -638,7 +691,7 @@ func (w *world) check() {
 			waits = append(waits, fmt.Sprintf("%d of %d: open %d, filled %d, back %d, ended %d", o.id, o.qty, o.open, o.qty-o.open-o.back-o.ended(), o.back, o.ended()))
 		}
 		for _, s := range b.bills {
-			bills = append(bills, fmt.Sprintf("%s device %d %s %d", s.event, s.device, dayOf(s.at), s.total))
+			bills = append(bills, fmt.Sprintf("%s device %d %s %d, cash %d, transfer %d", s.event, s.device, dayOf(s.at), s.total, s.cash, s.paid-s.cash))
 		}
 	}
 	w.same("random/S1 random/S10 the lots", w.rows(`select format('branch %%s %%s [%%s %%s %%s]', l.shop_id, l.lot_no, coalesce(sum(b.qty) filter (where b.status = 'sellable'), 0), coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0), coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0))
@@ -649,15 +702,19 @@ func (w *world) check() {
 		coalesce(sum(d.qty) filter (where d.kind = 'returned'), 0), coalesce(sum(case when d.kind = 'not_coming' then d.qty when d.undoes_id is not null then -d.qty end), 0))
 		from stock.backorder b join stock.backorder_left o on o.backorder_id = b.id left join stock.backorder_drop d on d.backorder_id = b.id group by b.id, b.qty, o.qty`), waits)
 	w.same("random/S8 the bills whose money people have to look at", w.rows("select format('%%s %%s', sale_id, why) from sale.sale_check where why in ('rounding_wrong', 'rounding_changed', 'paid_other')"), nil)
-	w.same("random/S4 the bills, each once", w.rows(`select format('%%s device %%s %%s %%s', event_id, device_id, (sold_at at time zone 'Asia/Bangkok')::date, total) from sale.sale`), bills)
-	w.same("random/S4 the bills that nobody can read", w.rows("select count(*)::text from sale.sale_sent where why = 'unreadable'"), []string{fmt.Sprint(w.unread)})
-	w.same("random/S3 the returns", w.rows("select format('bill %%s device %%s %%s %%s', sale_id, device_id, coalesce((happened_at at time zone 'Asia/Bangkok')::date::text, 'now'), amount) from sale.sale_return"), slices.Clone(w.returns))
+	w.same("random/S4 random/S16 the bills, each once", w.rows(`select format('%%s device %%s %%s %%s, cash %%s, transfer %%s', event_id, device_id, (sold_at at time zone 'Asia/Bangkok')::date, total, coalesce(sum(amount) filter (where method = 'cash'), 0), coalesce(sum(amount) filter (where method = 'transfer'), 0))
+		from sale.sale s left join sale.sale_payment p on p.shop_id = s.shop_id and p.sale_id = s.id group by s.shop_id, s.id`), bills)
+	w.same("random/S4 random/S16 what of the bills waits for people", w.rows(`select format('branch %%s device %%s %%s %%s %%s %%s: %%s', shop_id, device_id, series, device_seq, event_id, why, encode(sha256(body), 'hex')) from sale.sale_sent where why is not null
+		union all select 'another one with an event of ' || sale_id from sale.sale_other`), slices.Clone(w.unread))
+	w.same("random/S3 random/S16 the returns", w.rows(`select format('bill %%s device %%s %%s %%s, cash %%s, transfer %%s', sale_id, device_id, coalesce((happened_at at time zone 'Asia/Bangkok')::date::text, 'now'), s.amount, coalesce(sum(p.amount) filter (where method = 'cash'), 0), coalesce(sum(p.amount) filter (where method = 'transfer'), 0))
+		from sale.sale_return s left join sale.sale_return_payment p on p.shop_id = s.shop_id and p.return_id = s.id group by s.shop_id, s.id`), slices.Clone(w.returns))
 	w.costs()
 	for _, t := range w.tills {
 		if len(t.queue) == 0 { // else the server cannot know all of it
 			w.drawers(t)
 		}
 	}
+	w.isRight = len(w.said)
 }
 
 // read is what the program says to who asks.
@@ -745,7 +802,7 @@ func TestRandomSales(t *testing.T) {
 	first, second := &branch{step: 100}, &branch{step: 25}
 	for i, b := range []*branch{first, first, second} {
 		w.tills = append(w.tills, &till{id: i + 1, token: strings.Repeat(string(rune('A'+i)), 43), branch: b})
-		w.tills[i].series = w.post(w.tills[i], "bill-series", text(obj{"store": w.uuid(), "held": nil}), 200).said.Series
+		w.tills[i].series = w.post(w.tills[i], "bill-series", text(obj{"store": w.uuid(), "held": nil}), "").said.Series
 	}
 	day := time.Now().In(time.FixedZone("", 7*60*60)).AddDate(0, 0, -9)
 	w.at = time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location()) // so that midnight comes at the same event again
@@ -756,7 +813,7 @@ func TestRandomSales(t *testing.T) {
 		kinds string
 	}{{5, w.sale, "sale,rounded sale,unreadable bill,broke off,two at once,sent again,late"}, {2, w.giveBack, "return,whole return,void bill,return too much,return to sell what is over"}, {1, w.receive, "receipt,filled by a receipt"},
 		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
-		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.connect, ""}}
+		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.elsewhere, "ask of the other branch"}, {1, w.connect, ""}}
 	for _, h := range happens {
 		all = append(all, slices.Repeat([]func(*till) bool{h.do}, h.times)...)
 	}

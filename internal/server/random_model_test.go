@@ -50,6 +50,7 @@ type bill struct {
 	at                    time.Time
 	lines                 []*line
 	total, paid, refunded int // paid: total, less what was rounded off
+	cash                  int // of paid
 }
 
 type line struct {
