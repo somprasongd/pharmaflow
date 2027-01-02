@@ -29,3 +29,21 @@ type SaleSalePrescription struct {
 	CreatedAt            pgtype.Timestamptz
 	SealSalt             *string
 }
+
+type SaleSalePrescriptionFill struct {
+	ShopID          int64
+	ID              int64
+	SaleID          int64
+	N               int32
+	PatientName     *string
+	PatientYears    *int32
+	PatientMonths   *int32
+	PatientAddress  *string
+	PrescriberName  *string
+	PrescriberPlace *string
+	PrescriptionNo  *string
+	HasNoNumber     bool
+	DeviceID        int64
+	CreatedBy       int64
+	CreatedAt       pgtype.Timestamptz
+}

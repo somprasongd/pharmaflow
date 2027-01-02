@@ -712,14 +712,28 @@ select sqlc.arg(bill), sqlc.narg(staff), sqlc.narg(lines)::integer[] is not null
     or exists (select from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) and p.is_readable)
 on conflict do nothing;
 
--- name: PrescribedBill :one
--- only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
-select s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
-from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+-- name: PrescribedBills :many
+-- One bill, or without sale those since then that have to do with a prescription, the oldest first: one came, or the bill has a reason that says so. only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
+select s.id, s.bill_no, s.listed_at, s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
+from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+  and s.id in (select sqlc.narg(sale)::bigint
+    union select x.id from sale.sale_prescription p join sale.sale x on x.shop_id = p.shop_id and x.event_id = p.bill_event_id where sqlc.narg(sale)::bigint is null and p.shop_id = sqlc.arg(shop)::bigint
+    union select c.sale_id from sale.sale_check c where sqlc.narg(sale)::bigint is null and c.shop_id = sqlc.arg(shop)::bigint and c.why = any (sqlc.arg(whys)::text[]))
+order by s.listed_at, s.id;
 
 -- name: PrescriptionsOf :many
--- All that came for a bill, by the number that its device gave it. It names people: only for readSheet.
-select p.* from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) order by p.id;
+-- All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
+select p.* from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = any (sqlc.arg(bills)::uuid[]) order by p.id;
+
+-- name: PrescriptionFills :many
+-- As PrescriptionsOf.
+select f.* from sale.sale_prescription_fill f where f.shop_id = sqlc.arg(shop)::bigint and f.sale_id = any (sqlc.arg(sales)::bigint[]) order by f.sale_id, f.n;
+
+-- name: FillPrescription :execrows
+-- None: somebody else was first.
+insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_place, prescription_no, has_no_number)
+values (sqlc.arg(sale), sqlc.arg(n), sqlc.narg(patient_name), sqlc.narg(patient_years), sqlc.narg(patient_months), sqlc.narg(patient_address), sqlc.narg(prescriber_name), sqlc.narg(prescriber_place), sqlc.narg(prescription_no), sqlc.arg(has_no_number))
+on conflict do nothing;
 
 -- name: AddBillCustomer :exec
 insert into sale.sale_customer (sale_id, role, customer_key) values (sqlc.arg(sale), sqlc.arg(role), sqlc.arg(key));

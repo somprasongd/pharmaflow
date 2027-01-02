@@ -2796,6 +2796,30 @@ paths:
               schema: { $ref: "#/components/schemas/BillPrescription" }
         default:
           $ref: "#/components/responses/Problem"
+    post:
+      tags: [sale]
+      operationId: fillBillPrescription
+      x-permission: edit-drug-register
+      summary: Fill in what the prescription of a bill lacks, or put right what somebody filled in
+      description: >-
+        Also needs view-health. fields is all that is filled in from now on, and not only what is new. What was filled in before stays, with who did it. Nothing of what came with the bill changes, and no reason of the bill either. The same request again gets the same answer
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fillsSeen, fields]
+              properties:
+                fillsSeen: { type: integer, format: int32, description: "How many fills this person saw in getBillPrescription" }
+                fields: { $ref: "#/components/schemas/PrescriptionFields" }
+      responses:
+        "204":
+          description: "It is kept. Not kept: 409 prescription_filled when somebody filled it in since, and 409 prescription_has_it when what came with the bill has one of the fields, so read it again. 404 as in getBillPrescription"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/label-prints:
     post:
       tags: [sale]
@@ -3879,11 +3903,11 @@ components:
     PrescriptionField:
       type: string
       enum: [patientName, patientAge, patientAddress, prescriberName, prescriberPlace, prescriptionNo]
-      description: "What the register of sales by prescription needs, and the number. patientAge: patientYears or patientMonths"
+      description: "What the register of sales by prescription needs, and the number. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true"
     PrescriptionFields:
       type: object
       description: "Null: not known"
-      required: [patientName, patientYears, patientMonths, patientAddress, prescriberName, prescriberPlace, prescriptionNo]
+      required: [patientName, patientYears, patientMonths, patientAddress, prescriberName, prescriberPlace, prescriptionNo, hasNoNumber]
       properties:
         patientName: { type: [string, "null"] }
         patientYears: { type: [integer, "null"], format: int32 }
@@ -3892,16 +3916,28 @@ components:
         prescriberName: { type: [string, "null"] }
         prescriberPlace: { type: [string, "null"], description: "The address of the prescriber, or where they work" }
         prescriptionNo: { type: [string, "null"] }
+        hasNoNumber: { type: boolean, description: "Who filled it in saw that the paper has no number, so prescriptionNo is null and is not missing. false: nobody said so" }
     BillPrescription:
       type: object
-      required: [state, lines, isVoid, prescriberProfession, fields, missing]
+      required: [state, lines, isVoid, prescriberProfession, fields, missing, sold, fills]
       properties:
         state: { $ref: "#/components/schemas/PrescriptionState" }
         lines: { type: array, items: { type: integer, format: int32 }, description: "Those that it is for, as the bill says, from 1. Empty: the bill does not say" }
         isVoid: { type: boolean, description: "All of the bill was voided. false: also when everything came back without that" }
-        prescriberProfession: { type: [string, "null"], description: "physician, dentist or veterinarian. Null: not known" }
+        prescriberProfession: { type: [string, "null"], description: "physician, dentist or veterinarian, as it came. Nobody can fill it in. Null: not known" }
+        fields: { description: "What is known now: what came, and what is filled in where nothing came", $ref: "#/components/schemas/PrescriptionFields" }
+        missing: { type: array, items: { $ref: "#/components/schemas/PrescriptionField" }, description: "Those that are not known, so they can be filled in" }
+        sold: { description: "What came, which nobody can change. Nothing is known unless state is came: what came and is not of this bill is not told, as it may be of somebody else", $ref: "#/components/schemas/PrescriptionFields" }
+        fills: { type: array, items: { $ref: "#/components/schemas/PrescriptionFill" }, description: "Each time that somebody filled it in, the first one first. The last one counts" }
+    PrescriptionFill:
+      type: object
+      required: [staffId, staffName, deviceName, at, fields]
+      properties:
+        staffId: { type: integer, format: int64 }
+        staffName: { type: [string, "null"], description: As in BillInList }
+        deviceName: { type: string }
+        at: { type: string, format: date-time }
         fields: { $ref: "#/components/schemas/PrescriptionFields" }
-        missing: { type: array, items: { $ref: "#/components/schemas/PrescriptionField" }, description: "Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else" }
     GateReasons:
       type: object
       required: [reasons]

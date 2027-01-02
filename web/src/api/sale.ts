@@ -42,6 +42,7 @@ import type {
   CustomerBillPage,
   CustomerSet,
   DrugSet,
+  FillBillPrescriptionBody,
   GateReasons,
   GetCustomerSetParams,
   GetDrugSetParams,
@@ -1465,7 +1466,109 @@ export function useGetBillPrescription<TData = Awaited<ReturnType<typeof getBill
 
 
 
-export type sendLabelPrintsResponse200 = {
+export type fillBillPrescriptionResponse204 = {
+  data: void
+  status: 204
+}
+
+export type fillBillPrescriptionResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type fillBillPrescriptionResponseSuccess = (fillBillPrescriptionResponse204) & {
+  headers: Headers;
+};
+export type fillBillPrescriptionResponseError = (fillBillPrescriptionResponseDefault) & {
+  headers: Headers;
+};
+
+export type fillBillPrescriptionResponse = (fillBillPrescriptionResponseSuccess | fillBillPrescriptionResponseError)
+
+export const getFillBillPrescriptionUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/prescription`
+}
+
+/**
+ * Also needs view-health. fields is all that is filled in from now on, and not only what is new. What was filled in before stays, with who did it. Nothing of what came with the bill changes, and no reason of the bill either. The same request again gets the same answer
+ * @summary Fill in what the prescription of a bill lacks, or put right what somebody filled in
+ */
+export const fillBillPrescription = async (id: number,
+    fillBillPrescriptionBody: FillBillPrescriptionBody, options?: RequestInit): Promise<fillBillPrescriptionResponse> => {
+
+  const res = await fetch(getFillBillPrescriptionUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(fillBillPrescriptionBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: fillBillPrescriptionResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as fillBillPrescriptionResponse
+}
+
+
+
+
+
+export const getFillBillPrescriptionMutationKey = () => ['fillBillPrescription'] as const;
+
+export const getFillBillPrescriptionMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fillBillPrescription>>, TError,FillBillPrescriptionMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof fillBillPrescription>>, TError,FillBillPrescriptionMutationVariables, TContext> => {
+
+const mutationKey = getFillBillPrescriptionMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof fillBillPrescription>>, FillBillPrescriptionMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  fillBillPrescription(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FillBillPrescriptionMutationResult = NonNullable<Awaited<ReturnType<typeof fillBillPrescription>>>
+    export type FillBillPrescriptionMutationBody = FillBillPrescriptionBody
+    export type FillBillPrescriptionMutationError = ProblemResponse
+    export type FillBillPrescriptionMutationVariables = {id: number;data: FillBillPrescriptionBody}
+
+    /**
+ * Also needs view-health. fields is all that is filled in from now on, and not only what is new. What was filled in before stays, with who did it. Nothing of what came with the bill changes, and no reason of the bill either. The same request again gets the same answer
+ * @summary Fill in what the prescription of a bill lacks, or put right what somebody filled in
+ */
+export const useFillBillPrescription = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fillBillPrescription>>, TError,FillBillPrescriptionMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof fillBillPrescription>>,
+        TError,
+        FillBillPrescriptionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFillBillPrescriptionMutationOptions(options), queryClient);
+    }
+    export type sendLabelPrintsResponse200 = {
   data: LabelPrintResults
   status: 200
 }

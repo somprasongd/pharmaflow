@@ -55,6 +55,8 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ViewCustomers, org.Classify}, Count: customer.CountAlike}, // both, as merging two needs
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
+	{Kind: "bill.prescription_incomplete", Title: "ใบสั่งยาที่ขาดช่องของ ขย.12 หรือไม่มาถึง ในรอบหนึ่งปี", OpenAt: "/sale/bills", // the page that fills it in comes with #701
+		Needs: []org.Right{org.ViewHealth, org.EditRegister}, List: papers}, // both, as filling it in needs
 	{Kind: "shift.to_count_late", Title: "รอบขายที่ตัดยอดแล้ว รอนับเงินเกินเวลาที่ร้านตั้งไว้ · นับทั้งลิ้นชักครั้งเดียวที่เครื่องขายนั้น", OpenAt: "/sale/shifts?waiting=true", Urgent: true,
 		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(true, false)},
 	{Kind: "shift.count_unknown_late", Title: "เครื่องขายที่เกินเวลานับเงินแล้ว และเซิร์ฟเวอร์ไม่ได้ข่าว · " + askDevice, OpenAt: "/sale/shifts?closed=false", Urgent: true,
@@ -128,6 +130,15 @@ func products(find func(context.Context, db.Reader) ([]string, error)) func(cont
 }
 
 const askDevice = "ไปดูที่เครื่องนั้น ยังไม่ได้นับก็นับเงินทั้งลิ้นชัก นับแล้วแต่เน็ตหลุดก็ต่อเน็ตให้ส่งข้อมูล"
+
+func papers(ctx context.Context, r db.Reader) (out report.Listed, err error) {
+	all, n, err := sale.PapersToFill(ctx, r, time.Now())
+	out.N = n
+	for _, one := range all {
+		out.Items = append(out.Items, report.Item{Title: "บิล " + cmp.Or(one.No, strconv.FormatInt(one.Bill, 10)), Detail: one.Detail, Since: &one.Since, OpenAt: fmt.Sprintf("/sale/bills?bill=%d", one.Bill)})
+	}
+	return out, err
+}
 
 func shifts(passed bool) func(context.Context, db.Reader) (report.Listed, error) {
 	return listed(func(ctx context.Context, r db.Reader, now time.Time) ([]sale.OpenShift, int64, error) {

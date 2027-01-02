@@ -64,6 +64,8 @@ const (
 
 	ViewCustomers Right = "view-customers" // their names and phones, and add and change one
 
+	EditRegister Right = "edit-drug-register" // and what a prescription lacks for it
+
 	RecordDuty Right = "record-duty-pharmacists" // who is in charge of the shop, or stands in (post.go)
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
@@ -130,7 +132,7 @@ var table = []line{
 		{"view-financial-reports", "ดูรายงานการเงินและภาษี", of(Owner, Accountant), 0}}},
 	{"พิมพ์/แก้ ขย.", []right{
 		{"view-drug-register", "ดู ขย.", of(Owner, Pharmacist, Accountant), 0},
-		{"edit-drug-register", "พิมพ์และแก้ ขย.", of(Pharmacist), Licensed}}},
+		{EditRegister, "พิมพ์และแก้ ขย.", of(Pharmacist), Licensed}}},
 	{"สร้างไฟล์ Track and Trace (มีเลขบัตรเต็ม)", []right{{"track-and-trace", "", of(Pharmacist), Licensed}}},
 	{"ส่งออกไฟล์", []right{{"export-files", "", of(Owner, Pharmacist, Accountant), 0}}},
 	{"พนักงาน ตั้งค่า สำรอง นำเข้า อัปเดตรุ่น", []right{{ManageShop, "", of(Owner), 0}}},
