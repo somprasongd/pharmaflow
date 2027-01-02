@@ -9,7 +9,7 @@ import type { AddedCustomer, CustomersHere } from '@/local/customer-store'
 import { openBills, takerOf } from '@/local/open-bill'
 import { firstKeys, saleKeys, whyNotKey } from '@/local/sale-keys'
 import { openStore } from '@/local/store'
-import { clock, codeOf, goods, lot, people, pharmacy, price, setOf, staffName, thing } from '@/samples/sale'
+import { clock, codeOf, drug, goods, lot, people, pharmacy, price, setOf, staffName, thing } from '@/samples/sale'
 import { cartOf, shopWith } from '@/samples/sale-gates'
 import { choose, click, described, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { isOfScanner, type Customers } from './customer-dialog'
@@ -223,7 +223,7 @@ const till = { shopId: 1, deviceId: 1 }
 function database() { const opened = openStore(); onTestFinished(() => opened.db.close()); return opened }
 async function open(rights: string[] | undefined, bills = openBills()) {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
-  const set = { ...setOf([1, 2].map((id) => thing(id, `Demo ${id} (สมมติ)`, {}, [price(4_500)])), [1, 2].map((id) => lot(id, id))), serverTime: Date.now(), productCount: 2, lotCount: 2 }
+  const set = { ...setOf([...[1, 2].map((id) => thing(id, `Demo ${id} (สมมติ)`, {}, [price(4_500)])), drug], [1, 2, drug.id].map((id) => lot(id, id))), serverTime: Date.now(), productCount: 3, lotCount: 3 }
   vi.stubGlobal('fetch', (async (url: string) => new Response(...(url === '/api/sale-set' ? [JSON.stringify(set)] : url === '/api/bill-series' ? [JSON.stringify({ ...till, series: 'A', isLast: true })] : ['{}', { status: url.endsWith('changes') ? 422 : 503 }]) as [string])) as typeof fetch)
   const show = await mount(<TillPage {...till} deviceCode="A" bills={bills} person={people[0]!} staffName={staffName} rights={rights} />)
   await shows(() => { expect(document.querySelector('[role=combobox]')).toBeTruthy(); expect(text()).not.toContain('ชุดเลขบิล') })
@@ -263,6 +263,15 @@ test('POS-04/S5 POS-04/S8 POS-04/S9 POS-04/S15 a bill without a customer is the 
   const [before, without, its] = bills.map((each) => JSON.stringify(each)) as [string, string, string]
   expect([without, its]).toEqual([before, before.replace(/}$/, `,"customer":"${added!.key}"}`)])
   expect(before).not.toContain('ustomer"')
+})
+
+test('POS-04/S8 the name is on the labels, and nobody has to type it', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  await open(['view-customers'])
+  await scan(codeOf(drug.id))
+  await add('ลูกค้าบนฉลากสมมติ')
+  await press('t', { alt: true, code: 'KeyT' })
+  await shows(() => expect(field('ชื่อผู้รับยา').value).toBe('ลูกค้าบนฉลากสมมติ'))
 })
 
 test('POS-04/S16 POS-04/S17 each bill that is put aside has its own customer again, and nothing of them is kept with it', async () => {
