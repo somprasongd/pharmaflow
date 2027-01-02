@@ -52,7 +52,7 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
           {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า' : 'เปิดแฟ้มนี้ไม่ได้'}</Notice>}
           {data && (
             <>
-              <List rows={[['เบอร์', data.phone ?? UNKNOWN], ['เพิ่มเมื่อ', formatDateTime(data.addedAt)], ['เพิ่มโดย', data.addedBySaid ? `${data.addedBySaid} ตามที่เครื่องขายบอก` : data.addedBy ?? UNKNOWN]]} />
+              <List rows={[['เบอร์', data.phone ?? UNKNOWN], ...added(data)]} />
               <Notice kind="unknown" title="แฟ้มนี้ไม่มีข้อมูลแพ้ยา โรค หรือยาที่กินอยู่">โปรแกรมยังไม่เก็บเรื่องเหล่านี้ จึงไม่ทราบว่าลูกค้าแพ้ยาหรือไม่ ให้ถามทุกครั้ง</Notice>
               {data.changes.length > 0 && <Changes of={data} />}
             </>
@@ -66,6 +66,15 @@ export function CustomerDialog({ id, name, isNew, focusAfter, onChanged, onClose
       </DialogContent>
     </Dialog>
   )
+}
+
+const said = (its?: string) => (its ? `${its} ตามที่เครื่องขายบอก` : `${UNKNOWN} · เพิ่มที่เครื่องขาย`)
+/** Who and when. Of one from a till only the till says so, and the server may have got it days later. */
+function added({ addedAt, addedBy, isFromTill, addedAtSaid, addedBySaid }: Customer): [string, string][] {
+  const got = formatDateTime(addedAt)
+  if (!isFromTill) return [['เพิ่มเมื่อ', got], ['เพิ่มโดย', addedBy ?? UNKNOWN]]
+  const at = addedAtSaid && formatDateTime(addedAtSaid)
+  return [['เพิ่มเมื่อ', said(at)], ...(at === got ? [] : [['เซิร์ฟเวอร์ได้รับเมื่อ', got] as [string, string]]), ['เพิ่มโดย', said(addedBySaid)]]
 }
 
 /** The server keeps what was there before each change. What it became is in the change after it, or in the file now. */

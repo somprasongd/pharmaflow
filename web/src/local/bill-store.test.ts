@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
 import { rulesVersion } from '@pharmaflow/rules'
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -11,7 +12,9 @@ import type { KeptBill } from './bill'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
+import { keepSendingCustomers } from './event-send'
 import { keepForgetting } from './forget'
+import { lostCustomers, newCustomerStore } from './new-customer'
 import type { OtherPaid } from './paid'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
@@ -788,4 +791,41 @@ test('POS-03/S147 a bill that stays as it was seen is kept with the lots that so
   expect(await page.bills.sell(sale)).toMatchObject({ is: 'refused', because: 'data_changed' })
   const around = { ...sale.around, products: new Map([...sale.around.products].map(([id, its]) => [id, id === 2 ? { ...its, isStandIn: true as const } : its])) }
   expect(await page.bills.sell({ ...sale, around })).toMatchObject({ is: 'sold', bill: { content: { total: 2_400, lines: [{ product: 2, qty: 2, picked: [{ lot: 3, qty: 2 }] }] } } })
+})
+const addCustomer = async (page: Page) => page.sale.customers.add(await page.kept(), ['view-customers'], { name: 'ลูกค้าสมมติ ก', phone: '', by: 1, at: noon })
+test('CUS-02/S58 nothing comes of the customers that were added here, and all who read them wait: prices, a bill with its shift and what tells a screen do not', async () => {
+  const page = await ready()
+  expect(await addCustomer(page)).toMatchObject({ is: 'saved' })
+  vi.stubGlobal('fetch', async () => new Response('', { status: 503 }))
+  const told = vi.fn()
+  // Each is open before, as in a page that is there: Dexie looks at all tables when it opens one.
+  const tabs = [1, 2, 3].map(() => openStore({ name: page.name }))
+  await Promise.all(tabs.map(({ db }) => db.open()))
+  const queue = newCustomerStore(tabs[0]!)
+  let free!: () => void
+  const isHeld = page.db.transaction('rw', 'newCustomers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
+  const stop = keepSendingCustomers({ opened: tabs[1]! })
+  const waiting = Promise.all([queue.stuck(true), queue.unsent(), queue.toSend(), queue.tidy(day), addCustomer(page)])
+  const isOver = vi.fn()
+  void waiting.then(isOver)
+  onTestFinished(() => { free(); stop(); vi.unstubAllGlobals() })
+  await new Promise((done) => setTimeout(done, 50)) // All of them have asked by now.
+  const stopWatching = tabs[2]!.watch(['sale', 'bills'], told)
+  await until(() => expect(told).toHaveBeenCalledTimes(1))
+  await page.take({ position: 6 })
+  await until(() => expect(told.mock.calls.length).toBeGreaterThan(1))
+  expect([(await soldBill(page, 1)).no, await page.db.table('shifts').count(), isOver.mock.calls.length]).toEqual([no(1), 1, 0])
+  stopWatching()
+  free()
+  await isHeld
+  expect(await waiting).toMatchObject([{ n: 0 }, 1, [{}], undefined, { is: 'saved' }])
+})
+test('CUS-02/S52 a server that was installed anew: who was not sent goes, the number is told, and the bills stay', async () => {
+  localStorage.removeItem(lostCustomers)
+  const page = await ready()
+  await page.take({ installation: uuid(91) })
+  await soldBill(page, 1)
+  expect(await addCustomer(page)).toMatchObject({ is: 'saved' })
+  await page.take({ epoch: 'b', installation: uuid(92) })
+  expect([await page.db.table('newCustomers').count(), localStorage.getItem(lostCustomers), await page.db.table('bills').count()]).toEqual([0, '1', 1])
 })

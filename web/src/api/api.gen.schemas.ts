@@ -5654,7 +5654,7 @@ export interface CustomerAdd {
 
 export interface CustomersFromTill {
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. Somebody who is not of this shop, or a time that is none, is kept as not known
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. phone has to be there, also when it is null. Somebody who is not of this shop, or a time that nobody can read, before the year 2000 or still to come, is kept as not known
      * @maxItems 50
      */
   customers: string[];
@@ -5754,14 +5754,19 @@ export interface Customer {
      * @nullable
      */
   phone: string | null;
+  /** When the server got it */
   addedAt: string;
   /**
      * The name of who added it. Null: not known
      * @nullable
      */
   addedBy: string | null;
-  /** Instead of addedBy: the name of who added it, as only a till says */
+  /** true: somebody added it on a till, which sent it later. Only the till says who and when: addedBySaid and addedAtSaid, each missing when it is not known */
+  isFromTill?: boolean;
+  /** The name */
   addedBySaid?: string;
+  /** By the clock of the till */
+  addedAtSaid?: string;
   /** For CustomerChange */
   version: number;
   /** The last 50, the newest first */

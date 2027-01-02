@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 )
 
 func TestShiftsThroughHTTP(t *testing.T) {
@@ -56,7 +58,8 @@ func TestShiftsThroughHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := func(who int64) string { _, body := c.send(t, c.as(who), "GET", "/api/pending", ""); return body }
-	if body := pending(cashOnly); !strings.Contains(body, `"openAt":"/sale/shifts?closed=false\u0026from=2026-01-02"`) {
+	opened := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) // more than a year ago from 2027 on, and then the address has an end
+	if body := pending(cashOnly); !strings.Contains(body, `"openAt":"/sale/shifts?closed=false`+strings.ReplaceAll(sale.DaysFrom(opened, time.Now()), "&", `\u0026`)+`"`) {
 		t.Errorf("PAY-03/S131 where the kind opens: %s", body)
 	}
 	const kept, why = `"kind":"shift.kept"`, "ขาด 98765"
