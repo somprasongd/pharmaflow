@@ -27,6 +27,8 @@ function of(text: string, prescription: unknown = text.includes('*') ? whole : n
 const says = (bill: SaleBill, gates = [5, 10]) => checkSale(bill, facts).findings.filter((f) => gates.includes(f.gate!)).map((f) => [f.gate, f.outcome, f.because, f.lines.join(), ...(f.lacks ?? [])].join(' '))
 /** What still stops it after everybody gave a PIN for everything, with a reason. */
 const left = (bill: SaleBill) => leftOf(bill, facts, [assistant, pharmacist].map((staffId) => ({ seal: checkSale(bill, facts).seal!, staffId, gates: every, reason: 'made up' }))).stops.map((f) => `${f.gate} ${f.because} ${f.lines.join()}`)
+/** By line, whether the bill says that gate 10 was looked at. */
+const tenOf = (bill: SaleBill) => lookedAt(bill, facts)!.lines.map((l) => l && l.gates.includes(10))
 const lost = (was: SaleBill, now: SaleBill, gate = 4) => whyLost(checkSale(was, facts).seal!, checkSale(now, facts).seal, gate)
 
 test('POS-07/S80 POS-07/S82 a specially controlled drug passes gate 5 only when the prescription is for it, whoever gives a PIN', () => {
@@ -99,6 +101,5 @@ test('POS-07/S87 no prescription takes the limit of gate 26 off, nor sells trama
 })
 
 test('POS-07/S90 a bill says that gate 10 was looked at only of what the prescription is for', () => {
-  const gates = (bill: SaleBill) => lookedAt(bill, facts)!.lines.map((l) => l && l.gates.includes(10))
-  expect([gates(of('A*sD')), gates(of('AsD')), gates(of('A*', 'x'))]).toEqual([[true, null, false], [false, null, false], [false]])
+  expect([tenOf(of('A*sD')), tenOf(of('AsD')), tenOf(of('A*', 'x'))]).toEqual([[true, null, false], [false, null, false], [false]])
 })
