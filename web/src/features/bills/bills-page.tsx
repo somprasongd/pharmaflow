@@ -20,7 +20,7 @@ import { useScanField } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails, type OfProducts } from './bill-details'
-import { filtersIn, likely, lookFor, paidBy, rangeWords, searchOf, type Filters, type LookFor } from './bill-words'
+import { filtersIn, likely, lookFor, paidBy, rangeWords, searchOf, type Filters, type LookFor, type PaperRights } from './bill-words'
 import { sellerOf } from './queue-entry'
 import { useReturns } from './use-returns'
 
@@ -39,6 +39,7 @@ type BillsPageProps = OfProducts & {
   seesPeople?: boolean
   /** Why a pharmacist went past a gate about the health of the patient. */
   seesHealth?: boolean
+  paper?: PaperRights
   /** Whoever is here. Nobody can give money back without it. */
   giver: Giver | undefined
   /** Only these may ask for the lists of devices and people. */
@@ -48,8 +49,10 @@ type BillsPageProps = OfProducts & {
   onBackorders?: (() => void) | undefined
 }
 
+const noPaper: PaperRights = { sees: false, fills: false }
+
 /** The bills of this shop, the newest first (docs/design/03-screens-permissions.md section 3). */
-export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, seesPeople = false, seesHealth = false, giver: who, mayManage, onQueue, onBackorders, sameAs, onProduct }: BillsPageProps) {
+export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, seesPeople = false, seesHealth = false, paper = noPaper, giver: who, mayManage, onQueue, onBackorders, sameAs, onProduct }: BillsPageProps) {
   const giver = mayRefund ? who : undefined
   const returns = useReturns(!!giver)
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField()
@@ -62,7 +65,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySe
   /** The bill that was opened from the list, which is what the browser goes back to. */
   const opened = useRef<string>(undefined)
   const guard = useScanGuard()
-  const rights = `${seesCosts} ${mayRefund} ${seesPeople} ${seesHealth}`
+  const rights = `${seesCosts} ${mayRefund} ${seesPeople} ${seesHealth} ${paper.sees} ${paper.fills}`
   /** The rights with which the server refused. With others it is asked again. */
   const [refused, setRefused] = useState<string>()
 
@@ -128,7 +131,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySe
         {mayRefund && <CheckboxField label="เฉพาะที่รอตรวจ" checked={!!others.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />}
         <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={seesHealth} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={giver} printer={maySell ? who : undefined} returns={returns} sameAs={sameAs} onProduct={onProduct}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={seesHealth} paper={paper} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={giver} printer={maySell ? who : undefined} returns={returns} sameAs={sameAs} onProduct={onProduct}
         focusAfter={() => (document.activeElement !== field.current && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current)} />}
     </Page>
   )

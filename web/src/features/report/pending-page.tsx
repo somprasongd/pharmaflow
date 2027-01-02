@@ -84,12 +84,13 @@ function Group({ title, work, linkTo, onFocus }: { title: string; work: PendingW
 }
 
 /** Those of a kind that is told one by one. A name in them is what somebody typed. */
-function Items({ work: { items = [], count, note }, linkTo, onFocus }: { work: PendingWork; linkTo: LinkTo; onFocus: () => void }) {
+function Items({ work: { kind, items = [], count, note }, linkTo, onFocus }: { work: PendingWork; linkTo: LinkTo; onFocus: () => void }) {
   const isMore = count !== null && count > items.length
   return (
     <ul className="flex flex-col pb-2 pl-8">
       {items.map(({ title, detail, since, openAt, badge, isElsewhere }) => {
-        const link = linkTo(openAt)
+        // To that part of the bill (bill-prescription.tsx).
+        const link = linkTo(kind === 'bill.prescription_incomplete' ? `${openAt}#prescription` : openAt)
         const said = <><span className="font-semibold">{called(title)}</span>{badge && <span className="block"><StatusBadge kind="warn">{called(badge)}</StatusBadge></span>}<span className="block text-sm text-muted-foreground">{called(detail)}{!isElsewhere && ` · ตั้งแต่ ${formatDateTime(since)}`}</span></>
         const its = 'block min-h-control-sm px-4 py-1.5 wrap-anywhere'
         return <li key={openAt}>{link ? <a {...link} onFocus={onFocus} className={`${its} -outline-offset-2 hover:bg-accent`}>{said}</a> : <div className={its}>{said}</div>}</li>

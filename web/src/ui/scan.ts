@@ -35,6 +35,9 @@ export function inOtherLayout(typed: string) {
 /** A code that is not all digits. In small letters it may be a word. */
 export const isLetterCode = (code: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z\d][A-Z\d./_-]{4,}[A-Z\d]$/.test(code)
 
+/** What a slow scanner may have sent. Somebody may type such a number of a prescription too, so it is only to be looked at. */
+export const isLikeCode = (run: string) => [run, english(run)].some((its) => /\d{8,}/.test(its) || isLetterCode(its))
+
 /** All digits, also in groups or with brackets. A short one may be a name. */
 export const isNumber = (typed: string) => /^\d{6,}$/.test(typed.replace(/[\s()]/g, ''))
 
