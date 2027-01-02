@@ -28,6 +28,7 @@ import type {
   Customer,
   CustomerAdd,
   CustomerChange,
+  CustomerDifferences,
   CustomerHealth,
   CustomerMerge,
   CustomerMergeRefused,
@@ -38,6 +39,9 @@ import type {
   CustomersFromTill,
   CustomersFromTillResults,
   DifferentCustomers,
+  DifferentSaved,
+  DifferentWithdraw,
+  DifferentWithdrawn,
   ListAlikeCustomersParams,
   OpenCustomerHealthParams,
   ProblemResponse
@@ -338,17 +342,17 @@ export function useListAlikeCustomers<TData = Awaited<ReturnType<typeof listAlik
 
 
 
-export type sayCustomersDifferResponse204 = {
-  data: void
-  status: 204
+export type sayCustomersDifferResponse200 = {
+  data: DifferentSaved
+  status: 200
 }
 
 export type sayCustomersDifferResponseDefault = {
   data: ProblemResponse
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type sayCustomersDifferResponseSuccess = (sayCustomersDifferResponse204) & {
+export type sayCustomersDifferResponseSuccess = (sayCustomersDifferResponse200) & {
   headers: Headers;
 };
 export type sayCustomersDifferResponseError = (sayCustomersDifferResponseDefault) & {
@@ -383,7 +387,7 @@ export const sayCustomersDiffer = async (differentCustomers: DifferentCustomers,
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: sayCustomersDifferResponse['data'] = body ? JSON.parse(body) : undefined
+  const data: sayCustomersDifferResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as sayCustomersDifferResponse
 }
 
@@ -438,6 +442,107 @@ export const useSayCustomersDiffer = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getSayCustomersDifferMutationOptions(options), queryClient);
+    }
+    export type withdrawDifferentCustomersResponse200 = {
+  data: DifferentWithdrawn
+  status: 200
+}
+
+export type withdrawDifferentCustomersResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type withdrawDifferentCustomersResponseSuccess = (withdrawDifferentCustomersResponse200) & {
+  headers: Headers;
+};
+export type withdrawDifferentCustomersResponseError = (withdrawDifferentCustomersResponseDefault) & {
+  headers: Headers;
+};
+
+export type withdrawDifferentCustomersResponse = (withdrawDifferentCustomersResponseSuccess | withdrawDifferentCustomersResponseError)
+
+export const getWithdrawDifferentCustomersUrl = () => {
+
+
+
+
+  return `/api/customers/different/withdraw`
+}
+
+/**
+ * For whom mergeCustomer is. Each that still holds is withdrawn, and the answer says how many. 404 answer_not_found, and nothing is withdrawn: one of them is not there, as when it is of another legal entity
+ * @summary Withdraw answers that two files are of two people, so that the two are asked about again
+ */
+export const withdrawDifferentCustomers = async (differentWithdraw: DifferentWithdraw, options?: RequestInit): Promise<withdrawDifferentCustomersResponse> => {
+
+  const res = await fetch(getWithdrawDifferentCustomersUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(differentWithdraw)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: withdrawDifferentCustomersResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as withdrawDifferentCustomersResponse
+}
+
+
+
+
+
+export const getWithdrawDifferentCustomersMutationKey = () => ['withdrawDifferentCustomers'] as const;
+
+export const getWithdrawDifferentCustomersMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawDifferentCustomers>>, TError,WithdrawDifferentCustomersMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof withdrawDifferentCustomers>>, TError,WithdrawDifferentCustomersMutationVariables, TContext> => {
+
+const mutationKey = getWithdrawDifferentCustomersMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof withdrawDifferentCustomers>>, WithdrawDifferentCustomersMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  withdrawDifferentCustomers(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WithdrawDifferentCustomersMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawDifferentCustomers>>>
+    export type WithdrawDifferentCustomersMutationBody = DifferentWithdraw
+    export type WithdrawDifferentCustomersMutationError = ProblemResponse
+    export type WithdrawDifferentCustomersMutationVariables = {data: DifferentWithdraw}
+
+    /**
+ * For whom mergeCustomer is. Each that still holds is withdrawn, and the answer says how many. 404 answer_not_found, and nothing is withdrawn: one of them is not there, as when it is of another legal entity
+ * @summary Withdraw answers that two files are of two people, so that the two are asked about again
+ */
+export const useWithdrawDifferentCustomers = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawDifferentCustomers>>, TError,WithdrawDifferentCustomersMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof withdrawDifferentCustomers>>,
+        TError,
+        WithdrawDifferentCustomersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWithdrawDifferentCustomersMutationOptions(options), queryClient);
     }
     export type addCustomersFromTillResponse200 = {
   data: CustomersFromTillResults
@@ -871,7 +976,147 @@ export const useChangeCustomer = <TError = CustomerNotChanged | ProblemResponse,
       > => {
       return useMutation(getChangeCustomerMutationOptions(options), queryClient);
     }
-    export type openCustomerHealthResponse200 = {
+    export type listCustomerDifferencesResponse200 = {
+  data: CustomerDifferences
+  status: 200
+}
+
+export type listCustomerDifferencesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listCustomerDifferencesResponseSuccess = (listCustomerDifferencesResponse200) & {
+  headers: Headers;
+};
+export type listCustomerDifferencesResponseError = (listCustomerDifferencesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listCustomerDifferencesResponse = (listCustomerDifferencesResponseSuccess | listCustomerDifferencesResponseError)
+
+export const getListCustomerDifferencesUrl = (key: string,) => {
+
+
+
+
+  return `/api/customers/${key}/different`
+}
+
+/**
+ * For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer
+ * @summary Of which files somebody said that they are of other people than this one. Only answers that hold now
+ */
+export const listCustomerDifferences = async (key: string, options?: RequestInit): Promise<listCustomerDifferencesResponse> => {
+
+  const res = await fetch(getListCustomerDifferencesUrl(key),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listCustomerDifferencesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listCustomerDifferencesResponse
+}
+
+
+
+
+
+export const getListCustomerDifferencesQueryKey = (key: string,) => {
+    const queryKey = [
+    `/api/customers/${key}/different`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, ProblemResponse>;
+    }
+
+
+export const getListCustomerDifferencesQueryOptions = <TData = Awaited<ReturnType<typeof listCustomerDifferences>>, TError = ProblemResponse>(key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCustomerDifferencesQueryKey(key);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCustomerDifferences>>> = ({ signal }) => listCustomerDifferences(key, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: key !== null && key !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> }
+}
+
+export type ListCustomerDifferencesQueryResult = NonNullable<Awaited<ReturnType<typeof listCustomerDifferences>>>
+export type ListCustomerDifferencesQueryError = ProblemResponse
+
+
+/**
+ * For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer
+ * @summary Of which files somebody said that they are of other people than this one. Only answers that hold now
+ */
+export function useListCustomerDifferences<TData = Awaited<ReturnType<typeof listCustomerDifferences>>, TError = ProblemResponse>(
+ key: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCustomerDifferences>>,
+          TError,
+          Awaited<ReturnType<typeof listCustomerDifferences>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> }
+/**
+ * For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer
+ * @summary Of which files somebody said that they are of other people than this one. Only answers that hold now
+ */
+export function useListCustomerDifferences<TData = Awaited<ReturnType<typeof listCustomerDifferences>>, TError = ProblemResponse>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCustomerDifferences>>,
+          TError,
+          Awaited<ReturnType<typeof listCustomerDifferences>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> }
+/**
+ * For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer
+ * @summary Of which files somebody said that they are of other people than this one. Only answers that hold now
+ */
+export function useListCustomerDifferences<TData = Awaited<ReturnType<typeof listCustomerDifferences>>, TError = ProblemResponse>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> }
+/**
+ * For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer
+ * @summary Of which files somebody said that they are of other people than this one. Only answers that hold now
+ */
+export function useListCustomerDifferences<TData = Awaited<ReturnType<typeof listCustomerDifferences>>, TError = ProblemResponse>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCustomerDifferences>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> } {
+
+  const queryOptions = getListCustomerDifferencesQueryOptions(key,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCustomerDifferences>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type openCustomerHealthResponse200 = {
   data: CustomerHealth
   status: 200
 }
