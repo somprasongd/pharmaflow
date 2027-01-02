@@ -12,17 +12,19 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 var errUploadSlow = problem.New(problem.Unavailable, "upload_slow", "ได้รับไฟล์ไม่ครบในเวลาที่กำหนด ดูว่าเครือข่ายใช้ได้แล้วส่งใหม่")
 
-// uploadAPI takes the files of the modules: the logo of a shop, the letters with answers and the pictures of products. It is
+// uploadAPI takes the files of the modules: the logo of a shop, the letters with answers and the pictures of products and prescriptions. It is
 // not in those modules, because the generated code there holds a whole request in memory before anybody looks at it.
 type uploadAPI struct {
 	staff *org.Service
 	goods *catalog.Service
+	sales *sale.Service
 	shelf *files.Shelf
 	// limit is how long a file may take to arrive. It holds one of the places of files.MostStored or files.MostPicturesStored meanwhile.
 	limit time.Duration
@@ -33,6 +35,7 @@ func (l uploadAPI) Register(r fiber.Router) {
 	r.Post("/api/unconfirmed/answer/attach", func(c fiber.Ctx) error { return l.receive(c, l.letter) })
 	r.Post("/api/products/:id/picture/change", func(c fiber.Ctx) error { return l.receive(c, l.picture) })
 	r.Post("/api/products/:id/picture/send", func(c fiber.Ctx) error { return l.receive(c, l.sentPicture) })
+	r.Post("/api/prescription-pictures", func(c fiber.Ctx) error { return l.receive(c, l.ofPrescription) })
 }
 
 // receive answers with what take says, or with no content when that is nil.
@@ -92,6 +95,15 @@ func (l uploadAPI) sentPicture(c fiber.Ctx, picture io.Reader) (any, error) {
 		return nil, errMalformed
 	}
 	return l.goods.SendPicture(c.Context(), org.CallerOf(c.Context()), l.shelf, id, event, int32(version), picture)
+}
+
+func (l uploadAPI) ofPrescription(c fiber.Ctx, picture io.Reader) (any, error) {
+	var bill pgtype.UUID
+	size := c.Request().Header.ContentLength()
+	if bill.Scan(c.Query("event")) != nil || size < 0 { // its name holds its size, so that comes first
+		return nil, errMalformed
+	}
+	return nil, l.sales.TakePicture(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, bill, c.Query("picture"), int64(size), picture)
 }
 
 // readRest throws away what is left of a file that was refused or not needed, no more than the size of a whole one and only until the read

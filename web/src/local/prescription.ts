@@ -35,15 +35,19 @@ export const isSealed = (x: unknown): x is SealedPrescription => {
 
 const hex = (from: Uint8Array) => [...from].map((each) => each.toString(16).padStart(2, '0')).join('')
 /** SHA-256 of each part after its length, or after ff ff ff ff for what is not known. */
-export async function sealOf(billId: string, salt: string, said: PrescriptionSaid) {
-  const parts = [salt, billId, 'prescription', ...names.map((name) => said[name])].flatMap((part) => {
-    const its = part === null ? null : new TextEncoder().encode(String(part))
+async function hashOf(...parts: readonly (string | number | null | Uint8Array<ArrayBuffer>)[]) {
+  const all = parts.flatMap((part) => {
+    const its = part === null ? null : part instanceof Uint8Array ? part : new TextEncoder().encode(String(part))
     const size = new Uint8Array(4)
     new DataView(size.buffer).setUint32(0, its?.length ?? 0xff_ff_ff_ff)
-    return [...size, ...(its ?? [])]
+    return its ? [size, its] : [size]
   })
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(parts))))
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await new Blob(all).arrayBuffer())))
 }
+/** pictures: as pictureOf names each, in their order. Without any the seal is as before there were pictures. */
+export const sealOf = (billId: string, salt: string, said: PrescriptionSaid & { pictures?: readonly string[] }) => hashOf(salt, billId, 'prescription', ...names.map((name) => said[name]), ...(said.pictures ?? []))
+/** What a prescription with this salt calls a picture. Nobody who only has the picture can tell. No page sends one yet. */
+export const pictureOf = (salt: string, picture: Uint8Array<ArrayBuffer>) => hashOf(salt, 'picture', picture)
 const made = new WeakSet<object>()
 /** Whether it is as sealed gave it: a copy is not, as somebody may have changed what it says. */
 export const isMade = (its: object) => made.has(its)

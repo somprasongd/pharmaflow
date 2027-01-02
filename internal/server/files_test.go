@@ -26,6 +26,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -59,9 +60,9 @@ func withFiles(t *testing.T) *fileServer {
 
 func (f *fileServer) keepIn(folder string, limit time.Duration) {
 	at := db.New(f.db.App)
-	staff := org.New(at)
+	staff, goods := org.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
-	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf, catalog.New(at, drugref.New(), stock.HasMoved), limit})
+	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff, fileAPI{f.shelf, goods, sale.New(at, stock.New(at), goods), limit})
 }
 
 func (f *fileServer) add(t *testing.T, kind files.Kind, content []byte) int64 {
@@ -71,6 +72,19 @@ func (f *fileServer) add(t *testing.T, kind files.Kind, content []byte) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// ofBill makes a file the picture of the prescription of a bill of shop 1, which says nothing else, and adds nine devices, of which the last is signed in.
+func (f *fileServer) ofBill(t *testing.T, file int64) {
+	t.Helper()
+	const event = "00000000-0000-4000-8000-000000000001"
+	salt := strings.Repeat("0a", 32)
+	if _, err := f.db.Owner.Exec(t.Context(), fmt.Sprintf(`insert into org.device (shop_id, code, name, created_by) select 1, chr(64 + n), 'เครื่อง ' || n, 1 from generate_series(1, 9) n; insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (1, 9, 5, sha256('made up'));
+		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) values (1, 1, '%[1]s', 1, '{"lines":[{}],"prescribed":{"lines":[1],"seal":"%[2]s"}}', 'a');
+		insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, lines, seal_salt, pictures, is_late) values (1, '%[1]s', 1, true, 'x', '{1}', '%[3]s', array['%[3]s'], false);
+		insert into sale.sale_prescription_picture (shop_id, prescription_id, n, file_id, device_id) values (1, 1, 1, %[4]d, 1)`, event, bound(salt, event, "prescription", "", "", "", "", "", "", "", "", salt), salt, file)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *fileServer) ask(t *testing.T, target *client, method string, kind files.Kind, id any) (int, http.Header, []byte) {
@@ -119,6 +133,10 @@ func TestWhoOpensAFile(t *testing.T) {
 	}
 	picture := madeUpPicture(t)
 	logo, secret, letter := f.add(t, files.Logo, madeUpPDF), f.add(t, files.Prescription, picture), f.add(t, files.Answer, madeUpPDF)
+	if got := answer(f.as(boss), files.Prescription, secret); got != nothing {
+		t.Error("POS-07/S179 a file that no prescription has:", got)
+	}
+	f.ofBill(t, secret)
 	for _, c := range []struct {
 		who                 string
 		from                *client
@@ -181,6 +199,7 @@ func TestWhoOpensAFile(t *testing.T) {
 func TestHowAFileIsSent(t *testing.T) {
 	f := withFiles(t)
 	logo, secret := f.add(t, files.Logo, madeUpPDF), f.add(t, files.Prescription, madeUpPicture(t))
+	f.ofBill(t, secret)
 	for _, c := range []struct {
 		kind       files.Kind
 		id         int64
@@ -263,6 +282,7 @@ func TestFileThatCannotBeSent(t *testing.T) {
 	dbtest.Alone(t, "it reads the log of the program")
 	f := withFiles(t)
 	secret := f.add(t, files.Prescription, madeUpPicture(t))
+	f.ofBill(t, secret)
 	files.KnownToLog()
 	var name string
 	if err := f.db.Owner.QueryRow(t.Context(), "select storage_key from platform.file_object").Scan(&name); err != nil {

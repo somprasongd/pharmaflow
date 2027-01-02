@@ -50,7 +50,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		}
 		out.Settings.CashRounding, out.Settings.ShowPictures = settings.CashRounding, settings.ShowsPictures
 		out.Settings.BlocksOverCeiling, out.Settings.AsksPinAgain = settings.BlocksOverCeiling, settings.AsksPinAgain
-		out.Settings.TakesPrescriptions = true
+		out.Settings.TakesPrescriptions, out.Settings.TakesPrescriptionPictures = true, true
 		channels, err := org.PayChannelsOf(ctx, r)
 		if err != nil {
 			return err

@@ -63,6 +63,8 @@ var Sentences = map[string]string{
 	"bill.reasons_seen":   "เปิดดูเหตุผลที่เภสัชกรข้ามด่านความปลอดภัย", // the same
 	"bill.paper_filled":   "เติมใบสั่งยาของบิล",                        // the same
 	"bill.paper_seen":     "เปิดดูใบสั่งยาของบิล",                      // the same
+	"bill.picture_came":   "เครื่องขายส่งรูปใบสั่งยา",                  // the same
+	"bill.picture_seen":   "เปิดดูรูปใบสั่งยาของบิล",                   // the same
 	labelSeen:             "เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา",       // the same
 	"cutoff_plan.changed": "แก้เวลาปิดยอดของสาขา",                      // of the package cash
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",

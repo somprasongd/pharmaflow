@@ -12,6 +12,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -22,7 +23,7 @@ var mayOpen = map[files.Kind][]org.Right{
 	// None: everybody who unlocked a device of the shop. It is on what the shop prints for its customers.
 	files.Logo: {},
 	// Health data that is not a purchase: docs/design/03-screens-permissions.md section 3. The owner has the second one, and
-	// every opening leaves an entry. A prescription belongs to a bill, which is not there yet: it will ask for that too.
+	// every opening leaves an entry. It belongs to a bill, and get asks the module of the bills whether they may open that.
 	files.Prescription: {org.ViewHealth, org.OpenHealth},
 	// Who sees the topics with their answers. Each file belongs to one, and the shelf gives only those of the shop.
 	files.Answer: {org.ManageShop},
@@ -44,6 +45,7 @@ const sending = time.Minute
 type fileAPI struct {
 	shelf   *files.Shelf
 	goods   *catalog.Service
+	sales   *sale.Service
 	sending time.Duration
 }
 
@@ -58,6 +60,13 @@ func (f fileAPI) get(c fiber.Ctx) error {
 	}
 	if kind == files.ProductPicture {
 		if may, err := f.goods.MayOpenPicture(c.Context(), who, id); err != nil {
+			return err
+		} else if !may {
+			return errNotFound
+		}
+	}
+	if kind == files.Prescription {
+		if may, err := f.sales.SeePicture(c.Context(), who.Actor, id); err != nil {
 			return err
 		} else if !may {
 			return errNotFound

@@ -296,6 +296,9 @@ var (
 		143: `insert into customer.customer_different (legal_entity_id, customer_id, version, other_id, other_version, said_by, said_at_shop_id, device_id) select 1, min(c.id), 1, max(c.id), 1, 1, 1, (select min(id) from org.device where shop_id = 1) from customer.customer c where legal_entity_id = 1;`,
 		144: `insert into customer.customer_different (legal_entity_id, customer_id, version, other_id, other_version, nth, said_by, said_at_shop_id, device_id) select 1, customer_id, 1, other_id, 1, 2, 1, 1, device_id from customer.customer_different;`,
 		145: `insert into sale.sale_prescription_fill (shop_id, sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, device_id, created_by) select 1, id, 1, v, 40, 1, v, v, 'dentist', v, v, device_id, 1 from (select * from sale.sale where shop_id = 1 order by id limit 1) s, (values ('made up')) t (v);`,
+		146: `insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, lines, seal_salt, pictures, is_late) select shop_id, bill_event_id, device_id, true, 'z', '{1}', seal_salt, array[repeat('0b', 32)], true from sale.sale_prescription where seal_salt is not null;
+			with f as (insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size, encryption_key) select legal.organization_id, s.legal_entity_id, s.id, 'prescription', repeat('0c', 32), 'image/png', 1, sha256('made up') from org.shop s join org.legal_entity legal on legal.id = s.legal_entity_id where s.id = 1 returning id)
+			insert into sale.sale_prescription_picture (shop_id, prescription_id, n, file_id, device_id) select p.shop_id, p.id, 1, f.id, p.device_id from sale.sale_prescription p, f where p.pictures is not null;`,
 	}
 )
 

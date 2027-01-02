@@ -40,9 +40,10 @@ func withLogos(t *testing.T) *fileServer {
 func (f *fileServer) logosIn(folder string, limit time.Duration) {
 	at := db.New(f.db.App)
 	staff, goods := org.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
+	sales := sale.New(at, stock.New(at), goods)
 	f.shelf = files.NewShelf(at, files.Folder(folder))
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, goods, sale.New(at, stock.New(at), goods), fileAPI{f.shelf, goods, limit}, uploadAPI{staff, goods, f.shelf, limit})
+		staff, goods, sales, fileAPI{f.shelf, goods, sales, limit}, uploadAPI{staff, goods, sales, f.shelf, limit})
 }
 
 // noise is a made-up picture that cannot be made smaller, of some 3 bytes for each point.
