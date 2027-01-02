@@ -264,7 +264,7 @@ export function billStore({ db, inOne, watch }: Store) {
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
       // Another tab had it sent meanwhile, and what went with it is gone.
-      if (why === 'server_error' && (bill.state === 'sent' || bill.state === 'settled')) return { is: 'marked' }
+      if (why === 'server_error' && (bill.state === 'sent' || bill.state === 'settled' || (bill.state === 'stuck' && isOnServer(bill)))) return { is: 'marked' }
       const [here, isSent] = [Date.now(), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
       // Once the server has all of it, why somebody went past a gate is there and nowhere here, and so is the prescription.

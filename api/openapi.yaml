@@ -2779,6 +2779,23 @@ paths:
               schema: { $ref: "#/components/schemas/GateReasons" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bills/{id}/prescription:
+    get:
+      tags: [sale]
+      operationId: getBillPrescription
+      x-permission: person
+      summary: The prescription that one bill was sold with
+      description: "It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: What the server has of it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillPrescription" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/label-prints:
     post:
       tags: [sale]
@@ -3846,6 +3863,45 @@ components:
         waitsForLots: { type: boolean, description: "Only there when isShort is true. true: something of it is still in listBackorders. false: nothing is any more, as all of it has a lot now, came back or was ended with endBackorder" }
         asked: { type: string, enum: [all, some, none, unknown], description: "How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for" }
         hasGateReasons: { type: boolean, description: "Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did" }
+        prescription: { $ref: "#/components/schemas/PrescriptionGlance" }
+    PrescriptionGlance:
+      type: object
+      description: "All that who may not open getBillPrescription learns of it. Not there: the bill has none"
+      required: [state, missing]
+      properties:
+        state: { $ref: "#/components/schemas/PrescriptionState" }
+        missing: { type: integer, format: int64, description: "How many of PrescriptionField are not known. 0 only when all seven are" }
+    PrescriptionState:
+      type: string
+      enum: [came, not_arrived, other]
+      x-enum-varnames: [PrescriptionCame, PrescriptionNotArrived, PrescriptionOther]
+      description: "came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it"
+    PrescriptionField:
+      type: string
+      enum: [patientName, patientAge, patientAddress, prescriberName, prescriberProfession, prescriberPlace, prescriptionNo]
+      description: "What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths"
+    PrescriptionFields:
+      type: object
+      description: "Null: not known"
+      required: [patientName, patientYears, patientMonths, patientAddress, prescriberName, prescriberProfession, prescriberPlace, prescriptionNo]
+      properties:
+        patientName: { type: [string, "null"] }
+        patientYears: { type: [integer, "null"], format: int32 }
+        patientMonths: { type: [integer, "null"], format: int32, description: "0 to 11" }
+        patientAddress: { type: [string, "null"] }
+        prescriberName: { type: [string, "null"] }
+        prescriberProfession: { type: [string, "null"], description: "physician, dentist or veterinarian" }
+        prescriberPlace: { type: [string, "null"], description: "The address of the prescriber, or where they work" }
+        prescriptionNo: { type: [string, "null"] }
+    BillPrescription:
+      type: object
+      required: [state, lines, isVoid, fields, missing]
+      properties:
+        state: { $ref: "#/components/schemas/PrescriptionState" }
+        lines: { type: array, items: { type: integer, format: int32 }, description: "Those that it is for, as the bill says, from 1. Empty: the bill does not say" }
+        isVoid: { type: boolean, description: "All of the bill was voided. false: also when everything came back without that" }
+        fields: { $ref: "#/components/schemas/PrescriptionFields" }
+        missing: { type: array, items: { $ref: "#/components/schemas/PrescriptionField" }, description: "Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else" }
     GateReasons:
       type: object
       required: [reasons]
