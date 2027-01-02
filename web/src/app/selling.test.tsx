@@ -197,7 +197,7 @@ test('POS-04/S2 POS-04/S18 POS-04/S19 only who may see customers finds them here
   await says(is(me({ rights: ['sell', 'view-customers'] })))
   await shows(() => expect(button('ลูกค้า')).toBeTruthy())
   await press('F8')
-  await choose(find<HTMLInputElement>('[role=dialog] input'), 'สมมติ')
+  await choose(find<HTMLInputElement>('[role=dialog] input[autocomplete=off]'), 'สมมติ')
   await pass(300)
   await shows(() => expect(dialog()).toContain('พบ 1 ราย'))
   await says(is(me()))
