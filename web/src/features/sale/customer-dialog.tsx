@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { setForAnother, type Cart } from '@/local/cart'
+import { setNames, type Cart } from '@/local/cart'
 import type { AddedCustomer, CustomersHere, FoundCustomer } from '@/local/customer-store'
 import type { WrongCustomer } from '@/local/new-customer'
 import { isEnough, isPhone, isTooLong, isUnfinished, phoneOf } from '@/local/phone'
@@ -30,9 +30,13 @@ const notScanned = 'เหมือนเลข Barcode จึงไม่ใช
 const ofAbroad = ' · เบอร์ต่างประเทศให้ขึ้นต้นด้วย +'
 const how = 'ชื่ออย่างน้อย 2 ตัวอักษร เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์'
 
+/** Letters in an order that Thai has. The same keys may be a code with letters, and nothing says which: only a right last digit does (codeOf). */
+const isThaiName = (typed: string) => codeOf(typed) === typed.trim() && /^(?:[เ-ไ]?[ก-ฮ][ัิ-ฺ]?[็-๎]{0,2}[ะาำ]{0,2}|[\s.])+$/.test(typed.normalize('NFC'))
+
 /** What a scanner left here that is slow, sends no Enter or writes Thai letters. A phone in Thailand is no barcode, nor is the beginning of one. One of another country has to begin with +, as nothing else tells it from a barcode. */
 export function isOfScanner(typed: string) {
   const text = withDigits(codeOf(typed))
+  if (isThaiName(typed)) return false
   if (!isPhone(text)) return hasCode(text) || /^(?=.*[A-Z])(?=.*\d{3})[A-Z\d./_-]+$/i.test(text) || isLetterCode(english(text))
   const digits = text.replace(/[\s\-–().]/g, '')
   return /^(?!0|66)\d{8}$/.test(digits) || (/^\d{9,}$/.test(digits) && !/^0([689]\d{8}|[2-57]\d{7})$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits))
@@ -101,14 +105,13 @@ interface CustomerDialogProps { sale: Sale; customers: Customers; children?: Rea
 /** Finds the customer of this bill, or adds one. children: what was scanned over this. */
 export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, customers, children, onChoose: choose, focusAfter, onClose }: CustomerDialogProps) {
   const isForAnother = !!cart.isForAnother
-  const [first] = useState({ isForAnother, isOfOther: cart.areAnswersOfOther })
   const [isBuyer, setBuyer] = useState(isForAnother && !!cart.receiver && !cart.buyer)
   const onChoose = (its: Chosen | null) => choose(its, isBuyer)
   /** Who is in the place that somebody chooses for. A name without a file is in the dialog of the history too, and only of somebody else it matters here. */
   const [file, name] = isBuyer ? [cart.buyerCustomer, cart.buyer] : [cart.customer, cart.receiver]
   function chooseWho(to: boolean) {
     setBuyer(false)
-    run('ใครใช้ยา', (now, around) => setForAnother(now, around, to, to !== first.isForAnother || first.isOfOther))
+    run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   const [typed, setTyped] = useState('')
   const [adding, setAdding] = useState<{ name: string; phone: string }>()
@@ -139,7 +142,7 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
               {isForAnother && <RadioField label="กำลังเลือก" options={[['taker', `คนใช้ยา: ${cart.receiver ?? none}`], ['buyer', `ผู้ซื้อ: ${cart.buyer ?? none}`]]} value={isBuyer ? 'buyer' : 'taker'} onChange={(to) => setBuyer(to === 'buyer')} />}
               {(file || (isForAnother && name)) && (
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2">
-                  <p className="min-w-0 flex-[1_1_12rem] wrap-anywhere"><span className="font-semibold">{name}</span><span className="block text-sm text-muted-foreground">{isBuyer ? 'เปลี่ยนหรือเอาออกได้ คำตอบซักประวัติไม่เปลี่ยน' : 'เปลี่ยนหรือเอาออก แล้วต้องซักประวัติใหม่'}</span></p>
+                  <p className="min-w-0 flex-[1_1_12rem] wrap-anywhere"><span className="font-semibold">{name}</span><span className="block text-sm text-muted-foreground">{isBuyer ? 'เปลี่ยนหรือเอาออกได้ คำตอบซักประวัติไม่เปลี่ยน' : !file ? 'เปลี่ยนแล้วหน้าขายจะเตือนเรื่องคำตอบซักประวัติ · เอาออกแล้วต้องซักใหม่' : 'เปลี่ยนหรือเอาออก แล้วต้องซักประวัติใหม่'}</span></p>
                   <Button variant="outline" onClick={() => onChoose(null)}>{isBuyer ? 'เอาผู้ซื้อออก' : 'เอาลูกค้าออก'}</Button>
                 </div>
               )}
@@ -177,7 +180,7 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
   const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
   const [isTooSoon, isGone] = [useTooSoon(same), useGone()]
   const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
-  const scanned = { name: hasCode(name) && !isPhone(name) ? notScanned : isOfScanner(name) ? notScanned : undefined, phone: isOfScanner(phone) ? `${notScanned}${ofAbroad}` : undefined }
+  const scanned = { name: (hasCode(name) && !isPhone(name) && !isThaiName(name)) || isOfScanner(name) ? notScanned : undefined, phone: isOfScanner(phone) ? `${notScanned}${ofAbroad}` : undefined }
   async function save() {
     setFailed(undefined)
     setWrong({})
@@ -225,16 +228,17 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
 
 /** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. onOpen missing: whoever is here may not see the customers, and reads only that there is one. */
 export function CustomerRow({ cart: { customer, buyerCustomer, receiver, buyer, isForAnother }, shortcut, isPaying, onOpen }: { cart: Cart; shortcut: string; isPaying: boolean; onOpen: (() => void) | undefined }) {
-  const hasFile = !!(customer ?? buyerCustomer)
-  if (!onOpen && !hasFile) return null
+  // Whoever may not see the customers reads of no name either.
+  const isSaid = !!(customer ?? buyerCustomer ?? (onOpen && (receiver || buyer || isForAnother)))
+  if (!onOpen && !isSaid) return null
   return (
-    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${hasFile ? 'max-[60rem]:basis-full' : ''}`}>
-      {hasFile && <p className="min-w-0 flex-1">
-        <span className="line-clamp-2 font-semibold wrap-anywhere">{onOpen ? (receiver ?? buyer) : customer ? 'มีลูกค้า' : 'มีผู้ซื้อจากแฟ้ม'}</span>
+    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${isSaid ? 'max-[60rem]:basis-full' : ''}`}>
+      {isSaid && <p className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-semibold wrap-anywhere">{onOpen ? (receiver ?? buyer ?? 'ซื้อให้คนอื่น') : customer ? 'มีลูกค้า' : 'มีผู้ซื้อจากแฟ้ม'}</span>
         {customer && <span className="block text-muted-foreground">{notChecked}</span>}
-        {isForAnother && (onOpen || !receiver) && <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{receiver ? `ผู้ซื้อ: ${buyer ?? none}` : 'เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา'}</span>}
+        {isForAnother && (onOpen || !receiver) && <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{receiver ? `ผู้ซื้อ: ${buyer ?? none}` : `${buyer ? 'เป็นผู้ซื้อ ' : ''}ยังไม่ได้เลือกคนใช้ยา`}</span>}
       </p>}
-      {onOpen && <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{hasFile ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>}
+      {onOpen && <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{isSaid ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>}
     </div>
   )
 }

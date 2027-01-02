@@ -370,8 +370,8 @@ export function openBills() {
         const known = mayBe?.mark === waits?.mark ? mayBe : undefined
         asides.delete(whose)
         if (!known) rounds.delete(whose)
-        const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, areAnswersOfOther, ownAnswers, changedAt, areAnswersCleared } = known?.cart ?? cart
-        const itsCart = { ...cart, receiver, buyer, isForAnother, customer, buyerCustomer, answers, areAnswersOfOther, ownAnswers, changedAt, areAnswersCleared }
+        const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, askedOf, ownAnswers, changedAt, areAnswersCleared } = known?.cart ?? cart
+        const itsCart = { ...cart, receiver, buyer, isForAnother, customer, buyerCustomer, answers, askedOf, ownAnswers, changedAt, areAnswersCleared }
         show(mine.till, { cart: itsCart, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
         taken = known?.taken ?? null
         // Its lines were counted again.

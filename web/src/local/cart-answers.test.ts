@@ -56,7 +56,7 @@ test('POS-05/S7 answers go when nobody changed the bill for longer than the hour
     expect([hours, hours + 1 / hour].map((h) => isKept(full, at(h, { answersHours }))), `${answersHours}`).toEqual([true, false])
   }
   const { cart, bill } = checkCart(full, at(25))
-  expect(cart).toEqual({ ...full, answers: nothingAsked, areAnswersCleared: true })
+  expect(cart).toEqual({ ...full, answers: nothingAsked, askedOf: null, ownAnswers: null, areAnswersCleared: true })
   expect(bill).toMatchObject({ ...who, answers: nothingAsked })
   expect(kept(cart).cart).toEqual(cart)
   expect(checkCart(cart, at(26)).cart).toBe(cart)
