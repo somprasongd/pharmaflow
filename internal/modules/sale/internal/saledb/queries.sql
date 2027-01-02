@@ -698,6 +698,19 @@ select r.gates, r.staff_id, r.code, r.words, r.is_late from sale.sale_reason r w
 -- name: CountReasons :many
 select r.bill_event_id, count(*) as n from sale.sale_reason r where r.shop_id = sqlc.arg(shop)::bigint and r.bill_event_id = any (sqlc.arg(bills)::uuid[]) group by r.bill_event_id;
 
+-- name: IsFullOfPrescriptions :one
+-- Nobody can fill the disk with those of one bill. Not when this one is there.
+select (count(*) >= sqlc.arg(most)::integer and not coalesce(bool_or(p.content_hash = sqlc.arg(content_hash)), false))::boolean from sale.sale_prescription p
+where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill);
+
+-- name: AddPrescription :exec
+-- is_new: as in AddReason.
+insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, is_late)
+select sqlc.arg(bill), sqlc.narg(staff), sqlc.narg(lines)::integer[] is not null, sqlc.arg(content_hash), sqlc.narg(lines)::integer[], sqlc.narg(patient_name), sqlc.narg(patient_years), sqlc.narg(patient_months), sqlc.narg(patient_address),
+  sqlc.narg(prescriber_name), sqlc.narg(prescriber_profession), sqlc.narg(prescriber_place), sqlc.narg(prescription_no),
+  not sqlc.arg(is_new)::boolean and exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))
+on conflict do nothing;
+
 -- name: AddBillCustomer :exec
 insert into sale.sale_customer (sale_id, role, customer_key) values (sqlc.arg(sale), sqlc.arg(role), sqlc.arg(key));
 

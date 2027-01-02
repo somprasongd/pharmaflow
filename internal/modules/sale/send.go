@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	mostBody    = 256 << 10 // bytes of a bill
+	mostBody    = 256 << 10 // bytes of a bill, without what comes next to it
+	mostSent    = 2 * mostBody
 	mostParts   = 1000      // lines, lots, payments and new products together
 	longestText = 1000      // letters
 	mostKept    = 100       // things of one device that wait for people, apart from its bills. A device cannot fill the disk with them
@@ -43,6 +44,10 @@ type Sent struct {
 // wrote them, and so is series, or empty when it did not say one. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
 // clock: when the device sends it, by its own clock. Empty: it does not say.
 func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, with SoldWith, clock string, body []byte) (Sent, error) {
+	if len(body) > mostSent {
+		return Sent{}, errNotKept
+	}
+	body, paper := takePrescription(body) // before anything else looks at it
 	if len(body) > mostBody {
 		return Sent{}, errNotKept
 	}
@@ -64,7 +69,7 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		row.Event, why = pgtype.UUID{}, EventWrong
 	}
 	if why == "" || why == UnknownFields {
-		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body, reasons)
+		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body, reasons, paper)
 		_, isBusy := errors.AsType[*db.Unavailable](err)
 		if err == nil || isBusy || errors.Is(err, errNotKept) || ctx.Err() != nil {
 			return out, err
@@ -88,12 +93,15 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		if err := keepReasons(ctx, tx, row.Event, reasons, b.Approvals, others, false); err != nil {
 			return err
 		}
+		if err := keepPrescription(ctx, tx, row.Event, paper, b.Seller, others, false); err != nil {
+			return err
+		}
 		return keep(ctx, tx, row, others)
 	})
 }
 
 // add records a bill that could be read.
-func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool, why string, body []byte, reasons []reason) (out Sent, err error) {
+func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool, why string, body []byte, reasons []reason, paper *prescription) (out Sent, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = log.Caught(r)
@@ -167,6 +175,9 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 			}
 		}
 		if err := keepReasons(ctx, tx, row.Event, reasons, b.Approvals, did.others, did.isNew); err != nil {
+			return err
+		}
+		if err := keepPrescription(ctx, tx, row.Event, paper, b.Seller, did.others, did.isNew); err != nil {
 			return err
 		}
 		return keep(ctx, tx, row, did.others)

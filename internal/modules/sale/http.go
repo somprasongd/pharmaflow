@@ -28,12 +28,12 @@ func (s *Service) receive(c fiber.Ctx) error {
 	body := []byte{}
 	if from := c.Request().BodyStream(); from != nil {
 		var err error
-		body, err = io.ReadAll(io.LimitReader(from, mostBody+1))
-		if err != nil || len(body) < min(c.Request().Header.ContentLength(), mostBody+1) { // the library does not always say that the line was cut
+		body, err = io.ReadAll(io.LimitReader(from, mostSent+1))
+		if err != nil || len(body) < min(c.Request().Header.ContentLength(), mostSent+1) { // the library does not always say that the line was cut
 			return errSlow
 		}
-		if len(body) > mostBody { // a browser that is still sending would not see the answer
-			_, _ = io.Copy(io.Discard, io.LimitReader(from, 16*mostBody))
+		if len(body) > mostSent { // a browser that is still sending would not see the answer
+			_, _ = io.Copy(io.Discard, io.LimitReader(from, 8*mostSent))
 		}
 	}
 	out, err := s.Send(c.Context(), org.CallerOf(c.Context()).Actor, c.Query("event"), c.Query("series"), c.Query("seq"), SoldWith{c.Query("epoch"), c.Query("setAt")}, c.Query("clock"), body)

@@ -719,7 +719,7 @@ export const getSendBillUrl = (params: SendBillParams,) => {
 }
 
 /**
- * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
+ * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB without its prescription, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
  * @summary Give the server one bill that this device made, also when it is locked
  */
 export const sendBill = async (sendBillBody: Blob,
@@ -780,7 +780,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type SendBillMutationVariables = {data: Blob;params: SendBillParams}
 
     /**
- * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
+ * 200 is the end of it: the server has the bill or all of what was sent, also when it could not be read, and it need not come again. 503 and 500: send the same again later. 401 signed_out: after somebody signed in. These do not pass by sending it again, so the device keeps the bill and tells somebody: 409 bill_not_kept when it is over 256 KB without its prescription, or too much of this device already waits for people. 401 device_revoked: the bills of this device are refused until the owner takes them. The shop and the device are those that signed in. What the bill says is no reason to refuse it.
  * @summary Give the server one bill that this device made, also when it is locked
  */
 export const useSendBill = <TError = ProblemResponse,

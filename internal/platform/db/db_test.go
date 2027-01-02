@@ -284,6 +284,8 @@ var (
 		137: `insert into customer.customer (legal_entity_id, key, name, created_shop_id, created_by, updated_by) values (1, gen_random_uuid(), 'made up twice', 1, 1, 1);
 			insert into customer.customer_merge (legal_entity_id, customer_id, into_id, into_version, created_by, undone_at, undone_by) select 1, max(id), min(id), 1, 1, now(), 1 from customer.customer where legal_entity_id = 1;`,
 		139: `insert into customer.customer (legal_entity_id, key, name, created_shop_id, device_id, said_by, said_at) select 1, gen_random_uuid(), 'made up on a till', 1, min(id), 1, now() from org.device where shop_id = 1`,
+		141: `insert into sale.sale_prescription (shop_id, bill_event_id, device_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, prescriber_name, prescriber_profession, is_late) select 1, event_id, device_id, 1, l is not null, sha256(coalesce(l::text, '')::bytea), l, n, length(n), n, 'physician', false from (select * from sale.sale where shop_id = 1 order by id limit 1) s, (values ('{1}'::integer[], 'made up')) v (l, n);
+			insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, is_late) select shop_id, bill_event_id, device_id, false, 'x', true from sale.sale_prescription;`,
 	}
 )
 
