@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { BillLine, BillPrescription as Paper, FieldProblem, PrescriptionFields as Fields, PrescriptionGlance } from '@/api/api.gen.schemas'
+import { getListPendingQueryKey } from '@/api/report'
 import { fillBillPrescription, getBillPrescription, getGetBillPrescriptionQueryKey } from '@/api/sale'
 import { countOf, inTime, loaded, plainText, problemOf, resultOf, withDigits } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -9,7 +10,7 @@ import { EditForm, type Draft } from '@/ui/edit-form'
 import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
-import { paperNames, professions } from '@/ui/prescription-words'
+import { knownOf, paperNames, professions, saysNone } from '@/ui/prescription-words'
 import { goodsOf } from '@/ui/return-money'
 import { called, count } from '@/ui/said'
 import { afterStray, english, hasCode, isLikeCode, keysWith, noKeys, useStray } from '@/ui/scan'
@@ -53,7 +54,7 @@ export function BillPrescription({ billId, no, glance, lines, paper, onChanged }
   return (
     <div ref={box} tabIndex={-1} onKeyDownCapture={onKeys} className="rounded-sm wrap-anywhere">
       <Part title="ใบสั่งยา">
-        {isOpen && paper.sees ? <Opened billId={billId} no={no} glance={glance} lines={lines} mayFill={paper.fills} onChanged={onChanged} onTold={setTold} onBarred={() => { setOpen(false); setTold('คุณไม่มีสิทธิ์ดูหรือเติมใบสั่งยานี้แล้ว') }} /> : <>
+        {isOpen && paper.sees ? <Opened billId={billId} no={no} glance={glance} lines={lines} mayFill={paper.fills} me={paper.me} onChanged={onChanged} onTold={setTold} onBarred={() => { setOpen(false); setTold('คุณไม่มีสิทธิ์ดูหรือเติมใบสั่งยานี้แล้ว') }} /> : <>
           <Status {...glance} />
           {paper.sees ? <><p className="text-sm">ชื่อผู้ป่วยและผู้สั่งเป็นข้อมูลสุขภาพ การเปิดดูลงร่องรอยไว้ว่าใครเปิด</p><div><Button variant="outline" onClick={() => { box.current?.focus({ preventScroll: true }); setTold(''); setOpen(true) }}>เปิดดูใบสั่งยา</Button></div></>
             : <p>ชื่อผู้ป่วยและผู้สั่งเป็นข้อมูลสุขภาพ คุณไม่มีสิทธิ์ดู · คนที่มีสิทธิ์ เช่น เภสัชกร เปิดดูได้</p>}
@@ -85,19 +86,20 @@ const valuesOf = ({ fields: its }: Paper): Draft<Name> => ({
 })
 /** All that is filled in from now on, and nothing that came. */
 function fieldsOf(draft: Draft<Name>, paper: Paper): Fields {
-  const its = (name: Name) => (cameWith(paper, name) ? null : draft[name].trim() || null)
+  const its = (name: Name) => (cameWith(paper, name) ? null : knownOf(draft[name]) || null)
   return {
     patientName: its('patientName'), patientYears: countOf(its('patientYears') ?? '') ?? null, patientMonths: countOf(its('patientMonths') ?? '') ?? null, patientAddress: its('patientAddress'), prescriberName: its('prescriberName'),
     prescriberProfession: professions.find(([, word]) => word === its('prescriberProfession'))?.[0] ?? null, prescriberPlace: its('prescriberPlace'), prescriptionNo: its('prescriptionNo'), hasNoNumber: !!its('hasNoNumber'),
   }
 }
-const asKept = (name: Name, typed: string) => { const its = plainText(typed); return its === '-' ? '' : name === 'patientYears' || name === 'patientMonths' ? `${countOf(its) ?? withDigits(its)}` : its }
+const asKept = (name: Name, typed: string) => { const its = plainText(knownOf(typed)); return its === '-' ? '' : name === 'patientYears' || name === 'patientMonths' ? `${countOf(its) ?? withDigits(its)}` : its }
 function problemsOf(draft: Draft<Name>, paper: Paper): FieldProblem[] {
-  const isOver = (name: Name, most: number) => { const n = countOf(draft[name]); return n === undefined || (n ?? 0) > most }
+  const isOver = (name: Name, most: number) => { const n = countOf(knownOf(draft[name])); return n === undefined || (n ?? 0) > most }
   const wrong: [Name, boolean, string][] = [
     ...(['prescriberName', 'patientName'] as const).map((name): [Name, boolean, string] => [name, hasCode(draft[name]), 'มีเลขเหมือน Barcode ลบออกก่อนบันทึก']),
     ['patientYears', isOver('patientYears', 150), 'ใส่ 0 ถึง 150 ปี'], ['patientMonths', isOver('patientMonths', 11), 'ใส่ 0 ถึง 11 เดือน'],
-    ['hasNoNumber', !!draft.hasNoNumber && !!draft.prescriptionNo.trim(), 'ใส่เลขใบสั่ง หรือบอกว่าไม่มีเลข อย่างใดอย่างหนึ่ง'],
+    ['prescriptionNo', saysNone(draft.prescriptionNo), `ใบสั่งไม่มีเลขให้เลือก “${names.hasNoNumber}” แทนการพิมพ์`],
+    ['hasNoNumber', !!draft.hasNoNumber && !!knownOf(draft.prescriptionNo), 'ใส่เลขใบสั่ง หรือบอกว่าไม่มีเลข อย่างใดอย่างหนึ่ง'],
   ]
   return wrong.flatMap(([field, is, message]) => (is && !cameWith(paper, field) ? [{ field, message }] : []))
 }
@@ -114,32 +116,34 @@ function Differs({ paper }: { paper: Paper }) {
   return lines.length > 0 && <Notice kind="warn" quiet title="ที่เคยเติมต่างจากใบสั่งที่มากับบิล ใช้ตามใบที่มา">{lines.map((line) => <p key={line}>{line}</p>)}</Notice>
 }
 
-type OpenedProps = Omit<Props, 'paper'> & { mayFill: boolean; onTold: (text: string) => void; onBarred: () => void }
+type OpenedProps = Omit<Props, 'paper'> & { mayFill: boolean; me: PaperRights['me']; onTold: (text: string) => void; onBarred: () => void }
 
 /** Nothing of it is kept anywhere: it goes with this. */
-function Opened({ billId, no, glance, lines, mayFill, onChanged, onTold, onBarred }: OpenedProps) {
+function Opened({ billId, no, glance, lines, mayFill, me, onChanged, onTold, onBarred }: OpenedProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: getGetBillPrescriptionQueryKey(billId), queryFn: ({ signal }) => loaded(getBillPrescription(billId, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false,
   })
+  const client = useQueryClient()
   const [editing, setEditing] = useState<Paper>()
   /** What was sent and got no answer, and after how many fills. */
   const lost = useRef<{ n: number; fields: Fields }>(undefined)
-  const [isKept, setKept] = useState(false)
+  const [keptBy, setKeptBy] = useState<KeptBy>()
   const isBarred = problemOf(error).code === 'forbidden'
   useEffect(() => { if (isBarred) onBarred() }, [isBarred, onBarred])
   async function look() {
     const now = await again()
     if (!now.isSuccess) return undefined
     const [{ fills }, its] = [now.data, lost.current]
-    const at = its ? fills.findIndex(({ fields }, i) => i >= its.n && `${wordsOf(fields)}` === `${wordsOf(its.fields)}`) : -1
-    setKept(at >= 0 && at < fills.length - 1)
+    // The last one is what the form compares with itself.
+    const same = its ? fills.slice(its.n, -1).filter(({ fields }) => `${wordsOf(fields)}` === `${wordsOf(its.fields)}`) : []
+    setKeptBy(same.some(({ staffId, deviceName }) => staffId === me?.id && deviceName === me.device) ? 'me' : same.length ? 'somebody' : undefined)
     lost.current = undefined
     return now.data
   }
-  const again = () => { onChanged(); return refetch() }
+  const again = () => { onChanged(); void client.invalidateQueries({ queryKey: getListPendingQueryKey() }); return refetch() }
   async function send(draft: Draft<Name>, seen: Paper) {
-    setKept(false)
+    setKeptBy(undefined)
     lost.current = { n: seen.fills.length, fields: fieldsOf(Object.fromEntries(Object.entries(draft).map(([name, typed]) => [name, asKept(name as Name, typed)])) as Draft<Name>, seen) }
     const answer = await fillBillPrescription(billId, { fillsSeen: seen.fills.length, fields: fieldsOf(draft, seen) }, { signal: inTime() })
     const { isUnsure, problem } = resultOf(answer)
@@ -166,20 +170,22 @@ function Opened({ billId, no, glance, lines, mayFill, onChanged, onTold, onBarre
           const before = wordsOf(shown.fills[i - 1]?.fields ?? nothing)
           return <li key={i}>{sellerOf({ sellerId: staffId, sellerName: staffName }, false)} เติมเมื่อ {formatDateTime(at)} ที่เครื่อง {called(deviceName) || UNKNOWN}{wordsOf(fields).map(([name, value], j) => value !== before[j]?.[1] && <p key={name} className="text-sm">{name}: {value} (เดิม {before[j]?.[1]})</p>)}</li>
         })}</ul></>}
-        {!isWhole && (mayFill ? <div><Button variant="outline" busy={isFetching} onClick={() => { onTold(''); setEditing(shown) }}>{shown.missing.length ? 'เติมช่องที่ขาด' : 'แก้ที่เติมไว้'}</Button></div> : <p>คุณดูได้แต่เติมไม่ได้ · ให้เภสัชกรที่มีสิทธิ์พิมพ์และแก้ ขย. เติม</p>)}
+        {!isWhole && (mayFill ? <div><Button variant="outline" busy={isFetching} onClick={() => { onTold(''); setKeptBy(undefined); lost.current = undefined; setEditing(shown) }}>{shown.missing.length ? 'เติมช่องที่ขาด' : 'แก้ที่เติมไว้'}</Button></div> : <p>คุณดูได้แต่เติมไม่ได้ · ให้เภสัชกรที่มีสิทธิ์พิมพ์และแก้ ขย. เติม</p>)}
       </>}
       {editing && mayFill && (
         <EditForm title={`เติมใบสั่งยา ${no}`} confirm="บันทึก" names={names} seen={editing} valuesOf={valuesOf} asKept={asKept} check={(draft) => problemsOf(draft, data ?? editing)} doubt={doubt} send={send}
           look={look}
           onDone={() => { setEditing(undefined); onTold('บันทึกที่เติมแล้ว'); void again() }} onCancel={(isOld) => { setEditing(undefined); if (isOld) void again() }}>
-          {(draft, put, errorOf) => <Blanks paper={data ?? editing} isKept={isKept} draft={draft} put={put} errorOf={errorOf} />}
+          {(draft, put, errorOf) => <Blanks paper={data ?? editing} keptBy={keptBy} draft={draft} put={put} errorOf={errorOf} />}
         </EditForm>
       )}
     </>
   )
 }
 
-function Blanks({ paper, isKept, draft, put, errorOf }: { paper: Paper; /** What got no answer was saved, and somebody changed it since. */ isKept: boolean; draft: Draft<Name>; put: (part: Partial<Draft<Name>>) => void; errorOf: (name: Name) => string | undefined }) {
+/** Whose fill is the same as what got no answer, when somebody changed it since. somebody: nobody knows whether it was this one. */
+type KeptBy = 'me' | 'somebody' | undefined
+function Blanks({ paper, keptBy, draft, put, errorOf }: { paper: Paper; keptBy: KeptBy; draft: Draft<Name>; put: (part: Partial<Draft<Name>>) => void; errorOf: (name: Name) => string | undefined }) {
   const isTyped = Object.entries(valuesOf(paper)).some(([name, value]) => draft[name as Name] !== value)
   // The page itself is closed or loaded again.
   useEffect(() => {
@@ -193,7 +199,7 @@ function Blanks({ paper, isKept, draft, put, errorOf }: { paper: Paper; /** What
   return (
     <>
       <p className="text-sm text-muted-foreground">กรอกตามใบสั่งตัวจริง ไม่รู้เว้นว่างไว้ · โปรแกรมเก็บชื่อคุณ เวลา และค่าเดิมไว้ทุกครั้ง</p>
-      {isKept && <Notice kind="warn" title="ที่คุณส่งครั้งก่อนบันทึกแล้ว แต่มีคนแก้ต่อจากนั้น" />}
+      {keptBy && <Notice kind="warn" title={keptBy === 'me' ? 'ที่คุณส่งครั้งก่อนบันทึกแล้ว แต่มีคนแก้ต่อจากนั้น' : 'มีการเติมตรงกับที่คุณส่งครั้งก่อน แล้วมีคนแก้ต่อจากนั้น'}>{keptBy === 'somebody' && 'ไม่ทราบว่าเป็นของคุณหรือไม่ ดูชื่อและเวลาได้ที่การเติมหลังขาย'}</Notice>}
       <Differs paper={paper} />
       {came.length > 0 && <><p className="text-sm">ช่องเหล่านี้มากับบิล แก้ไม่ได้ เพราะเป็นหลักฐานของตอนขาย</p><List rows={came} /></>}
       <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">

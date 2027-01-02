@@ -236,6 +236,18 @@ test('POS-07/S126 what is missing is one warning, and filling it in needs no sec
   expect([isSeen, filled, lacks()]).toEqual([true, 0, 1])
 })
 
+test('POS-07/S170 who writes that they do not know leaves it empty, and no name is no prescription', async () => {
+  const { bills } = await open()
+  await scan(codeOf(31))
+  await fill({ ชื่อผู้สั่งยา: 'ไม่ทราบ', ที่อยู่ผู้ป่วย: ' ไม่รู้ ', เลขใบสั่ง: 'ไม่มี' })
+  await press('Enter')
+  await pass(50)
+  expect([box()?.textContent.includes('ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'), box()?.textContent.includes('ใบสั่งไม่มีเลขให้เว้นช่องนี้ว่าง')]).toEqual([true, true])
+  for (const [label, words] of [['ชื่อผู้สั่งยา', 'ผู้สั่งสมมติ'], ['เลขใบสั่ง', 'ไม่ทราบ']] as const) await choose(field(label)!, words)
+  await save()
+  expect(cartIn(bills).prescription).toMatchObject({ prescriberName: 'ผู้สั่งสมมติ', patientAddress: null, prescriptionNo: null })
+})
+
 test('POS-07/S127 whoever confirms sees what it is for, and a change after that needs a new PIN', async () => {
   await open({ person: people[0]!, checkPin: rightPin })
   await scan(codeOf(31))

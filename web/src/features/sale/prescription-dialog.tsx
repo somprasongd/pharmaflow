@@ -10,7 +10,7 @@ import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { paperNames, professions as kept } from '@/ui/prescription-words'
+import { knownOf, paperNames, professions as kept, saysNone } from '@/ui/prescription-words'
 import { afterStray, english, hasCode, isLikeCode, keysWith, noKeys, useStray } from '@/ui/scan'
 import { ageOf, mostWithMonths } from './history-dialog'
 import { codeWords } from './history-words'
@@ -57,17 +57,18 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
 
   const shown = lines.filter(({ key, productId }) => { const its = productOf(productId); return keys.includes(key) || !its || mayBeDrug(its) })
   const covered = keys.filter((key) => lines.some((l) => l.key === key))
-  const age = ageOf(typed.years, typed.months)
+  const age = ageOf(knownOf(typed.years), knownOf(typed.months))
   /** A number of a prescription may be as long as a barcode, so there it has to come as from a scanner, or end in one of the shop. */
   const endsInCode = (its: string) => [its, english(its)].some((each) => [8, 12, 13, 14].some((n) => isLikeBarcode(each.slice(-n)) && catalogue.scan(each.slice(-n)).is !== 'unknown'))
   const isCode = (of: keyof Typed) => scanned.includes(of) || (!!typed[of].trim() && ((of === 'prescriberName' || of === 'patientName') ? hasCode(typed[of]) : endsInCode(typed[of].trim())))
   const wrong: Partial<Record<keyof Typed, string>> = Object.fromEntries((Object.keys(typed) as (keyof Typed)[]).flatMap((of) => (isCode(of) ? [[of, codeWords]] : [])))
   if (age === undefined) wrong.years ??= 'ปี 0 ถึง 150 เดือน 0 ถึง 11'
-  if (isTried && !typed.prescriberName.trim()) wrong.prescriberName ??= 'ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'
+  if (saysNone(typed.prescriptionNo)) wrong.prescriptionNo ??= 'ใบสั่งไม่มีเลขให้เว้นช่องนี้ว่าง'
+  if (isTried && !knownOf(typed.prescriberName)) wrong.prescriberName ??= 'ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'
   const noProfession = isTried && !profession ? 'เลือกวิชาชีพตามใบสั่ง' : undefined
   const isOther = profession === other
   /** What is here now cannot be kept, and the one before still goes with the bill. Whoever sells has to say which it is to be. */
-  const hasToChoose = isSeller && lines.some(({ key }) => was?.keys.includes(key)) && (isOther || !covered.length || !typed.prescriberName.trim())
+  const hasToChoose = isSeller && lines.some(({ key }) => was?.keys.includes(key)) && (isOther || !covered.length || !knownOf(typed.prescriberName))
   const leave = () => (hasToChoose ? notice.current?.focus() : onClose())
 
   function type(of: keyof Typed, to: string) {
@@ -81,8 +82,8 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   async function save() {
     setTried(true)
     setFailed(false)
-    if (Object.keys(wrong).length || !typed.prescriberName.trim() || !profession || isOther || !covered.length) return
-    const orNull = (of: keyof Typed) => typed[of].trim() || null
+    if (Object.keys(wrong).length || !knownOf(typed.prescriberName) || !profession || isOther || !covered.length) return
+    const orNull = (of: keyof Typed) => knownOf(typed[of]) || null
     const said: PrescriptionSaid = {
       patientName: orNull('patientName'), patientYears: age?.years ?? null, patientMonths: age?.months ?? null, patientAddress: orNull('patientAddress'),
       prescriberName: orNull('prescriberName'), prescriberProfession: profession, prescriberPlace: orNull('prescriberPlace'), prescriptionNo: orNull('prescriptionNo'),
@@ -140,7 +141,7 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
                 {field('patientName', paperNames.patientName, 200, !was && cart.receiver ? { hint: 'มาจากผู้รับยาของบิล ดูว่าตรงกับใบสั่ง' } : {})}
                 <div className="grid grid-cols-2 gap-3">
                   {field('years', paperNames.patientYears, 14, { inputMode: 'numeric' })}
-                  {typed.years.trim() !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', paperNames.patientMonths, 14, { inputMode: 'numeric' })}
+                  {knownOf(typed.years) !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', paperNames.patientMonths, 14, { inputMode: 'numeric' })}
                 </div>
                 {field('patientAddress', paperNames.patientAddress, 500)}
                 {field('prescriberPlace', paperNames.prescriberPlace, 500)}

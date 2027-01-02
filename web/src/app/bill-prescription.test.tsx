@@ -78,6 +78,7 @@ async function open(path = '/sale/bills?bill=5') {
 }
 const look = async () => { await open(); await push('เปิดดูใบสั่งยา') }
 const edit = async (name = 'เติมช่องที่ขาด') => { await look(); await push(name) }
+const tasks = () => [...document.querySelectorAll('nav a[href="/tasks"]')].map((each) => each.textContent).join()
 const isNow = async (next: typeof me) => { me = next; await act(async () => document.dispatchEvent(new Event('visibilitychange'))); await settle() }
 const people = /ผู้สั่งสมมติ|ผู้ป่วยสมมติ|ที่อยู่สมมติ/
 const wrongAt = (label: string) => document.getElementById(field(label)?.getAttribute('aria-describedby')?.split(' ')[0] ?? '')?.textContent
@@ -117,7 +118,9 @@ test('POS-07/S163 all that is filled in goes each time, without what came, and t
   expect(['ชื่อผู้สั่งยา', 'ชื่อผู้ป่วย', 'อายุ (ปี)', 'เดือน', 'ที่อยู่หรือ'].map(field)).toEqual([null, null, null, null, null])
   expect([text().includes('แก้ไม่ได้ เพราะเป็นหลักฐานของตอนขาย'), field('ที่อยู่ผู้ป่วย')?.value]).toEqual([true, 'ที่อยู่สมมติ'])
   await tick()
+  expect(tasks()).toContain('1 เรื่อง')
   await push('บันทึก')
+  expect(tasks()).not.toMatch(/\d|ไม่ทราบ/)
   expect(sent).toEqual([{ fillsSeen: 1, fields: { ...none, patientAddress: 'ที่อยู่สมมติ', hasNoNumber: true } }])
   expect([asked, text().includes('บันทึกที่เติมแล้ว'), text().includes('ครบทุกช่องแล้ว')]).toEqual([['GET', 'POST', 'GET'], true, true])
   await push('แก้ที่เติมไว้')
@@ -184,15 +187,21 @@ test('POS-07/S166 without an answer nobody says that it is saved, nothing goes a
   expect([field('ที่อยู่ผู้ป่วย'), text().includes('ที่อยู่สมมติ · เติมหลังขาย'), text().includes('ขาด 1 ช่อง')]).toEqual([null, true, true])
 })
 
-test.each([[true], [false]])('POS-07/S166 somebody filled it in after one without an answer, which the server has: %s', async (isKept) => {
+test.each([['หน้าร้าน'], ['เครื่องอื่นสมมติ'], [null]])('POS-07/S166 somebody filled it in after one without an answer, and the same is there from: %s', async (deviceName) => {
+  const isKept = deviceName !== null
   await edit()
   await type('ที่อยู่ผู้ป่วย', ' ที่อยู่สมมติ ')
   replies = [isKept ? 'lost' : 503]
   await push('บันทึก')
   paper!.fills.push(fill({ patientAddress: 'ที่อยู่ของอีกคนสมมติ' }))
-  if (isKept) paper!.fills[0] = fill({ patientAddress: 'ที่อยู่สมมติ' }) // as the server cleans it
+  if (isKept) paper!.fills[0] = fill({ patientAddress: 'ที่อยู่สมมติ' }, { deviceName }) // as the server cleans it
   await push('โหลดค่าตอนนี้')
-  expect([text().includes('ที่คุณส่งครั้งก่อนบันทึกแล้ว แต่มีคนแก้ต่อจากนั้น'), text().includes('ครั้งนี้จึงยังไม่ได้บันทึก'), field('ที่อยู่ผู้ป่วย')?.value]).toEqual([isKept, false, ' ที่อยู่สมมติ '])
+  const told = () => ['ที่คุณส่งครั้งก่อนบันทึกแล้ว แต่มีคนแก้ต่อจากนั้น', 'มีการเติมตรงกับที่คุณส่งครั้งก่อน'].map((words) => text().includes(words))
+  expect([told(), text().includes('ครั้งนี้จึงยังไม่ได้บันทึก'), field('ที่อยู่ผู้ป่วย')?.value]).toEqual([[deviceName === 'หน้าร้าน', deviceName === 'เครื่องอื่นสมมติ'], false, ' ที่อยู่สมมติ '])
+  await push('ไม่บันทึก')
+  await push('ทิ้งที่พิมพ์ไว้')
+  await push('เติมช่องที่ขาด')
+  expect([field('ที่อยู่ผู้ป่วย')?.value, told()]).toEqual(['ที่อยู่ของอีกคนสมมติ', [false, false]])
 })
 
 test('POS-07/S167 the pending work leads to the prescription of the bill, and is gone when nothing is missing', async () => {
@@ -228,6 +237,19 @@ test.each<[string, () => Promise<void>]>([
   expect([asked.length, people.test(text())]).toEqual([before, false])
 })
 
+test('POS-07/S168 who has only the right to open it when needed presses again after it came back, and nothing is asked for by itself', async () => {
+  const only = { id: 3, rights: ['sell', 'open-health-when-needed'] }
+  me = only
+  await look()
+  await act(async () => { for (const name of ['visibilitychange', 'focus', 'offline', 'online']) dispatchEvent(new Event(name)) })
+  await settle()
+  expect([asked, people.test(text())]).toEqual([['GET'], true])
+  await isNow({ id: 3, rights: ['sell'] })
+  expect(people.test(text())).toBe(false)
+  await isNow(only)
+  expect([asked, people.test(text()), !!named('เปิดดูใบสั่งยา')]).toEqual([['GET'], false, true])
+})
+
 const leaves = () => dispatchEvent(new Event('beforeunload', { cancelable: true }))
 test('POS-07/S168 whoever leaves with something typed is asked first', async () => {
   await edit()
@@ -238,6 +260,17 @@ test('POS-07/S168 whoever leaves with something typed is asked first', async () 
   expect(text()).toContain('ออกแล้วที่พิมพ์ไว้จะหาย')
   await push('ทิ้งที่พิมพ์ไว้')
   expect([field('ที่อยู่ผู้ป่วย'), leaves(), sent]).toEqual([null, true, []])
+})
+
+test('POS-07/S170 who writes that they do not know leaves it empty, and a number is never said to be none by itself', async () => {
+  paper = { ...paper!, state: 'not_arrived', sold: none }
+  await edit()
+  for (const [label, value] of [['ชื่อผู้สั่งยา', 'ไม่รู้'], ['อายุ (ปี)', 'ไม่ทราบ'], ['ที่อยู่ผู้ป่วย', ' ไม่ทราบ '], ['ที่อยู่หรือ', 'ไม่ทราบเลขที่ ถนนสมมติ'], ['เลขใบสั่ง', 'ไม่มี']] as const) await type(label, value)
+  await push('บันทึก')
+  expect([sent, wrongAt('เลขใบสั่ง')]).toEqual([[], 'ใบสั่งไม่มีเลขให้เลือก “ใบสั่งไม่มีเลข” แทนการพิมพ์'])
+  await type('เลขใบสั่ง', 'ไม่ทราบ')
+  await push('บันทึก')
+  expect([sent.map(({ fields }) => fields), text().includes('ขาด 6 ช่อง')]).toEqual([[{ ...none, prescriberPlace: 'ไม่ทราบเลขที่ ถนนสมมติ' }], true])
 })
 
 test('POS-07/S169 two presses send once, and the keys alone are enough', async () => {
