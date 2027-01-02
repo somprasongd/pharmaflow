@@ -723,7 +723,7 @@ order by s.listed_at, s.id;
 
 -- name: PrescriptionsOf :many
 -- All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
-select p.* from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = any (sqlc.arg(bills)::uuid[]) order by p.id;
+select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = any (sqlc.arg(bills)::uuid[]) order by p.id;
 
 -- name: PrescriptionFills :many
 -- As PrescriptionsOf.
@@ -731,8 +731,8 @@ select f.* from sale.sale_prescription_fill f where f.shop_id = sqlc.arg(shop)::
 
 -- name: FillPrescription :execrows
 -- None: somebody else was first.
-insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_place, prescription_no, has_no_number)
-values (sqlc.arg(sale), sqlc.arg(n), sqlc.narg(patient_name), sqlc.narg(patient_years), sqlc.narg(patient_months), sqlc.narg(patient_address), sqlc.narg(prescriber_name), sqlc.narg(prescriber_place), sqlc.narg(prescription_no), sqlc.arg(has_no_number))
+insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, has_no_number)
+values (sqlc.arg(sale), sqlc.arg(n), sqlc.narg(patient_name), sqlc.narg(patient_years), sqlc.narg(patient_months), sqlc.narg(patient_address), sqlc.narg(prescriber_name), sqlc.narg(prescriber_profession), sqlc.narg(prescriber_place), sqlc.narg(prescription_no), sqlc.arg(has_no_number))
 on conflict do nothing;
 
 -- name: AddBillCustomer :exec

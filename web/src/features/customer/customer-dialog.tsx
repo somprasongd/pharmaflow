@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import type { Customer, MergedCustomer } from '@/api/api.gen.schemas'
+import type { Customer, CustomerInList, MergedCustomer } from '@/api/api.gen.schemas'
 import { getOpenCustomerQueryKey, openCustomer } from '@/api/customer'
 import { inTime, loaded } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -16,10 +16,10 @@ import { barring } from './find-customers'
 import { MergeCustomer } from './merge-customer'
 import { SplitCustomer } from './split-customer'
 
-type CustomerDialogProps = { id: string; name: string; /** It was added just before this opened. */ isNew: boolean; mayMerge: boolean; focusAfter: () => HTMLElement | null; onChanged: () => void; /** They may not see customers any more. */ onBarred: () => void; onClose: () => void }
+type CustomerDialogProps = { id: string; name: string; /** To compare with it at once. */ mergeWith?: Pick<CustomerInList, 'key' | 'name'>; /** It was added just before this opened. */ isNew: boolean; mayMerge: boolean; focusAfter: () => HTMLElement | null; onChanged: () => void; /** They may not see customers any more. */ onBarred: () => void; /** They may not merge or split any more. */ onRefused?: () => void; onClose: () => void }
 
 /** Every time that it loads, the trace says who opened the file. So it loads only when it opens, and after somebody may have changed it. */
-export function CustomerDialog({ id, name, isNew, mayMerge, focusAfter, onChanged, onBarred, onClose }: CustomerDialogProps) {
+export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfter, onChanged, onBarred, onRefused, onClose }: CustomerDialogProps) {
   /** What it loads: the file that somebody last worked on here. The one that was opened may be split from that one meanwhile, and is then of somebody else. */
   const at = useRef(id)
   const { data, error, isFetching, refetch } = useQuery({
@@ -41,6 +41,14 @@ export function CustomerDialog({ id, name, isNew, mayMerge, focusAfter, onChange
   /** The server said so before the page knew. */
   const [isRefused, setIsRefused] = useState(false)
   const mayDo = mayMerge && !isRefused
+  const refused = () => { setIsRefused(true); onRefused?.() }
+  const [chosen, setChosen] = useState(mergeWith)
+  /** Once, and not when the file counts as another one since: somebody has to see that first. */
+  const [isToMerge, setIsToMerge] = useState(!!mergeWith)
+  if (isToMerge && data) {
+    setIsToMerge(false)
+    if (!data.isMerged) setMerging(data)
+  }
   // At once: what stands in the box is for a pharmacist.
   if ((merging || splitting) && !mayDo) {
     setMerging(undefined)
@@ -97,13 +105,13 @@ export function CustomerDialog({ id, name, isNew, mayMerge, focusAfter, onChange
           )}
         </div>
         <DialogFooter>
-          {data && mayDo && <Button variant="outline" busy={isFetching || !!error} onClick={() => { begin(data); setMerging(data) }}>รวมกับแฟ้มอื่น</Button>}
+          {data && mayDo && <Button variant="outline" busy={isFetching || !!error} onClick={() => { begin(data); setChosen(undefined); setMerging(data) }}>รวมกับแฟ้มอื่น</Button>}
           {data && <Button variant="outline" busy={isFetching || !!error} onClick={() => { begin(data); setEditing(data) }}>แก้ชื่อหรือเบอร์</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
         {editing && <EditCustomer seen={editing} left={left} look={look} onBarred={onBarred} onMerged={(its, isHere) => { setEditing(undefined); setLeft(its); if (!isHere) void look() }} onCancel={(isOld) => void leave(isOld)} onDone={() => void saved(editing)} />}
-        {merging && mayDo && <MergeCustomer of={merging} look={look} onBarred={onBarred} onRefused={() => setIsRefused(true)} onCancel={(isOld, isUnsure) => void closeBox(isOld || isUnsure, isUnsure ? 'รวม' : undefined)} onDone={(words, isLooked) => { setMerging(undefined); setSaid(words); if (!isLooked) void look() }} />}
-        {splitting && mayDo && <SplitCustomer {...splitting} onBarred={onBarred} onRefused={() => setIsRefused(true)} onDone={() => { if (left?.key === splitting.one.key) setLeft(undefined); setSaid('แยกแล้ว'); void closeBox(true) }} onOld={(its) => { setTold(its); void closeBox(true) }} onCancel={(isUnsure) => void closeBox(isUnsure, isUnsure ? 'แยก' : undefined)} />}
+        {merging && mayDo && <MergeCustomer of={merging} chosen={chosen} look={look} onBarred={onBarred} onRefused={refused} onCancel={(isOld, isUnsure) => void closeBox(isOld || isUnsure, isUnsure ? 'รวม' : undefined)} onDone={(words, isLooked) => { setMerging(undefined); setSaid(words); if (!isLooked) void look() }} />}
+        {splitting && mayDo && <SplitCustomer {...splitting} onBarred={onBarred} onRefused={refused} onDone={() => { if (left?.key === splitting.one.key) setLeft(undefined); setSaid('แยกแล้ว'); void closeBox(true) }} onOld={(its) => { setTold(its); void closeBox(true) }} onCancel={(isUnsure) => void closeBox(isUnsure, isUnsure ? 'แยก' : undefined)} />}
       </DialogContent>
     </Dialog>
   )

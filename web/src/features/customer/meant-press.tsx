@@ -21,3 +21,6 @@ export function MeantPress({ isTooSoon, children }: { /** What has to be read fi
 
 /** Without it somebody would press again before the button did anything. */
 export const HowByKeys = ({ name }: { name: string }) => <p className="basis-full text-sm text-muted-foreground">ใช้แป้นพิมพ์: เลื่อนไปที่ปุ่ม “{name}” กด Enter หนึ่งครั้ง แล้วรอครู่เดียว</p>
+
+/** What is said below what a small screen shows. */
+export const bringUp = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'nearest' })

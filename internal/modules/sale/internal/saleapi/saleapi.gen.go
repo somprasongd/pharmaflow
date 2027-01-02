@@ -353,12 +353,13 @@ func (e PatientTopicKind) Valid() bool {
 
 // Defines values for PrescriptionField.
 const (
-	PatientAddress  PrescriptionField = "patientAddress"
-	PatientAge      PrescriptionField = "patientAge"
-	PatientName     PrescriptionField = "patientName"
-	PrescriberName  PrescriptionField = "prescriberName"
-	PrescriberPlace PrescriptionField = "prescriberPlace"
-	PrescriptionNo  PrescriptionField = "prescriptionNo"
+	PatientAddress       PrescriptionField = "patientAddress"
+	PatientAge           PrescriptionField = "patientAge"
+	PatientName          PrescriptionField = "patientName"
+	PrescriberName       PrescriptionField = "prescriberName"
+	PrescriberPlace      PrescriptionField = "prescriberPlace"
+	PrescriberProfession PrescriptionField = "prescriberProfession"
+	PrescriptionNo       PrescriptionField = "prescriptionNo"
 )
 
 // Valid indicates whether the value is a known member of the PrescriptionField enum.
@@ -373,6 +374,8 @@ func (e PrescriptionField) Valid() bool {
 	case PrescriberName:
 		return true
 	case PrescriberPlace:
+		return true
+	case PrescriberProfession:
 		return true
 	case PrescriptionNo:
 		return true
@@ -839,9 +842,6 @@ type BillPrescription struct {
 
 	// Missing Those that are not known, so they can be filled in
 	Missing []PrescriptionField `json:"missing"`
-
-	// PrescriberProfession physician, dentist or veterinarian, as it came. Nobody can fill it in. Null: not known
-	PrescriberProfession *string `json:"prescriberProfession"`
 
 	// Sold What came, which nobody can change. Nothing is known unless state is came: what came and is not of this bill is not told, as it may be of somebody else
 	Sold PrescriptionFields `json:"sold"`
@@ -1967,7 +1967,7 @@ type PayChannelInSet struct {
 	PromptpayId *string `json:"promptpayId"`
 }
 
-// PrescriptionField What the register of sales by prescription needs, and the number. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true
+// PrescriptionField What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true
 type PrescriptionField string
 
 // PrescriptionFields Null: not known
@@ -1984,7 +1984,10 @@ type PrescriptionFields struct {
 
 	// PrescriberPlace The address of the prescriber, or where they work
 	PrescriberPlace *string `json:"prescriberPlace"`
-	PrescriptionNo  *string `json:"prescriptionNo"`
+
+	// PrescriberProfession physician, dentist or veterinarian
+	PrescriberProfession *string `json:"prescriberProfession"`
+	PrescriptionNo       *string `json:"prescriptionNo"`
 }
 
 // PrescriptionFill defines model for PrescriptionFill.
@@ -2002,7 +2005,7 @@ type PrescriptionFill struct {
 
 // PrescriptionGlance All that who may not open getBillPrescription learns of it. Not there: the bill has none
 type PrescriptionGlance struct {
-	// Missing How many of PrescriptionField are not known
+	// Missing How many of PrescriptionField are not known. 0 only when all seven are
 	Missing int64 `json:"missing"`
 
 	// State came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it

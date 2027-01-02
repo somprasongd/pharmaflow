@@ -30,11 +30,11 @@ var (
 type paperFields = saleapi.PrescriptionFields
 
 func (p prescription) fields() paperFields {
-	return paperFields{PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress, PrescriberName: p.PrescriberName, PrescriberPlace: p.Place, PrescriptionNo: p.No}
+	return paperFields{PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress, PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No}
 }
 
 func filledIn(f saledb.SaleSalePrescriptionFill) paperFields {
-	return paperFields{PatientName: f.PatientName, PatientYears: f.PatientYears, PatientMonths: f.PatientMonths, PatientAddress: f.PatientAddress, PrescriberName: f.PrescriberName, PrescriberPlace: f.PrescriberPlace, PrescriptionNo: f.PrescriptionNo, HasNoNumber: f.HasNoNumber}
+	return paperFields{PatientName: f.PatientName, PatientYears: f.PatientYears, PatientMonths: f.PatientMonths, PatientAddress: f.PatientAddress, PrescriberName: f.PrescriberName, PrescriberProfession: f.PrescriberProfession, PrescriberPlace: f.PrescriberPlace, PrescriptionNo: f.PrescriptionNo, HasNoNumber: f.HasNoNumber}
 }
 
 // last is all that is filled in now.
@@ -52,7 +52,7 @@ func (s sheet) now() paperFields {
 		f.PatientYears, f.PatientMonths = last.PatientYears, last.PatientMonths
 	}
 	return paperFields{PatientName: cmp.Or(f.PatientName, last.PatientName), PatientYears: f.PatientYears, PatientMonths: f.PatientMonths, PatientAddress: cmp.Or(f.PatientAddress, last.PatientAddress),
-		PrescriberName: cmp.Or(f.PrescriberName, last.PrescriberName), PrescriberPlace: cmp.Or(f.PrescriberPlace, last.PrescriberPlace), PrescriptionNo: cmp.Or(f.PrescriptionNo, last.PrescriptionNo), HasNoNumber: f.PrescriptionNo == nil && last.HasNoNumber}
+		PrescriberName: cmp.Or(f.PrescriberName, last.PrescriberName), PrescriberProfession: cmp.Or(f.PrescriberProfession, last.PrescriberProfession), PrescriberPlace: cmp.Or(f.PrescriberPlace, last.PrescriberPlace), PrescriptionNo: cmp.Or(f.PrescriptionNo, last.PrescriptionNo), HasNoNumber: f.PrescriptionNo == nil && last.HasNoNumber}
 }
 
 // told is who filled in what, for who may see it.
@@ -70,10 +70,7 @@ func (s sheet) told(ctx context.Context, tx *db.Tx) ([]saleapi.PrescriptionFill,
 }
 
 func (h handlers) FillBillPrescription(ctx context.Context, r saleapi.FillBillPrescriptionRequestObject) (saleapi.FillBillPrescriptionResponseObject, error) {
-	if err := maySeeBills(ctx); err != nil { // that they may edit the register is in the contract
-		return nil, err
-	}
-	return saleapi.FillBillPrescription204Response{}, h.s.fillPaper(ctx, viewerOf(ctx), r.Id, r.Body.FillsSeen, r.Body.Fields)
+	return saleapi.FillBillPrescription204Response{}, h.s.fillPaper(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.FillsSeen, r.Body.Fields)
 }
 
 // cleanFields is f as it is kept. No message says what somebody typed.
@@ -95,6 +92,9 @@ func cleanFields(f paperFields) (paperFields, error) {
 	if f.PatientMonths != nil && (*f.PatientMonths < 0 || *f.PatientMonths > 11) {
 		wrong = append(wrong, problem.Field{Name: "fields.patientMonths", Message: "ใส่ 0 ถึง 11 เดือน"})
 	}
+	if f.PrescriberProfession != nil && !slices.Contains(professions, *f.PrescriberProfession) {
+		wrong = append(wrong, problem.Field{Name: "fields.prescriberProfession", Message: "เลือกแพทย์ ทันตแพทย์ หรือสัตวแพทย์ชั้นหนึ่ง"})
+	}
 	if f.HasNoNumber && f.PrescriptionNo != nil {
 		wrong = append(wrong, problem.Field{Name: "fields.hasNoNumber", Message: "ใส่เลขใบสั่ง หรือบอกว่าใบสั่งไม่มีเลข อย่างใดอย่างหนึ่ง"})
 	}
@@ -104,14 +104,18 @@ func cleanFields(f paperFields) (paperFields, error) {
 	return f, nil
 }
 
-// fillPaper keeps f as all that is filled in, after the fills that who saw. It changes no reason of the bill: those say what was there when it was sold.
+// fillPaper keeps f as all that is filled in, after the fills that they saw. It changes no reason of the bill: those say what was there when it was sold.
 // It takes no lock: of two at once the database keeps one, by the number of the fill, and the other hears of it.
-func (s *Service) fillPaper(ctx context.Context, who viewer, bill int64, saw int32, f paperFields) error {
-	return s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
+func (s *Service) fillPaper(ctx context.Context, who db.Actor, bill int64, saw int32, f paperFields) error {
+	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.ViewHealth, org.EditRegister); err != nil {
 			return err
 		}
-		its, err := who.sheetOf(ctx, tx, bill)
+		me, err := seeing(ctx, tx)
+		if err != nil {
+			return err
+		}
+		its, err := me.sheetOf(ctx, tx, bill)
 		if err != nil {
 			return err
 		}
@@ -135,7 +139,7 @@ func (s *Service) fillPaper(ctx context.Context, who viewer, bill int64, saw int
 			return err
 		}
 		added, err := saledb.New(tx).FillPrescription(ctx, saledb.FillPrescriptionParams{Sale: bill, N: saw + 1, PatientName: f.PatientName, PatientYears: f.PatientYears, PatientMonths: f.PatientMonths,
-			PatientAddress: f.PatientAddress, PrescriberName: f.PrescriberName, PrescriberPlace: f.PrescriberPlace, PrescriptionNo: f.PrescriptionNo, HasNoNumber: f.HasNoNumber})
+			PatientAddress: f.PatientAddress, PrescriberName: f.PrescriberName, PrescriberProfession: f.PrescriberProfession, PrescriberPlace: f.PrescriberPlace, PrescriptionNo: f.PrescriptionNo, HasNoNumber: f.HasNoNumber})
 		if err == nil && added == 0 {
 			err = errFilled
 		}

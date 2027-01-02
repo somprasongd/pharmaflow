@@ -37,7 +37,7 @@ func TestWhoFillsInAPrescription(t *testing.T) {
 	all := ""
 	fills := func(scenario string, staff int64, bill, saw int, name string, status int) {
 		t.Helper()
-		got, body := c.send(t, at(staff), "POST", fmt.Sprintf("/api/bills/%d/prescription", bill), fmt.Sprintf(`{"fillsSeen":%d,"fields":{"patientName":%s,"patientYears":40,"patientMonths":null,"patientAddress":"%s","prescriberName":"%s","prescriberPlace":"%s","prescriptionNo":null,"hasNoNumber":true}}`, saw, name, names[1], names[2], names[3]))
+		got, body := c.send(t, at(staff), "POST", fmt.Sprintf("/api/bills/%d/prescription", bill), fmt.Sprintf(`{"fillsSeen":%d,"fields":{"patientName":%s,"patientYears":40,"patientMonths":null,"patientAddress":"%s","prescriberName":"%s","prescriberProfession":"physician","prescriberPlace":"%s","prescriptionNo":null,"hasNoNumber":true}}`, saw, name, names[1], names[2], names[3]))
 		if all += body; got != status {
 			t.Errorf("%s %d fills in bill %d: %d %s, want %d", scenario, staff, bill, got, body, status)
 		}
@@ -69,14 +69,14 @@ func TestWhoFillsInAPrescription(t *testing.T) {
 	fills("POS-07/S159 of somebody else", own, 1, 0, name, 404)
 	fills("POS-07/S159 of another shop", pharmacist, 4, 0, name, 404)
 	fills("POS-07/S159 none", pharmacist, 99, 0, name, 404)
-	const first, second = "{บิล a ใบสั่งยาไม่มาถึง เติมจากใบกระดาษ ขาด 6 ช่อง /sale/bills?bill=1}", "{บิล b ใบสั่งยาไม่มาถึง เติมจากใบกระดาษ ขาด 6 ช่อง · ยกเลิกทั้งบิลแล้ว /sale/bills?bill=2}"
+	const first, second = "{บิล a ใบสั่งยาไม่มาถึง เติมจากใบกระดาษ ขาด 7 ช่อง /sale/bills?bill=1}", "{บิล b ใบสั่งยาไม่มาถึง เติมจากใบกระดาษ ขาด 7 ช่อง · ยกเลิกทั้งบิลแล้ว /sale/bills?bill=2}"
 	waits("POS-07/S158 the oldest first", pharmacist, "2 ["+second+" "+first+"]")
 	waits("POS-07/S158 only their own", own, "1 ["+second+"]")
 	fills("POS-07/S158 older than a year", pharmacist, 3, 0, name, 204)
 	fills("POS-07/S150", pharmacist, 1, 0, name, 204)
 	waits("POS-07/S158 filled in", pharmacist, "1 ["+second+"]")
 	fills("POS-07/S158", pharmacist, 1, 1, "null", 204)
-	waits("POS-07/S158 cleared", pharmacist, "2 ["+second+" "+strings.Replace(first, "6", "1", 1)+"]")
+	waits("POS-07/S158 cleared", pharmacist, "2 ["+second+" "+strings.Replace(first, "7", "1", 1)+"]")
 
 	exec(`create function public.fail_fill() returns trigger language plpgsql as $$ begin raise exception '% % %', new.patient_name, new.patient_address, new.prescriber_name; end $$; create trigger fail before insert on sale.sale_prescription_fill for each row execute function public.fail_fill()`)
 	fills("POS-07/S159 the database refuses", pharmacist, 2, 0, name, 500)

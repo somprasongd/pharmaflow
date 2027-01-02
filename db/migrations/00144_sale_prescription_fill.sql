@@ -9,6 +9,7 @@ create table sale.sale_prescription_fill (
   patient_name     text check (char_length(patient_name) <= 200), patient_years integer check (patient_years between 0 and 150), patient_months integer check (patient_months between 0 and 11),
   patient_address  text check (char_length(patient_address) <= 500),
   prescriber_name  text check (char_length(prescriber_name) <= 200),
+  prescriber_profession text check (prescriber_profession in ('physician', 'dentist', 'veterinarian')),
   prescriber_place text check (char_length(prescriber_place) <= 500),
   prescription_no  text check (char_length(prescription_no) <= 100),
   has_no_number    boolean not null default false check (not has_no_number or prescription_no is null), -- who filled it in saw that the paper has none, which is not the same as not known
@@ -24,7 +25,7 @@ create trigger keep before update or delete on sale.sale_prescription_fill for e
 alter table sale.sale_prescription_fill enable row level security;
 create policy see on sale.sale_prescription_fill for select using (shop_id = any ((select org.shops())::bigint[]));
 create policy add on sale.sale_prescription_fill for insert with check (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]));
-grant select, insert (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_place, prescription_no, has_no_number) on sale.sale_prescription_fill to pharmaflow_app;
+grant select, insert (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, has_no_number) on sale.sale_prescription_fill to pharmaflow_app;
 
 -- +goose Down
 drop table sale.sale_prescription_fill;

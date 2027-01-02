@@ -54,7 +54,7 @@ var onPerson = map[string]string{
 	"POST /api/device/lock":      "ends only what you opened on this device",
 	"POST /api/device/active":    "says that you are still there, on this device",
 
-	"GET /api/bills/:id/prescription": "for either of two rights, and a contract names only one: the module asks for view-health or open-health-when-needed and refuses everybody else, and who gets it is in the trace (POS-07/S140, S141)",
+	"GET /api/bills/:id/prescription": "for either of two rights, and a contract names only one: the module asks for view-health or open-health-when-needed, and whether they may open bills, and refuses everybody else, and who gets it is in the trace (POS-07/S140, S141)",
 
 	"POST /api/products/:id/picture/send": "for either of two rights, and a contract names only one: the module asks for receive-goods or count-stock and refuses everybody else. The picture waits, and only who sent it and who may edit products can open it (PRD-01/S78, S79)",
 	"GET /api/sent-pictures":              "only the pictures that you sent yourself from this shop, and what became of them (PRD-01/S93)",

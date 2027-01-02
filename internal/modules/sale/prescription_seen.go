@@ -105,7 +105,7 @@ func (who viewer) sheetOf(ctx context.Context, r db.Reader, bill int64) (sheet, 
 // missing is what the register needs and nobody knows.
 func (s sheet) missing() []saleapi.PrescriptionField { return lacks(s.now()) }
 
-// lacks are the fields that f does not have. Years or months alone are an age (POS-07/S83).
+// lacks are the fields that f does not have, and the profession is one: without it this is no prescription (docs/design/02-flows-rules.md section 1). Years or months alone are an age (POS-07/S83).
 func lacks(f paperFields) []saleapi.PrescriptionField {
 	all := []saleapi.PrescriptionField{}
 	for _, one := range []struct {
@@ -113,7 +113,7 @@ func lacks(f paperFields) []saleapi.PrescriptionField {
 		isKnown bool
 	}{
 		{saleapi.PatientName, f.PatientName != nil}, {saleapi.PatientAge, f.PatientYears != nil || f.PatientMonths != nil}, {saleapi.PatientAddress, f.PatientAddress != nil},
-		{saleapi.PrescriberName, f.PrescriberName != nil}, {saleapi.PrescriberPlace, f.PrescriberPlace != nil}, {saleapi.PrescriptionNo, f.PrescriptionNo != nil || f.HasNoNumber},
+		{saleapi.PrescriberName, f.PrescriberName != nil}, {saleapi.PrescriberProfession, f.PrescriberProfession != nil}, {saleapi.PrescriberPlace, f.PrescriberPlace != nil}, {saleapi.PrescriptionNo, f.PrescriptionNo != nil || f.HasNoNumber},
 	} {
 		if !one.isKnown {
 			all = append(all, one.name)
@@ -123,27 +123,38 @@ func lacks(f paperFields) []saleapi.PrescriptionField {
 }
 
 func (h handlers) GetBillPrescription(ctx context.Context, r saleapi.GetBillPrescriptionRequestObject) (saleapi.GetBillPrescriptionResponseObject, error) {
-	if err := maySeeBills(ctx); err != nil {
-		return nil, err
-	}
-	out, err := h.s.seePaper(ctx, viewerOf(ctx), r.Id)
+	out, err := h.s.seePaper(ctx, org.CallerOf(ctx).Actor, r.Id)
 	if err != nil {
 		return nil, err
 	}
 	return saleapi.GetBillPrescription200JSONResponse(out), nil
 }
 
+// seeing is who asks and what they may see, now that org has locked them and nobody can change it. It refuses who may not open bills.
+func seeing(ctx context.Context, tx *db.Tx) (viewer, error) {
+	everyone, err := org.Everyone(ctx, tx)
+	me := everyone[tx.Actor().Staff]
+	if err == nil && !me.SeesBills() {
+		err = org.ErrForbidden
+	}
+	return viewing(me), err
+}
+
 // seePaper is a command: it saves who looked, or nobody sees it.
-func (s *Service) seePaper(ctx context.Context, who viewer, bill int64) (out saleapi.BillPrescription, err error) {
-	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
+func (s *Service) seePaper(ctx context.Context, who db.Actor, bill int64) (out saleapi.BillPrescription, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockOneRight(ctx, tx, org.ViewHealth, org.OpenHealth); err != nil {
+			return err
+		}
+		who, err := seeing(ctx, tx)
+		if err != nil {
 			return err
 		}
 		of, err := who.sheetOf(ctx, tx, bill)
 		if err != nil {
 			return err
 		}
-		out = saleapi.BillPrescription{State: of.state, Lines: append([]int32{}, of.lines...), IsVoid: of.IsVoid, PrescriberProfession: of.its.Profession, Fields: of.now(), Missing: of.missing(), Sold: of.its.fields()}
+		out = saleapi.BillPrescription{State: of.state, Lines: append([]int32{}, of.lines...), IsVoid: of.IsVoid, Fields: of.now(), Missing: of.missing(), Sold: of.its.fields()}
 		if out.Fills, err = of.told(ctx, tx); err != nil {
 			return err
 		}

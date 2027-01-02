@@ -1837,22 +1837,23 @@ func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) 
 }
 
 const fillPrescription = `-- name: FillPrescription :execrows
-insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_place, prescription_no, has_no_number)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, has_no_number)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 on conflict do nothing
 `
 
 type FillPrescriptionParams struct {
-	Sale            int64
-	N               int32
-	PatientName     *string
-	PatientYears    *int32
-	PatientMonths   *int32
-	PatientAddress  *string
-	PrescriberName  *string
-	PrescriberPlace *string
-	PrescriptionNo  *string
-	HasNoNumber     bool
+	Sale                 int64
+	N                    int32
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	HasNoNumber          bool
 }
 
 // None: somebody else was first.
@@ -1865,6 +1866,7 @@ func (q *Queries) FillPrescription(ctx context.Context, arg FillPrescriptionPara
 		arg.PatientMonths,
 		arg.PatientAddress,
 		arg.PrescriberName,
+		arg.PrescriberProfession,
 		arg.PrescriberPlace,
 		arg.PrescriptionNo,
 		arg.HasNoNumber,
@@ -3089,7 +3091,7 @@ func (q *Queries) PrescribedBills(ctx context.Context, arg PrescribedBillsParams
 }
 
 const prescriptionFills = `-- name: PrescriptionFills :many
-select f.shop_id, f.id, f.sale_id, f.n, f.patient_name, f.patient_years, f.patient_months, f.patient_address, f.prescriber_name, f.prescriber_place, f.prescription_no, f.has_no_number, f.device_id, f.created_by, f.created_at from sale.sale_prescription_fill f where f.shop_id = $1::bigint and f.sale_id = any ($2::bigint[]) order by f.sale_id, f.n
+select f.shop_id, f.id, f.sale_id, f.n, f.patient_name, f.patient_years, f.patient_months, f.patient_address, f.prescriber_name, f.prescriber_profession, f.prescriber_place, f.prescription_no, f.has_no_number, f.device_id, f.created_by, f.created_at from sale.sale_prescription_fill f where f.shop_id = $1::bigint and f.sale_id = any ($2::bigint[]) order by f.sale_id, f.n
 `
 
 type PrescriptionFillsParams struct {
@@ -3117,6 +3119,7 @@ func (q *Queries) PrescriptionFills(ctx context.Context, arg PrescriptionFillsPa
 			&i.PatientMonths,
 			&i.PatientAddress,
 			&i.PrescriberName,
+			&i.PrescriberProfession,
 			&i.PrescriberPlace,
 			&i.PrescriptionNo,
 			&i.HasNoNumber,
@@ -3135,7 +3138,7 @@ func (q *Queries) PrescriptionFills(ctx context.Context, arg PrescriptionFillsPa
 }
 
 const prescriptionsOf = `-- name: PrescriptionsOf :many
-select p.shop_id, p.id, p.bill_event_id, p.device_id, p.staff_id, p.is_readable, p.content_hash, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.is_late, p.created_at, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
+select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
 `
 
 type PrescriptionsOfParams struct {
@@ -3143,24 +3146,32 @@ type PrescriptionsOfParams struct {
 	Bills []pgtype.UUID
 }
 
+type PrescriptionsOfRow struct {
+	BillEventID          pgtype.UUID
+	Lines                []int32
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	SealSalt             *string
+}
+
 // All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
-func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]SaleSalePrescription, error) {
+func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]PrescriptionsOfRow, error) {
 	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bills)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SaleSalePrescription
+	var items []PrescriptionsOfRow
 	for rows.Next() {
-		var i SaleSalePrescription
+		var i PrescriptionsOfRow
 		if err := rows.Scan(
-			&i.ShopID,
-			&i.ID,
 			&i.BillEventID,
-			&i.DeviceID,
-			&i.StaffID,
-			&i.IsReadable,
-			&i.ContentHash,
 			&i.Lines,
 			&i.PatientName,
 			&i.PatientYears,
@@ -3170,8 +3181,6 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 			&i.PrescriberProfession,
 			&i.PrescriberPlace,
 			&i.PrescriptionNo,
-			&i.IsLate,
-			&i.CreatedAt,
 			&i.SealSalt,
 		); err != nil {
 			return nil, err

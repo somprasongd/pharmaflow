@@ -8,15 +8,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type SaleSalePrescription struct {
+type SaleSalePrescriptionFill struct {
 	ShopID               int64
 	ID                   int64
-	BillEventID          pgtype.UUID
-	DeviceID             int64
-	StaffID              *int64
-	IsReadable           bool
-	ContentHash          []byte
-	Lines                []int32
+	SaleID               int64
+	N                    int32
 	PatientName          *string
 	PatientYears         *int32
 	PatientMonths        *int32
@@ -25,25 +21,8 @@ type SaleSalePrescription struct {
 	PrescriberProfession *string
 	PrescriberPlace      *string
 	PrescriptionNo       *string
-	IsLate               bool
+	HasNoNumber          bool
+	DeviceID             int64
+	CreatedBy            int64
 	CreatedAt            pgtype.Timestamptz
-	SealSalt             *string
-}
-
-type SaleSalePrescriptionFill struct {
-	ShopID          int64
-	ID              int64
-	SaleID          int64
-	N               int32
-	PatientName     *string
-	PatientYears    *int32
-	PatientMonths   *int32
-	PatientAddress  *string
-	PrescriberName  *string
-	PrescriberPlace *string
-	PrescriptionNo  *string
-	HasNoNumber     bool
-	DeviceID        int64
-	CreatedBy       int64
-	CreatedAt       pgtype.Timestamptz
 }

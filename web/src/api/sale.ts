@@ -1402,7 +1402,7 @@ const {query: queryOptions, fetch: fetchOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined,  gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
 }
 
 export type GetBillPrescriptionQueryResult = NonNullable<Awaited<ReturnType<typeof getBillPrescription>>>
