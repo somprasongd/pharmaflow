@@ -97,8 +97,8 @@ function useFound(customers: Customers, typed: string) {
   return { rows, words: words(), again: why ? again : undefined }
 }
 
-const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
-  <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onClick={onPick}>
+const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onHold, onPick }: { customer: FoundCustomer; isBusy?: boolean; onHold?: () => void; onPick: () => void }) => (
+  <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onPointerDown={onHold} onClick={onPick}>
     <span className="min-w-0 wrap-anywhere">{name}{foundAs && <span className="block text-sm font-normal">พบจากแฟ้ม “{foundAs}” ที่รวมอยู่กับแฟ้มนี้</span>}</span>{phoneEnd && <span className="shrink-0 text-sm font-normal">เบอร์ลงท้าย {phoneEnd}</span>}
   </Button>
 )
@@ -163,9 +163,9 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
               )}
               <TextField autoFocus={isBack} label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? `${notScanned}${isPhone(text) ? ofAbroad : ''}` : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
               {/* As high with and without them, so that none moves under a hand when the server answers. */}
-              <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0" onPointerDown={hold}>
+              <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0">
                 <p role="status" className="text-sm text-muted-foreground">{words}</p>
-                <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onPick={() => onChoose(each)} /></li>)}</ul>
+                <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onHold={hold} onPick={() => onChoose(each)} /></li>)}</ul>
                 {/* Below them, so that none moves. It goes with the press, and the focus with it. */}
                 {again && <Button size="sm" variant="outline" className="self-start" onClick={({ currentTarget }) => { currentTarget.closest('[role=dialog]')!.querySelector<HTMLElement>('input[autocomplete=off]')!.focus(); again() }}>ถามเซิร์ฟเวอร์อีกครั้ง</Button>}
               </div>
