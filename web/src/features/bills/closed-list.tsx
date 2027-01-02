@@ -50,7 +50,7 @@ function Closings({ party, onParty, onBill, onRefused }: Props & { onRefused: ()
       <SelectField label="คนปิดมีส่วนในบิลหรือไม่" hint={`"${UNKNOWN}" คือของที่เครื่องส่งมาไม่บอกว่าใครทำ ไม่ได้แปลว่าไม่มีส่วน`} options={parties} value={party} onChange={onParty} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!rows ? !error && 'กำลังโหลด…' : `โหลดแล้ว ${count(rows.length)} ครั้ง ${error ? '' : hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
       {rows?.length === 0 && !error && <Empty>{party ? 'ไม่มีรายการที่ปิดแบบที่เลือก' : 'ยังไม่มีใครปิดรายการในคิว'}</Empty>}
-      {!!rows?.length && <DataTable label="รายการที่ปิดแล้ว" columns={onBill ? [...columns, toBill(onBill)] : columns} rows={rows} rowKey={({ id }) => `${id}`} />}
+      {!!rows?.length && <DataTable label="รายการที่ปิดแล้ว" columns={onBill ? withBill : columns} rows={rows.map((each) => ({ ...each, onBill }))} rowKey={({ id }) => `${id}`} />}
       {error && <Notice kind={rows ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการที่ปิดแล้วไม่ได้ จึงไม่ทราบว่ามีรายการหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
     </>
@@ -60,12 +60,12 @@ function Closings({ party, onParty, onBill, onRefused }: Props & { onRefused: ()
 /** As an entry of the queue, which has the words. */
 const entryOf = ({ billId, no, whys }: BillQueueClosed) => { const all = whys.map((why) => ({ why })); return { billId, no, kept: all, reasonCounts: all } }
 
-const column = columnsOf<BillQueueClosed>()
+const column = columnsOf<BillQueueClosed & Pick<Props, 'onBill'>>()
 const columns = column.columns([
   column.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{entryName(entryOf(original))} {original.billId === null && <StatusBadge kind="unknown">{isOnlyReturns(entryOf(original)) ? 'เก็บไว้ดู ไม่ใช่บิล' : 'ยังไม่เป็นบิล'}</StatusBadge>}</span> }),
   column.accessor('at', { header: 'ปิดเมื่อ', cell: ({ getValue }) => formatDateTime(getValue()) }),
-  column.display({ id: 'by', header: 'คนปิด', cell: ({ row: { original: { by, isByParty } } }) => <span className="wrap-anywhere whitespace-normal">{called(by) || UNKNOWN}<span className="block text-sm text-muted-foreground">{partyWords(isByParty)}</span></span> }),
+  column.display({ id: 'by', header: () => <span className="whitespace-nowrap">คนปิด</span>, cell: ({ row: { original: { by, isByParty } } }) => <span className="wrap-anywhere whitespace-normal">{called(by) || UNKNOWN}<span className="block text-sm text-muted-foreground">{partyWords(isByParty)}</span></span> }),
   column.accessor('reason', { header: 'เหตุผล', cell: ({ getValue }) => <span className="wrap-anywhere whitespace-normal">{called(getValue())}</span> }),
   column.display({ id: 'whys', header: 'เรื่องที่ปิดไป', cell: ({ row: { original } }) => <ul className="list-disc pl-5 text-left wrap-anywhere whitespace-normal">{whysOf(entryOf(original)).map((why) => <li key={why}>{wordsIn(entryOf(original), why)[0]}</li>)}</ul> }),
 ])
-const toBill = (onBill: (id: number) => void) => column.display({ id: 'open', header: 'ดูบิล', cell: ({ row: { original } }) => (original.billId === null ? 'ไม่มีบิลให้เปิด' : <Button variant="outline" size="sm" aria-label={`เปิด${entryName(entryOf(original))}`} onClick={() => onBill(original.billId!)}>เปิดบิล</Button>) })
+const withBill = column.columns([...columns, column.display({ id: 'open', header: 'ดูบิล', cell: ({ row: { original } }) => (original.billId === null ? 'ไม่มีบิลให้เปิด' : <Button variant="outline" size="sm" aria-label={`เปิด${entryName(entryOf(original))}`} onClick={() => original.onBill?.(original.billId!)}>เปิดบิล</Button>) })])

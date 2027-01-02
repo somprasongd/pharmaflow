@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import { QueryClient } from '@tanstack/react-query'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { BillQueueClosed, BillQueueEntry, SalesScope } from '@/api/api.gen.schemas'
@@ -23,14 +24,16 @@ let total: number | undefined
 /** What refuses or fails: a status and its code. */
 let fails: [number, string] | undefined
 let isLocked: boolean
+/** Who the server says is here. */
+let who: number
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  ;[rights, scope, asked, pages, total, fails, isLocked] = [may, 'all', [], [[closing(2), closing(1)]], undefined, undefined, false]
+  ;[rights, scope, asked, pages, total, fails, isLocked, who] = [may, 'all', [], [[closing(2), closing(1)]], undefined, undefined, false, 1]
   vi.stubGlobal('fetch', async (path: string) => {
-    if (path === '/api/me') return isLocked ? answer(401, { code: 'locked', message: 'จอล็อก' }) : answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights, salesScope: scope })
+    if (path === '/api/me') return isLocked ? answer(401, { code: 'locked', message: 'จอล็อก' }) : answer(200, { id: who, name: 'สมมติ หนึ่ง', roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights, salesScope: scope })
     if (!/^\/api\/(bill-queue|bills|owner-list)/.test(path)) return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
     asked.push(path)
     if (path.startsWith('/api/bill-queue/closed')) {
@@ -100,15 +103,40 @@ test.each<[string, string[], SalesScope]>([['no costs', ['refund', 'view-sales-r
 test.each<[string, () => Promise<unknown>]>([
   ['another tab is opened', () => push('รอตรวจ')],
   ['the screen is locked', async () => { isLocked = true; await look() }],
+  ['somebody else is here, and the server has no answer for them', async () => { [who, fails] = [2, [503, 'busy']]; await look() }],
   ['the right is gone', async () => { rights = ['refund', 'view-sales-report']; await look() }],
   ['the server refuses', async () => { fails = [403, 'forbidden']; await push('ดูเพิ่ม') }],
   ['the server says that they see only their own', async () => { fails = [403, 'own_bills_only']; await push('ดูเพิ่ม') }],
 ])('BIL-01/S336 what somebody typed goes when %s', async (_, happens) => {
   pages = [[closing(2)], [closing(1)]]
+  const mounted = vi.spyOn(QueryClient.prototype, 'mount')
+  // All that the page keeps of the answers, also what nothing shows and what somebody before had.
+  const kept = () => JSON.stringify((mounted.mock.contexts as QueryClient[]).flatMap((client) => client.getQueryCache().getAll().map(({ state }) => state.data)))
   await open('/sale/bill-queue?view=closed')
-  expect(page()).toContain(typed)
+  expect([page().includes(typed), kept().includes(typed)]).toEqual([true, true])
   await happens()
-  expect(page()).not.toContain(typed)
+  await settle() // what is not shown any more is dropped a turn later
+  expect([page().includes(typed), kept().includes(typed)]).toEqual([false, false])
+})
+
+test('BIL-01/S344 when the program asks again who is here, the keyboard stays on the button of its bill', async () => {
+  await open('/sale/bill-queue?view=closed')
+  const its = button('เปิดบิล A1-1')!
+  its.focus()
+  await look()
+  expect([document.activeElement === its, its.isConnected]).toEqual([true, true])
+})
+
+test.each(['view-cost', 'refund'])('BIL-01/S345 without the right to the report what somebody types to close one stays, and without %s it goes', async (needed) => {
+  await open()
+  await push('ดูรายการ บิล A1-1')
+  await choose(find<HTMLInputElement>('[role=dialog] input'), 'ยังพิมพ์ไม่จบ')
+  rights = may.filter((right) => right !== 'view-sales-report')
+  await look()
+  expect([button('ปิดแล้ว'), find<HTMLInputElement>('[role=dialog] input').value]).toEqual([undefined, 'ยังพิมพ์ไม่จบ'])
+  rights = rights.filter((right) => right !== needed)
+  await look()
+  expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
 test('BIL-01/S337 a list that did not come is not an empty one, and the next page can be asked for again', async () => {

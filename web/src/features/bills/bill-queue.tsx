@@ -34,16 +34,15 @@ export function BillQueue({ title, seesClosed = false, search = '', onSearch = (
   }, [client, hasNoRight])
   // Anew with another right: nothing stays that came with the one before.
   const queue = <Queue key={`${props.seesCosts} ${props.seesHealth} ${props.scope}`} {...props} onNoRight={() => setHasNoRight(true)} />
-  if (!hasNoRight && !seesClosed) return <Page title={title}>{queue}</Page>
   const typed = new URLSearchParams(search)
-  const view = typed.get('view') === closed ? closed : 'waiting'
+  const view = seesClosed && typed.get('view') === closed ? closed : 'waiting'
   const toClosed = (party = '') => `?view=${closed}${party && `&party=${party}`}`
-  // Only what is shown is loaded, and nothing stays of what is not.
+  // Only what is shown is loaded, and nothing stays of what is not. Who may not see what was closed gets no tabs, in the same place: a dialog that is open stays.
   if (!hasNoRight) return (
     <Page title={title}>
       <Tabs label="ส่วนของคิวตรวจบิล" value={view} onChange={(next) => onSearch(next === closed ? toClosed() : '')} tabs={[
-        { id: 'waiting', title: 'รอตรวจ', content: view !== closed && queue },
-        { id: closed, title: 'ปิดแล้ว', content: view === closed && <ClosedList party={partyIn(typed.get('party'))} onParty={(party) => onSearch(toClosed(party), true)} onBill={props.onBill} /> },
+        { id: 'waiting', title: 'รอตรวจ', isHidden: !seesClosed, content: view !== closed && queue },
+        { id: closed, title: 'ปิดแล้ว', isHidden: !seesClosed, content: view === closed && <ClosedList party={partyIn(typed.get('party'))} onParty={(party) => onSearch(toClosed(party), true)} onBill={props.onBill} /> },
       ]} />
     </Page>
   )
