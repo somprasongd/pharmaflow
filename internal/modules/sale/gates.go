@@ -101,8 +101,8 @@ func mayBeAbout(gate int, u catalog.ToPrice, in catalog.Contents, known int) boo
 
 // ofGates says which lines are of a product that a gate without rules may be about. of: what each was when it was sold, or nil
 // when nobody knows: then another reason says why on that line, and it may have been a drug for the others. Without a drug or
-// a herbal the terminal only tells it and goes on, so here it is nothing but what ofLaw finds, which comes first. at: when it was sold.
-func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, of []*catalog.ToPrice) (all []ask, err error) {
+// a herbal the terminal only tells it and goes on, so here it is nothing but what ofLaw finds, which comes first. at: when it was sold. paper: of its prescription.
+func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, of []*catalog.ToPrice, paper paper) (all []ask, err error) {
 	var in map[int64]catalog.Contents
 	if slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u != nil && mayHaveIngredient(*u) }) {
 		products := make([]int64, len(b.Lines))
@@ -113,7 +113,7 @@ func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []cat
 			return nil, err
 		}
 	}
-	all = ofLaw(b, units, of, in)
+	all = ofLaw(b, units, of, in, paper)
 	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u == nil || isDrugOrHerbal(*u) }) {
 		return all, nil
 	}
@@ -121,11 +121,15 @@ func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []cat
 		return slices.ContainsFunc(all, func(a ask) bool { return a.line == line && (a.why == row.why || slices.Contains(row.instead, a.why)) })
 	}
 	isLeft := func(row gatesWithoutRules, u catalog.ToPrice, line int) bool {
-		if !b.isBelieved() || b.Checked.Lines[line] == nil { // for the terminal it was something else
-			return true
-		}
-		its, has := b.Checked.Lines[line], in[b.Lines[line].Product]
+		isTold, has := b.isBelieved() && b.Checked.Lines[line] != nil, in[b.Lines[line].Product] // not told: for the terminal it was something else
 		return slices.ContainsFunc(row.gates, func(gate int) bool {
+			if paper.has(gate, line+1) {
+				return false
+			}
+			if !isTold {
+				return true
+			}
+			its := b.Checked.Lines[line]
 			isLooked := slices.Contains(its.Gates, gate) && (gate == 5 || has.Count <= its.Known) // more was in it when it was sold than what the terminal looked at
 			return !isLooked && mayBeAbout(gate, u, has, its.Known)
 		})

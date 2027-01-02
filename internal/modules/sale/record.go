@@ -186,7 +186,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
+	news.paper = ofPaper(b, id, by.paper)
 	asks, over, made := append(said(b), news.asks...), ofSetPrices(b), sums{}
+	asks = addTo(asks, news.paper.why != "", 0, news.paper.why)
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
 		more, err := lookAgain(ctx, tx, id, at, news, others)
 		if err != nil {

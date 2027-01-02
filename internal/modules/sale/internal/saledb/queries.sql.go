@@ -340,10 +340,10 @@ func (q *Queries) AddPayment(ctx context.Context, arg AddPaymentParams) error {
 }
 
 const addPrescription = `-- name: AddPrescription :exec
-insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, is_late)
+insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, seal_salt, is_late)
 select $1, $2, $3::integer[] is not null, $4, $3::integer[], $5, $6, $7, $8,
-  $9, $10, $11, $12,
-  not $13::boolean and exists (select from sale.sale s where s.shop_id = $14::bigint and s.event_id = $1)
+  $9, $10, $11, $12, $13,
+  not $14::boolean and exists (select from sale.sale s where s.shop_id = $15::bigint and s.event_id = $1)
 on conflict do nothing
 `
 
@@ -360,6 +360,7 @@ type AddPrescriptionParams struct {
 	PrescriberProfession *string
 	PrescriberPlace      *string
 	PrescriptionNo       *string
+	SealSalt             *string
 	IsNew                bool
 	Shop                 int64
 }
@@ -379,6 +380,7 @@ func (q *Queries) AddPrescription(ctx context.Context, arg AddPrescriptionParams
 		arg.PrescriberProfession,
 		arg.PrescriberPlace,
 		arg.PrescriptionNo,
+		arg.SealSalt,
 		arg.IsNew,
 		arg.Shop,
 	)

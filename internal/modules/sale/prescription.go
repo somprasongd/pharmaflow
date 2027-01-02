@@ -18,7 +18,7 @@ import (
 )
 
 // The prescription of a bill (test/scenarios/POS-07.md, from S51 on). A device sends it next to the bill, in prescription, and it names a patient: it is taken out before anything
-// reads or keeps the bill, and stays in sale.sale_prescription. No device sends one yet, and nothing looks at it yet: a special controlled drug has NoPrescription as before.
+// reads or keeps the bill, and stays in sale.sale_prescription. No device sends one yet. What the server makes of it is in prescribed.go.
 
 const (
 	mostPrescription  = 32 << 10 // bytes
@@ -27,7 +27,7 @@ const (
 
 var (
 	// prescriptionNames are those of its fields that a bill never has, and its own, which is the first.
-	prescriptionNames = []string{"prescription", "patientName", "patientYears", "patientMonths", "patientAddress", "prescriberName", "prescriberProfession", "prescriberPlace", "prescriptionNo"}
+	prescriptionNames = []string{"prescription", "patientName", "patientYears", "patientMonths", "patientAddress", "prescriberName", "prescriberProfession", "prescriberPlace", "prescriptionNo", "salt"}
 	prescriptionField = fieldOf(prescriptionNames)
 	professions       = []string{"physician", "dentist", "veterinarian"} // as the database has them
 )
@@ -43,6 +43,7 @@ type prescription struct {
 	Profession     *string `json:"prescriberProfession"`
 	Place          *string `json:"prescriberPlace"`
 	No             *string `json:"prescriptionNo"`
+	Salt           *string `json:"salt,omitzero"` // what its seal was made with. Nil: it came without one, so nobody can tell whether it is the one of the bill
 }
 
 // fieldOf finds where one of names is a field in what is no JSON, or in a text that has JSON in it, also when its letters are written as \u0070.
@@ -136,7 +137,7 @@ func (t *taker) value(isBill bool) {
 // readPrescription leaves nothing of what it says when some of it is not right.
 func readPrescription(said json.RawMessage) *prescription {
 	var p prescription
-	isRight := len(said) <= mostPrescription && says(said, &p) && len(p.Lines) > 0 && len(p.Lines) <= mostParts
+	isRight := len(said) <= mostPrescription && says(said, &p) && areLines(p.Lines) && (p.Salt == nil || hex64.MatchString(*p.Salt))
 	for _, one := range []struct {
 		text **string
 		most int
@@ -147,7 +148,6 @@ func readPrescription(said json.RawMessage) *prescription {
 		isRight = isRight && (*one.text == nil || utf8.RuneCountInString(**one.text) <= one.most)
 	}
 	slices.Sort(p.Lines)
-	isRight = isRight && p.Lines[0] > 0 && len(slices.Compact(slices.Clone(p.Lines))) == len(p.Lines)
 	isRight = isRight && (p.Profession == nil || slices.Contains(professions, *p.Profession))
 	isRight = isRight && (p.PatientYears == nil || *p.PatientYears >= 0 && *p.PatientYears <= 150) && (p.PatientMonths == nil || *p.PatientMonths >= 0 && *p.PatientMonths <= 11)
 	if !isRight {
@@ -179,6 +179,6 @@ func keepPrescription(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *pres
 	}
 	return q.AddPrescription(ctx, saledb.AddPrescriptionParams{
 		Bill: event, Staff: seller, ContentHash: hash(), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
-		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, IsNew: isNew, Shop: shop,
+		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, IsNew: isNew, Shop: shop,
 	})
 }

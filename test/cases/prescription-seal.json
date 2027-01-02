@@ -1,0 +1,22 @@
+{
+  "about": [
+    "ค่าผูกของใบสั่งยากับบิล กติกาอยู่ใน test/scenarios/POS-07.md ข้อ 60 ถึง 73 · เซิร์ฟเวอร์และเครื่องขายใช้ไฟล์เดียวกัน · ชื่อ ที่อยู่ และเลขทุกตัวเป็นค่าสมมติ เลขสุ่มในไฟล์นี้ใครก็สร้างได้ ห้ามใช้จริง",
+    "salt คือเลขสุ่ม 32 ไบต์ เขียนเป็นเลขฐานสิบหกตัวเล็ก 64 ตัว เครื่องขายสุ่มใหม่ทุกครั้งที่กรอกหรือแก้ใบสั่งของบิลหนึ่ง · ไปกับใบสั่งเท่านั้น ห้ามอยู่ในบิล การยืนยัน หรือ log",
+    "seal คือ SHA-256 เขียนเป็นเลขฐานสิบหกตัวเล็ก ของส่วนเหล่านี้ต่อกันตามลำดับ: salt ตามที่เขียน · event คือ event_id ของบิล ตัวพิมพ์เล็กมีขีด · คำว่า prescription · lines เรียงจากน้อยไปมากคั่นด้วยจุลภาค · patientName · patientYears · patientMonths · patientAddress · prescriberName · prescriberProfession · prescriberPlace · prescriptionNo",
+    "ทุกส่วนเป็นข้อความ UTF-8 นำหน้าด้วยจำนวนไบต์เป็นเลข 4 ไบต์ ไบต์ใหญ่ก่อน · ตัวเลขเขียนเป็นเลขฐานสิบ · null คือ 4 ไบต์ที่เป็น ff ทั้งหมดและไม่มีอะไรตาม · ช่องที่ว่างหรือมีแต่ช่องว่างต้องส่งเป็น null เพราะเซิร์ฟเวอร์เก็บเป็นไม่ทราบก่อนคิดค่าผูก"
+  ],
+  "cases": [
+    { "name": "ตัวอย่างใน sent-bill.json", "event": "00000000-0000-4000-8000-000000000001",
+      "prescription": {"lines": [1], "patientName": "ผู้ป่วยสมมติ", "patientYears": 40, "patientMonths": null, "patientAddress": "ที่อยู่ผู้ป่วยสมมติ", "prescriberName": "ผู้สั่งสมมติ", "prescriberProfession": "physician", "prescriberPlace": "ที่ทำงานสมมติ", "prescriptionNo": null, "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b"},
+      "seal": "2fb61c00e1df13f23a464f61e5e5c9350710d9d2a00ad7ea5f0ac32e10528cf9" },
+    { "name": "ไม่ทราบทุกช่อง เว้นรายการ", "event": "00000000-0000-4000-8000-000000000001",
+      "prescription": {"lines": [1], "patientName": null, "patientYears": null, "patientMonths": null, "patientAddress": null, "prescriberName": null, "prescriberProfession": null, "prescriberPlace": null, "prescriptionNo": null, "salt": "d8916f3c61fdc33325e6f644d1f37488d7a831122018f304b6b960b71accd50b"},
+      "seal": "713d7fe50f792b45015d8c0088677506dcf36308e5e0b04a4e1c5055f9894dc6" },
+    { "name": "ทุกช่อง รายการไม่เรียงและเกินเก้า", "event": "00000000-0000-4000-8000-00000000000b",
+      "prescription": {"lines": [12, 2, 1], "patientName": "ผู้ป่วยสมมติ", "patientYears": 0, "patientMonths": 11, "patientAddress": "ที่อยู่ผู้ป่วยสมมติ", "prescriberName": "ผู้สั่งสมมติ", "prescriberProfession": "veterinarian", "prescriberPlace": "ที่ทำงานสมมติ", "prescriptionNo": "สมมติ/1", "salt": "5a1cbb8e04b83a42131cc22bdf89eaa86482ca3e0bed01f0afec8daa44189709"},
+      "seal": "8106d34af3922183f2ff4eefc249383ea5daa6ac48beb6b4c7cda04a75b5dd6c" },
+    { "name": "ตัวอักษรนอก BMP ขึ้นบรรทัดใหม่ และอัญประกาศ", "event": "00000000-0000-4000-8000-00000000000b",
+      "prescription": {"lines": [3], "patientName": "ผู้ป่วย \"สมมติ\" 𝒜", "patientYears": null, "patientMonths": 0, "patientAddress": "บรรทัดหนึ่ง\nบรรทัดสอง", "prescriberName": "ผู้สั่ง\\สมมติ", "prescriberProfession": "dentist", "prescriberPlace": null, "prescriptionNo": " มีช่องว่างหน้าหลัง ", "salt": "5a1cbb8e04b83a42131cc22bdf89eaa86482ca3e0bed01f0afec8daa44189709"},
+      "seal": "abec29aa942c47b4f0d0fd26f91cdb1d76da1cf504bb5410e415b9fb271153a6" }
+  ]
+}

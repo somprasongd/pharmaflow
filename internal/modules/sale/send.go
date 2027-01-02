@@ -121,7 +121,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 		if err != nil {
 			return err
 		}
-		by.duty, by.isClockOther = onDuty(b, with, row, isClockOther), isClockOther
+		by.duty, by.isClockOther, by.paper = onDuty(b, with, row, isClockOther), isClockOther, paper
 		did, err := s.record(ctx, tx, row.Event.Bytes, b, with, by)
 		if err != nil {
 			return err

@@ -147,7 +147,8 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		return all, err
 	}
 	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices, mains)
-	gates, err := ofGates(ctx, r, at, news.main, units, products)
+	news.paper.isSeen = news.paper.seenBy(news.sent, event, people[amount(b.Seller)], products)
+	gates, err := ofGates(ctx, r, at, news.main, units, products, news.paper)
 	if err != nil {
 		return all, err
 	}
