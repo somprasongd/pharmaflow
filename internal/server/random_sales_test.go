@@ -46,7 +46,8 @@ type world struct {
 	at            time.Time
 	said, returns []string
 	unread        []string
-	isRight       int // so many of said had happened when all was last as the model says
+	events        []string // of shifts
+	isRight       int      // so many of said had happened when all was last as the model says
 	done          map[string]int
 	tills         []*till
 	n, lots       int
@@ -105,8 +106,39 @@ type answer struct {
 		ID, BillID, ReturnID, FillID, EndID, MoveID int
 		Series, Result, At, Code                    string
 		Results                                     []string
-		Draft                                       struct{ ID int }
+		IsAgain, IsNew                              *bool
+		Draft                                       struct {
+			ID    int
+			IsNew *bool
+		}
 	}
+}
+
+// did is whether this answer says that its request did it, or that it was done before. Nothing: answers of its kind do not say.
+func (a answer) did() string {
+	isNew := cmp.Or(a.said.IsNew, a.said.Draft.IsNew)
+	if a.said.IsAgain != nil {
+		isNew = new(!*a.said.IsAgain)
+	}
+	switch {
+	case isNew == nil:
+		return a.said.Result
+	case *isNew:
+		return "recorded"
+	}
+	return "same"
+}
+
+// rest is all else that it says, which is the same each time.
+func (a answer) rest() string {
+	all := obj{}
+	_ = json.Unmarshal([]byte(a.text), &all) // some have nothing to say
+	draft, _ := all["draft"].(map[string]any)
+	delete(draft, "isNew")
+	for _, name := range []string{"requestId", "result", "isAgain", "isNew"} {
+		delete(all, name)
+	}
+	return text(all)
 }
 
 // number is that of the document that it is about.
@@ -165,29 +197,35 @@ func (w *world) post(t *till, path, body, refused string) answer {
 		send()
 	}
 	send()
-	a := <-all
-	got, want := []string{a.said.Result}, []string{""}
-	if isBill {
+	a, last := <-all, path[strings.LastIndex(path, "/")+1:]
+	got, want := []string{a.did()}, []string{""}
+	if isBill || refused == "" && slices.Contains([]string{"goods-receipts", "confirm", "void", "correct"}, last) {
 		if want[0] = "recorded"; !json.Valid([]byte(body)) {
 			want[0] = "kept"
 		}
 	}
 	if way > 0 {
 		b := <-all
-		if got, want = append(got, b.said.Result), append(want, want[0]); want[0] == "recorded" {
+		if got, want = append(got, b.did()), append(want, want[0]); want[0] == "recorded" {
 			want[1] = "same"
 		}
-		if a.status != b.status || a.number() != b.number() || a.said.At != b.said.At || a.said.Series != b.said.Series {
+		if a.status != b.status || a.rest() != b.rest() {
 			w.fail("random/S4 %s %s: two answers, %v and %v", path, body, a, b)
 		}
 	}
 	slices.Sort(got)
-	hasNone := want[0] == "kept" || slices.Contains([]string{"bill-series", "shift-events", "offline-returns", "void", "undo", "change", "confirm", "merge", "split"}, path[strings.LastIndex(path, "/")+1:])
+	hasNone := want[0] == "kept" || slices.Contains([]string{"bill-series", "shift-events", "offline-returns", "void", "undo", "change", "confirm", "merge", "split"}, last)
 	if !slices.Equal(got, want) || a.status == 200 && !hasNone && a.number() == 0 {
 		w.fail("random/S4 %s %s: %v, %q and not %q", path, body, a, got, want)
 	}
-	if a.status/100 != 2 && (a.status != http.StatusConflict || refused == "") || a.said.Code != refused {
-		w.fail("random/S5 random/S15 %s %s: %v, not %q", path, body, a, refused)
+	status := http.StatusOK
+	if refused != "" {
+		status = http.StatusConflict
+	} else if last == "split" { // as api/openapi.yaml says, which has 200 for all others here
+		status = http.StatusNoContent
+	}
+	if a.status != status || a.said.Code != refused {
+		w.fail("random/S5 random/S15 %s %s: %v, not %d %q", path, body, a, status, refused)
 	}
 	return a
 }
@@ -349,7 +387,7 @@ func (w *world) takeBack(t *till, s *bill, kind string, all []part) {
 	if refused == "" {
 		t.number(0, cash)
 		s.refunded += satang
-		w.returns = append(w.returns, fmt.Sprintf("bill %d device %d now %d, cash %d, transfer %d", s.id, t.id, satang, cash, satang-cash))
+		w.returns = append(w.returns, fmt.Sprintf("bill %d device %d now void %t %d, cash %d, transfer %d", s.id, t.id, kind == "void bill", satang, cash, satang-cash))
 		for i, p := range all {
 			p.comeBack(to[i])
 		}
@@ -382,7 +420,7 @@ func (w *world) giveBackOffline(t *till) bool {
 		}
 		if s.id > 0 {
 			s.refunded += satang
-			w.returns = append(w.returns, fmt.Sprintf("bill %d device %d %s %[4]d, cash %[4]d, transfer 0", s.id, t.id, day, satang))
+			w.returns = append(w.returns, fmt.Sprintf("bill %d device %d %s void false %[4]d, cash %[4]d, transfer 0", s.id, t.id, day, satang))
 			l.comeBackOffline(qty * l.each)
 		}
 	}
@@ -571,6 +609,8 @@ func (w *world) undo(t *till, f *fill) {
 	f.wait.not = append(f.wait.not, f.lot)
 }
 
+var ofOther = []string{"bills/%d", "goods-receipts/%d", "goods-receipts/%d/void", "lots/%d/move", "backorders/%d/end", "backorders/%d/fill", "bills/%d/returns"}
+
 // elsewhere asks for what only the other branch has. It gets what anybody gets who asks for what nobody has, so that tells them nothing.
 func (w *world) elsewhere(t *till) bool {
 	other := w.tills[2-t.id/3*2].branch
@@ -578,20 +618,19 @@ func (w *world) elsewhere(t *till) bool {
 		return false
 	}
 	s, r, b := one(w, other.bills), one(w, other.receipts), one(w, other.waits())
-	x, i, why := one(w, r.lots), w.IntN(7), text(obj{"reason": "สมมติ"})
-	path := []string{"bills/%d", "goods-receipts/%d", "goods-receipts/%d/void", "lots/%d/move", "backorders/%d/end", "backorders/%d/fill", "bills/%d/returns"}[i]
+	x, path, why := one(w, r.lots), w.pick(ofOther...), text(obj{"reason": "สมมติ"})
+	i := slices.Index(ofOther, path)
 	id := []int{s.id, r.id, r.id, x.id, b.id, b.id, s.id}[i]
 	body := []string{"", "", why, text(obj{"staffId": 1, "reason": "สมมติ", "qty": 1, "from": "sellable", "to": "quarantined"}), text(obj{"staffId": 1, "qty": 1, "reason": "สมมติ"}), text(obj{"staffId": 1, "lotId": x.id, "qty": 1, "unfit": []string{}}),
 		text(obj{"reason": "สมมติ", "amountSatang": 100, "isVoid": false, "lines": []obj{{"line": 1, "lotId": x.id, "qty": 1, "condition": "unchecked"}}, "payments": []obj{{"method": "cash", "channel": nil, "amountSatang": 100}}, "staffId": 1, "series": t.series, "seq": t.seq + 1})}[i]
+	w.done[path]++
 	w.does(t, "ask of the other branch", path, id)
 	said := []string{}
 	for _, id := range []int{id, 1_000_000_000} {
-		a, all := w.ask(t, fmt.Sprintf(path, id), w.uuid(), body), obj{}
-		if err := json.Unmarshal([]byte(a.text), &all); err != nil || a.status != http.StatusNotFound {
+		a := w.ask(t, fmt.Sprintf(path, id), w.uuid(), body)
+		if said = append(said, a.rest()); a.status != http.StatusNotFound || !json.Valid([]byte(a.text)) {
 			w.fail("random/S14 %s %d: %v", path, id, a)
 		}
-		delete(all, "requestId")
-		said = append(said, text(all))
 	}
 	if said[0] != said[1] {
 		w.fail("random/S14 %s: %s", path, said)
@@ -675,6 +714,10 @@ func (w *world) drawer(t *till) bool {
 		if a := w.post(t, "shift-events", body, ""); !slices.Equal(a.said.Results, []string{"ok"}) {
 			w.fail("random/S7 %s: %v", body, a)
 		}
+		w.events = append(w.events, fmt.Sprintf("device %d %s %s", t.id, about["eventId"], kind))
+		if kind == "cut" { // and with it the next one opens
+			w.events = append(w.events, fmt.Sprintf("device %d %s open", t.id, about["eventId"]))
+		}
 	})
 }
 
@@ -714,8 +757,10 @@ func (w *world) check() {
 		from sale.sale s left join sale.sale_payment p on p.shop_id = s.shop_id and p.sale_id = s.id group by s.shop_id, s.id`), bills)
 	w.same("random/S4 random/S16 what of the bills waits for people", w.rows(`select format('branch %%s device %%s %%s %%s %%s %%s: %%s', shop_id, device_id, series, device_seq, event_id, why, encode(sha256(body), 'hex')) from sale.sale_sent where why is not null
 		union all select 'another one with an event of ' || sale_id from sale.sale_other`), slices.Clone(w.unread))
-	w.same("random/S3 random/S16 the returns", w.rows(`select format('bill %%s device %%s %%s %%s, cash %%s, transfer %%s', sale_id, device_id, coalesce((happened_at at time zone 'Asia/Bangkok')::date::text, 'now'), s.amount, coalesce(sum(p.amount) filter (where method = 'cash'), 0), coalesce(sum(p.amount) filter (where method = 'transfer'), 0))
+	w.same("random/S3 random/S16 the returns", w.rows(`select format('bill %%s device %%s %%s void %%s %%s, cash %%s, transfer %%s', sale_id, device_id, coalesce((happened_at at time zone 'Asia/Bangkok')::date::text, 'now'), is_void::text, s.amount, coalesce(sum(p.amount) filter (where method = 'cash'), 0), coalesce(sum(p.amount) filter (where method = 'transfer'), 0))
 		from sale.sale_return s left join sale.sale_return_payment p on p.shop_id = s.shop_id and p.return_id = s.id group by s.shop_id, s.id`), slices.Clone(w.returns))
+	w.same("random/S4 random/S7 the events of shifts, each once, and no other that waits for people", w.rows(`select format('device %%s %%s %%s%%s', device_id, event_id, kind, ', waits as ' || why) from sale.shift_event`), slices.Clone(w.events))
+	w.same("random/S4 how often something came in, and goods were merged", w.rows(`select format('%%s %%s', (select count(*) from purchase.goods_receipt), (select count(*) from catalog.product_merge))`), []string{fmt.Sprintf("%d %d", w.done["receipt"], w.done["merge"])})
 	w.costs()
 	for _, t := range w.tills {
 		if len(t.queue) == 0 { // else the server cannot know all of it
@@ -819,7 +864,7 @@ func TestRandomSales(t *testing.T) {
 	all := []func(*till) bool{}
 	happens := []happening{{5, w.sale, "sale,rounded sale,unreadable bill,broke off,two at once,sent again,late"}, {2, w.giveBack, "return,whole return,void bill,return too much,return to sell what is over"}, {1, w.receive, "receipt,filled by a receipt"},
 		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end,random/S17 fill of what was merged"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
-		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.merge, "merge,split"}, {1, w.elsewhere, "ask of the other branch"}, {1, w.connect, ""}}
+		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.merge, "merge,split"}, {1, w.elsewhere, strings.Join(ofOther, ",")}, {1, w.connect, ""}}
 	for _, h := range happens {
 		all = append(all, slices.Repeat([]func(*till) bool{h.do}, h.times)...)
 	}
