@@ -173,7 +173,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} finder={lotFinder} onProduct={back && (() => navigate(back.address))} onBill={toBill} mayCorrect={rights.has('receive-goods')} holder={rights.has('adjust-stock') ? selling?.me.id : undefined} onVoided={() => navigate('/stock/receipts?status=voided')} />
     if (page?.path === '/stock/held' && selling) return <HeldPage title={page.title} staffId={selling.me.id} mayRelease={selling.me.rights.includes('dispense-controlled')} onBill={toBill} />
-    if (page?.path === '/customers') return <CustomersPage title={page.title} />
+    if (page?.path === '/customers') return <CustomersPage title={page.title} mayMerge={rights.has('classify-drugs')} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} top={rights.has('record-duty-pharmacists') && <DutyToday onRecord={() => navigate('/settings/duty-pharmacists')} onStaff={() => navigate('/settings/staff')} />} />
     if (page?.path === '/settings/duty-pharmacists') return <DutyPage title={page.title} {...(rights.has('manage-shop') && { onStaff: () => navigate('/settings/staff') })} />
     if (page?.path === '/settings/staff') return <StaffPage />

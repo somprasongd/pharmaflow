@@ -548,7 +548,8 @@ test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only whe
   await seeLabels(its, 3, saved)
   expect(await labelOf(its)).toMatchObject({ is: 'known' })
   labels.mockImplementation(async () => answer(labelsHere({ texts: null, productsVersion: 'p2', products: null })))
-  await nextRound(its, 9, { ...other, serverTime: '2026-06-15T09:00:01Z' })
+  // Four hours after the round before: the wait is two to four, by chance.
+  await nextRound(its, 9, { ...other, serverTime: '2026-06-15T09:00:20Z' })
   await seeLabels(its, 4, saved)
   await nextRound(its, 10, { ...other, serverTime: '2026-06-15T09:05:00Z' })
   expect(labels).toHaveBeenCalledTimes(4)
