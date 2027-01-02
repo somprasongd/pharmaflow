@@ -3,6 +3,7 @@ package sale
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -252,7 +253,14 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 		if out.Lines, out.Asked, isPast, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons); err != nil {
 			return err
 		}
-		out.HasGateReasons, err = hasReasons(ctx, r, id, isPast)
+		if out.HasGateReasons, err = hasReasons(ctx, r, id, isPast); err != nil {
+			return err
+		}
+		its, err := who.sheetOf(ctx, r, id)
+		if errors.Is(err, errNoPaper) {
+			return nil
+		}
+		out.Prescription = &saleapi.PrescriptionGlance{State: its.state, Missing: int64(len(its.missing()))}
 		return err
 	})
 	return out, err

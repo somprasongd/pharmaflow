@@ -61,6 +61,7 @@ var Sentences = map[string]string{
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
 	"bill.returned":       "คืนสินค้าจากบิล",                           // of the package sale
 	"bill.reasons_seen":   "เปิดดูเหตุผลที่เภสัชกรข้ามด่านความปลอดภัย", // the same
+	"bill.paper_seen":     "เปิดดูใบสั่งยาของบิล",                      // the same
 	labelSeen:             "เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา",       // the same
 	"cutoff_plan.changed": "แก้เวลาปิดยอดของสาขา",                      // of the package cash
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",

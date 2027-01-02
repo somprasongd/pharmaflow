@@ -179,6 +179,10 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	asks("LBL-04/S18 also when nobody can write down who looked", token, "/api/bills/1/labels", "", "", 500, `"requestId"`)
+	if err := dbtest.Exec(t, d.Owner, "create function public.fail_seen() returns trigger language plpgsql as $$ begin raise exception '%', (select string_agg(concat(patient_name, patient_address), '') from sale.sale_prescription); end $$; create trigger fail_seen before insert on platform.audit_log for each row when (new.action = 'bill.paper_seen') execute function public.fail_seen()"); err != nil {
+		t.Fatal(err)
+	}
+	asks("POS-07/S149 whose prescription it is is in no log", token, "/api/bills/"+dbtest.Rows(t, d.Owner, "select id::text from sale.sale where event_id::text like '%a'")+"/prescription", "", "", 500, `"requestId"`)
 	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
 		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)
 	}

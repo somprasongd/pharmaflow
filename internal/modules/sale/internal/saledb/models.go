@@ -3,3 +3,29 @@
 //   sqlc v1.32.0
 
 package saledb
+
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type SaleSalePrescription struct {
+	ShopID               int64
+	ID                   int64
+	BillEventID          pgtype.UUID
+	DeviceID             int64
+	StaffID              *int64
+	IsReadable           bool
+	ContentHash          []byte
+	Lines                []int32
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	IsLate               bool
+	CreatedAt            pgtype.Timestamptz
+	SealSalt             *string
+}

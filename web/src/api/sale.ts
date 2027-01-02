@@ -29,6 +29,7 @@ import type {
   BillLabels,
   BillLineMerge,
   BillPage,
+  BillPrescription,
   BillQueueClose,
   BillQueueClosing,
   BillQueuePage,
@@ -1315,6 +1316,146 @@ export function useGetGateReasons<TData = Awaited<ReturnType<typeof getGateReaso
   const queryOptions = getGetGateReasonsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getGateReasons>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getBillPrescriptionResponse200 = {
+  data: BillPrescription
+  status: 200
+}
+
+export type getBillPrescriptionResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBillPrescriptionResponseSuccess = (getBillPrescriptionResponse200) & {
+  headers: Headers;
+};
+export type getBillPrescriptionResponseError = (getBillPrescriptionResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBillPrescriptionResponse = (getBillPrescriptionResponseSuccess | getBillPrescriptionResponseError)
+
+export const getGetBillPrescriptionUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/prescription`
+}
+
+/**
+ * It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there
+ * @summary The prescription that one bill was sold with
+ */
+export const getBillPrescription = async (id: number, options?: RequestInit): Promise<getBillPrescriptionResponse> => {
+
+  const res = await fetch(getGetBillPrescriptionUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillPrescriptionResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillPrescriptionResponse
+}
+
+
+
+
+
+export const getGetBillPrescriptionQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/bills/${id}/prescription`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getBillPrescription>>, ProblemResponse>;
+    }
+
+
+export const getGetBillPrescriptionQueryOptions = <TData = Awaited<ReturnType<typeof getBillPrescription>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBillPrescriptionQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillPrescription>>> = ({ signal }) => getBillPrescription(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
+}
+
+export type GetBillPrescriptionQueryResult = NonNullable<Awaited<ReturnType<typeof getBillPrescription>>>
+export type GetBillPrescriptionQueryError = ProblemResponse
+
+
+/**
+ * It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there
+ * @summary The prescription that one bill was sold with
+ */
+export function useGetBillPrescription<TData = Awaited<ReturnType<typeof getBillPrescription>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillPrescription>>,
+          TError,
+          Awaited<ReturnType<typeof getBillPrescription>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
+/**
+ * It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there
+ * @summary The prescription that one bill was sold with
+ */
+export function useGetBillPrescription<TData = Awaited<ReturnType<typeof getBillPrescription>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillPrescription>>,
+          TError,
+          Awaited<ReturnType<typeof getBillPrescription>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
+/**
+ * It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there
+ * @summary The prescription that one bill was sold with
+ */
+export function useGetBillPrescription<TData = Awaited<ReturnType<typeof getBillPrescription>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> }
+/**
+ * It names a patient. For view-health or open-health-when-needed, and the trace says each time who looked. 404 as in getBill, and also when the bill has none, which is when prescription of getBill is not there
+ * @summary The prescription that one bill was sold with
+ */
+export function useGetBillPrescription<TData = Awaited<ReturnType<typeof getBillPrescription>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillPrescription>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> } {
+
+  const queryOptions = getGetBillPrescriptionQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillPrescription>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

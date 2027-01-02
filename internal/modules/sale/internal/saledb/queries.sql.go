@@ -2989,6 +2989,81 @@ func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams
 	return items, nil
 }
 
+const prescribedBill = `-- name: PrescribedBill :one
+select s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
+from sale.sale s where s.shop_id = $1::bigint and s.id = $2 and ($3::bigint is null or s.seller_id = $3::bigint)
+`
+
+type PrescribedBillParams struct {
+	Shop   int64
+	Sale   int64
+	OnlyOf *int64
+}
+
+type PrescribedBillRow struct {
+	EventID pgtype.UUID
+	Content []byte
+	IsVoid  bool
+}
+
+// only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
+func (q *Queries) PrescribedBill(ctx context.Context, arg PrescribedBillParams) (PrescribedBillRow, error) {
+	row := q.db.QueryRow(ctx, prescribedBill, arg.Shop, arg.Sale, arg.OnlyOf)
+	var i PrescribedBillRow
+	err := row.Scan(&i.EventID, &i.Content, &i.IsVoid)
+	return i, err
+}
+
+const prescriptionsOf = `-- name: PrescriptionsOf :many
+select p.shop_id, p.id, p.bill_event_id, p.device_id, p.staff_id, p.is_readable, p.content_hash, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.is_late, p.created_at, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = $2 order by p.id
+`
+
+type PrescriptionsOfParams struct {
+	Shop int64
+	Bill pgtype.UUID
+}
+
+// All that came for a bill, by the number that its device gave it. It names people: only for readSheet.
+func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]SaleSalePrescription, error) {
+	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bill)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SaleSalePrescription
+	for rows.Next() {
+		var i SaleSalePrescription
+		if err := rows.Scan(
+			&i.ShopID,
+			&i.ID,
+			&i.BillEventID,
+			&i.DeviceID,
+			&i.StaffID,
+			&i.IsReadable,
+			&i.ContentHash,
+			&i.Lines,
+			&i.PatientName,
+			&i.PatientYears,
+			&i.PatientMonths,
+			&i.PatientAddress,
+			&i.PrescriberName,
+			&i.PrescriberProfession,
+			&i.PrescriberPlace,
+			&i.PrescriptionNo,
+			&i.IsLate,
+			&i.CreatedAt,
+			&i.SealSalt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const printedLabelsOf = `-- name: PrintedLabelsOf :many
 select l.shop_id, l.id, l.print, l.line, l.copies, l.is_reprint, l.drug, l.generic, l.strength, l.quantity, l.used_for, l.dose, l.frequency, l.meal, l.warning, l.edited, l.label_code, l.label_release, l.is_checked, b.product_id from sale.label_print p join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
   left join sale.sale s on s.shop_id = p.shop_id and s.event_id = p.bill_event_id left join sale.sale_line b on b.shop_id = s.shop_id and b.sale_id = s.id and b.position = l.line
