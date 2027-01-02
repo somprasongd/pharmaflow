@@ -122,7 +122,7 @@ test('CUS-03/S18 CUS-03/S19 the two stand next to each other, and the main one c
   expect([confirms(), find('[role=dialog] h2').textContent, box().includes('รวมแล้ว'), box().includes('แฟ้มที่เปิดรวมอยู่กับแฟ้มนี้แล้ว')]).toEqual([['1 into 2'], 'ลูกค้าสมมติ ข', true, true])
 })
 
-test('CUS-03/S18 CUS-03/S19 CUS-03/S29 what nobody knows is no difference, and a file with others in it is the main one', async () => {
+test('CUS-03/S18 CUS-03/S19 CUS-03/S29 CUS-03/S32 what nobody knows is no difference, and a file with others in it is the main one', async () => {
   join(2, 3)
   await open(toMerge)
   await search('ลูกค้าสมมติ ข')
@@ -212,12 +212,12 @@ test.each([
 })
 
 test.each<[string, () => void, string[]]>([
-  ['the other one is merged', () => join(2, 3), [`“ลูกค้าสมมติ ข” ${gone}`, 'กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม']],
+  ['the other one is merged', () => join(2, 3), [`แฟ้มที่เลือก “ลูกค้าสมมติ ข” ${gone}`, 'กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม']],
   ['the open one is merged', () => join(1, 3), [`แฟ้มที่เปิดอยู่${gone}`, 'ไปดูแฟ้มหลักของแฟ้มนี้ก่อน']],
   ['both have others', () => { files.push({ ...files[2]!, key: key(4) }); join(3, 1); join(4, 2) }, ['มีแฟ้มอื่นรวมอยู่ทั้งคู่', 'แยกทุกแฟ้มออกจากอีกแฟ้มก่อน']],
   ['same_customer', () => { replies.merge = [{ status: 409, code: 'same_customer' }] }, ['เป็นแฟ้มเดียวกัน', 'เลือกอีกแฟ้ม']],
   ['customer_not_found', () => { replies.merge = [{ status: 404, code: 'customer_not_found' }] }, ['ไม่พบแฟ้มใดแฟ้มหนึ่งแล้ว', 'ค้นใหม่']],
-])('CUS-03/S22 %s: why, and what to do', async (_, happens, words) => {
+])('CUS-03/S22 CUS-03/S32 %s: why, and what to do', async (_, happens, words) => {
   await pick()
   happens()
   await push(confirm)

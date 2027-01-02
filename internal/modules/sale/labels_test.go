@@ -234,6 +234,27 @@ func TestLabelsOfABillThatFailedFirst(t *testing.T) {
 	equal(t, "LBL-04/S21 said once", seen(4), "[bill_other][bill_other]<nil>")
 }
 
+// A server from before a bill said whom it is for put all of it aside for people, and took it as a bill without that when it came again.
+func TestLabelsOfABillFromBeforeAnUpdate(t *testing.T) {
+	s, one := withBill(t), sample(t)
+	said := `"customer":"` + patient + `","buyerCustomer":"` + buyer + `",`
+	for i, is := range []struct{ what, from, to, why string }{
+		{"the same bill", "", "", ""}, {"of another total", `"total":`, `"total":1`, BillOther}, {"for somebody else", patient, buyer, BillOther}, {"for nobody", said, "", BillOther},
+	} {
+		n := 4 + i
+		text := saying(bill(n, pieces(1, 1), pieces(2, 1)), said)
+		s.run(t, fmt.Sprintf("insert into sale.sale_sent (shop_id, device_id, device_seq, event_id, why, body) values (1, 1, %d, '%s', 'failed', convert_to('%s', 'UTF8'))", n, event(n), strings.Replace(text, is.from, is.to, 1)))
+		if got := s.send(t, 1, event(n), fmt.Sprint(n), strings.Replace(text, said, "", 1)); !strings.HasPrefix(got, `{"result":"recorded"`) {
+			t.Fatal(got)
+		}
+		s.run(t, fmt.Sprintf("alter table sale.sale_sent disable trigger keep; update sale.sale_sent set why = 'unknown_fields', body = convert_to('%s', 'UTF8') where event_id = '%s' and why is null; alter table sale.sale_sent enable trigger keep", text, event(n)))
+		equal(t, "LBL-04/S62 both are there, "+is.what, s.rows(t, "select string_agg(why, ' ' order by id) from sale.sale_sent where event_id = '"+event(n)+"'"), "failed unknown_fields")
+		equal(t, "LBL-04/S62 "+is.what, s.prints(t, till, "", asPrint(t, one, 700+n, n))+" "+s.rows(t, onlyChecks), "ok 1:"+is.why)
+		got, err := s.labelsOf(t, manager, s.numbered(t, 1, n))
+		equal(t, "LBL-04/S62 when they are opened, "+is.what, fmt.Sprint(got.Prints[0].Checks, err), "["+is.why+"] <nil>")
+	}
+}
+
 func TestWhoSeesForWhomALabelWas(t *testing.T) {
 	s, one := withBill(t), sample(t)
 	const person = `{"name":"สมมติ ผู้รับยา","years":5,"months":6}`

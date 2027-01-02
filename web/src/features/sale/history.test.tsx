@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { act, type ComponentProps } from 'react'
+import { act, useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { setAnswer } from '@/local/cart'
+import { setAnswer, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { codesOf, lookIn } from '@/local/drug-data'
 import { drugSet, made } from '@/local/drug-sample'
@@ -15,9 +15,11 @@ import { openStore } from '@/local/store'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
 import { cartOf, shopWith, thing as ware } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
+import { HistoryDialog } from './history-dialog'
 import { finderOf, partsOf } from './history-words'
 import { SalePage } from './sale-page'
 import { broughtBack } from './till-words'
+import type { Sale } from './use-sale'
 
 // Every name, drug and disease is made up (samples/sale.tsx, local/drug-sample.ts). 10 has the ingredient 1, of 21 not all is known, and of 22 nothing.
 const data = drugSet().data!
@@ -573,7 +575,7 @@ test('POS-05/S25 answers from before somebody else was chosen are said to be so,
   expect([isTold(), said()[1], (bills.of(till) as OpenBill).cart.isForAnother]).toEqual([false, none, false])
 })
 
-const name = async (its: string) => { const at = field('ชื่อผู้รับยา')!; at.focus(); await choose(at, its); await act(async () => at.blur()) }
+const name = async (its: string) => { const at = field('ชื่อผู้รับยา')!; await act(async () => at.focus()); await choose(at, its); await act(async () => at.blur()) }
 test.each([['who takes it', () => say('ใครใช้ยา', 'ซื้อให้คนอื่น')], ['the name', () => name('สองสมมติ')]])('POS-05/S28 %s changes after an answer was taken away: what the one before had does not come back with “มี”', async (_, change) => {
   await mount(page())
   await scan(codeOf(10))
@@ -590,6 +592,49 @@ test.each([['who takes it', () => say('ใครใช้ยา', 'ซื้อ�
   await say('แพ้ยา', 'มี')
   expect([parts(), isTold()]).toEqual([[], false])
 })
+
+/** The dialog with a cart of its own. */
+function Alone({ start }: { start: Cart }) {
+  const [cart, setCart] = useState(start)
+  const around = shopWith({ person: 1 })
+  const sale = { cart, around, run: (_: string, command: Parameters<Sale['run']>[1]) => setCart((now) => command(now, around).cart), result: { ...checkCart(cart, around), isSeller: true }, warn: () => {} } as unknown as Sale
+  return <HistoryDialog sale={sale} drugs={null} onAnew={() => {}} focusAfter={() => null} onClose={() => {}} />
+}
+const presses = {
+  มี: () => say('แพ้ยา', 'มี'), [none]: () => say('แพ้ยา', none), 'for another': () => say('ใครใช้ยา', 'ซื้อให้คนอื่น'), 'for themselves': () => say('ใครใช้ยา', 'คนที่มาซื้อ'),
+  'one name': () => name('หนึ่งสมมติ'), 'another name': () => name('สองสมมติ'), anew: async () => { const its = anew(); if (its) await click(its) },
+}
+const who = () => `${group('ใครใช้ยา').querySelector('[aria-checked=true]')!.textContent} ${field('ชื่อผู้รับยา')!.value}`
+test('POS-04/S55 after all of these in any order “มี” brings back only what was said of whoever takes it now, or the dialog warns', async () => {
+  const around = shopWith({ person: 1 })
+  const start = setAnswer(cartOf(around, [[1, 1]]), around, 'allergies', { is: 'yes', these: [{ text: 'แพ้สมมติ' }] }).cart
+  const show = await mount(null)
+  const [wrong, same, all]: [string[], string[], string[][]] = [[], [], [[]]]
+  for (const way of all) {
+    await show(<Alone key={way.join()} start={start} />)
+    /** Of whom it was said, also once they get their first name. null: they are not in the bill any more. */
+    let [one, isOne]: [string | null, boolean] = [who(), true]
+    let isIdle = false
+    for (const what of way as (keyof typeof presses)[]) {
+      const [before, was] = [who(), box()!.innerHTML]
+      await presses[what]()
+      isIdle = box()!.innerHTML === was
+      const now = who()
+      // Whoever buys for somebody else stays when they have a name (POS-04/S43).
+      if (what === 'anew' && !isIdle && (isOne || one?.endsWith(' ') || now.startsWith('คนที่มาซื้อ'))) one = null
+      else if (isOne && before.endsWith(' ') && now.startsWith(before)) one = now
+      isOne = one === now
+    }
+    if (isIdle || way.at(-1) === 'มี') continue // the same as without it
+    if (way.length < 3) all.push(...Object.keys(presses).map((what) => [...way, what]))
+    await presses['มี']()
+    if (parts().length && !isOne && !isTold()) wrong.push(way.join(' > '))
+    if (parts().length && isOne) same.push(way.join(' > '))
+  }
+  expect(wrong).toEqual([])
+  expect(same).toEqual(expect.arrayContaining([none, `${none} > one name`, `one name > ${none}`, `for another > ${none} > for themselves`]))
+  expect(all.length).toBeGreaterThan(150)
+}, 60_000)
 
 test.each([['slow', 60, true], ['without Enter', 5, false]])('POS-05/S26 a scanner that is %s leaves no answer and changes none, and the field says so', async (_, after, hasEnter) => {
   const bills = openBills()
