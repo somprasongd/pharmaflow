@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/customer/internal/customerapi"
@@ -230,6 +231,13 @@ func (s *Service) find(ctx context.Context, who db.Actor, typed string) (out cus
 		if row.FoundMerged {
 			one.FoundAs = &row.FoundName
 		}
+		if len(row.MergedKeys) > 0 {
+			keys := make([]uuid.UUID, len(row.MergedKeys))
+			for i, key := range row.MergedKeys {
+				keys[i] = key.Bytes
+			}
+			one.MergedKeys = &keys
+		}
 		out.Customers = append(out.Customers, one)
 	}
 	return out, nil
@@ -266,7 +274,12 @@ func (s *Service) open(ctx context.Context, who db.Actor, key pgtype.UUID) (out 
 }
 
 // InShort is who a customer is: what a till keeps to find one without the server. Nothing about health may be added here (docs/design/06 section 2).
-type InShort = customerdb.CustomersForDeviceRow
+type InShort struct {
+	Key   pgtype.UUID
+	Name  string
+	Phone *string
+	Files []InShort // those that were merged into this one, to find it by them
+}
 
 // Came is when a customer was last in the shop.
 type Came struct {
@@ -274,13 +287,23 @@ type Came struct {
 	At  pgtype.Timestamptz
 }
 
-// ForDevice gives those of came that have a file here, and who was added in the shop of r since then. When there are more than most, those who were here last.
+// ForDevice gives those of came that have a file here, and who was added in the shop of r since then, each once by the main file. When there are more than most, those who were here last.
 func ForDevice(ctx context.Context, r db.Reader, came []Came, since time.Time, most int32) ([]InShort, error) {
 	ask := customerdb.CustomersForDeviceParams{Shop: r.Actor().Shop, Keys: make([]pgtype.UUID, len(came)), Times: make([]pgtype.Timestamptz, len(came)), Since: pgtype.Timestamptz{Time: since, Valid: true}, Most: most}
 	for i, one := range came {
 		ask.Keys[i], ask.Times[i] = one.Key, one.At
 	}
-	return customerdb.New(r).CustomersForDevice(ctx, ask)
+	rows, err := customerdb.New(r).CustomersForDevice(ctx, ask)
+	all := make([]InShort, 0, len(rows))
+	for _, row := range rows {
+		one := InShort{Key: row.Key, Name: row.Name, Phone: row.Phone}
+		if last := len(all) - 1; row.IsMerged { // after its main one
+			all[last].Files = append(all[last].Files, one)
+		} else {
+			all = append(all, one)
+		}
+	}
+	return all, err
 }
 
 // fileOf is the file with what was in it before, those that were merged into it, also their numbers, and the names of who did that.

@@ -132,7 +132,10 @@ type CustomerInList struct {
 	// FoundAs The name of a file that was merged into this one and is like what was asked, when this one is not. Say so
 	FoundAs *string            `json:"foundAs,omitempty"`
 	Key     openapi_types.UUID `json:"key"`
-	Name    string             `json:"name"`
+
+	// MergedKeys The keys of all files that were merged into this one: a till may know one of them still as another customer. Missing: none
+	MergedKeys *[]openapi_types.UUID `json:"mergedKeys,omitempty"`
+	Name       string                `json:"name"`
 
 	// PhoneEnd The last 4 digits. Null: not known
 	PhoneEnd *string `json:"phoneEnd"`

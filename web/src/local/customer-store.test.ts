@@ -197,3 +197,24 @@ test('CUS-02/S65 this browser becomes another device while they are kept: nobody
   await moves
   expect(await store.count()).toBe(0)
 })
+
+const family = { ...one(1, 'สมชาย สมมติ', '0800000001'), files: [one(4, 'ชายเก่า สมมติ', '0800000044'), one(5, 'คนเก่า สมมติ')] }
+test.each([
+  ['ชายเก่า', 'ชายเก่า สมมติ'], ['080-000-0044', 'ชายเก่า สมมติ'], ['0044', 'ชายเก่า สมมติ'], ['คนเก่า', 'คนเก่า สมมติ'], ['เก่า', 'ชายเก่า สมมติ'], ['สมชาย', undefined], ['ชาย', undefined], ['0001', undefined],
+])('CUS-02/S72 %s finds the main file once, and says by which file: %s', async (typed, foundAs) => {
+  const store = await filled()
+  await store.keep(sent({ version: 'v2', customers: [family] }))
+  expect(await store.customers.find(here, sees, typed)).toEqual({ is: 'searched', asOf: start, isMore: false, customers: [{ key: 'k1', name: 'สมชาย สมมติ', phoneEnd: '0001', ...(foundAs && { foundAs }) }] })
+})
+test('CUS-02/S73 CUS-02/S74 files that are wrong are not kept, and the others go with the list: not for who may not see them, not after 30 days and not for another device', async () => {
+  const store = await filled()
+  expect(await store.keep(sent({ version: 'v2', customers: [{ ...family, files: [one(4, 'ก', '12')] }] }))).toEqual({ is: 'refused', because: 'wrong', where: '.customers.0.files.0.phone' })
+  const left = async () => JSON.stringify(await store.db.table('customers').toArray()).includes('ชายเก่า')
+  for (const go of [async () => { at(keptFor); await store.customers.tidy() }, () => store.belongTo({ ...here, deviceId: 8 })]) {
+    at(0)
+    await store.keep(sent({ version: 'v2', customers: [family] }))
+    expect([await store.customers.find(here, ['sell'], 'ชายเก่า'), await left()]).toEqual([{ is: 'no_right' }, true])
+    await go()
+    expect([await store.names('ชายเก่า'), await left()]).toEqual([noList, false])
+  }
+})

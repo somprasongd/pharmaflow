@@ -63,16 +63,21 @@ with found as (
     when sqlc.arg(ending)::text <> '' then right(c.phone, 4) = sqlc.arg(ending)::text
     else not exists (select from unnest(sqlc.arg(words)::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
   order by 1, m.id nulls first)
-select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name from found f join customer.customer c on c.id = f.main_id
+select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name,
+  array(select o.key from customer.customer_merge m join customer.customer o on o.id = m.customer_id where m.into_id = c.id and m.undone_at is null order by m.id)::uuid[] as merged_keys
+from found f join customer.customer c on c.id = f.main_id
 order by lower(c.name), c.id limit sqlc.arg(most)::integer;
 
 -- name: CustomersForDevice :many
--- Those of keys, of which each was last in this shop at the same place of times, and who was added in this shop since then. Who was here last comes first.
-select c.key, c.name, c.phone from customer.customer c
-left join (select unnest(sqlc.arg(keys)::uuid[]) as key, unnest(sqlc.arg(times)::timestamptz[]) as at) b on b.key = c.key
-cross join lateral (select case when c.created_shop_id = sqlc.arg(shop)::bigint and c.created_at >= sqlc.arg(since)::timestamptz then c.created_at end as at) a
-where b.at is not null or a.at is not null
-order by greatest(a.at, b.at) desc, c.id desc limit sqlc.arg(most)::integer;
+-- Those of keys, of which each was last in this shop at the same place of times, and who was added in this shop since then, each with all files that count as theirs: the main one, then
+-- the others. most: of people, those who were here last with any of their files.
+with file as (
+  select c.key, c.name, c.phone, coalesce(m.into_id, c.id) as main_id, m.id as merge_id, greatest(b.at, case when c.created_shop_id = sqlc.arg(shop)::bigint and c.created_at >= sqlc.arg(since)::timestamptz then c.created_at end) as at
+  from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null
+  left join (select unnest(sqlc.arg(keys)::uuid[]) as key, unnest(sqlc.arg(times)::timestamptz[]) as at) b on b.key = c.key),
+person as (select f.main_id from file f group by f.main_id having max(f.at) is not null order by max(f.at) desc, f.main_id desc limit sqlc.arg(most)::integer)
+select f.key, f.name, f.phone, (f.merge_id is not null)::boolean as is_merged from file f join person p on p.main_id = f.main_id
+order by f.main_id, f.merge_id nulls first;
 
 -- name: LogHealthOpened :exec
 -- Before the rows are read, for every file. PostgreSQL adds who, when, where and on which device.

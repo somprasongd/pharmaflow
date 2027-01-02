@@ -26,13 +26,14 @@ const topics: [topic: string, its: (one: ComparedCustomer) => string, isOfPerson
   ['บิลที่คุณดูได้', ({ bills }) => count(bills, 'ใบ')],
   ['แฟ้มที่รวมอยู่แล้ว', ({ files }) => (files ? count(files, 'แฟ้ม') : 'ไม่มี')],
 ]
-/** What is not as somebody saw it. */
-function changesIn(before: Seen, now: Seen) {
+/** What is not as somebody saw it. Two files of one customer often have the same name, so it says which one. own: the one that is open. */
+function changesIn(before: Seen, now: Seen, own: string) {
+  const called = (key: string, name: string | undefined) => `${key === own ? 'แฟ้มที่เปิดอยู่' : 'แฟ้มที่เลือก'} “${name}”`
   const lines = Object.entries(before.of).flatMap(([key, was]) => topics.flatMap(([topic, its]) => {
     const is = now.of[key]
-    return is && its(was) !== its(is) ? [`${topic}ของ “${was.name}”: เดิม ${its(was)} ตอนนี้ ${its(is)}`] : []
+    return is && its(was) !== its(is) ? [`${topic}ของ${called(key, was.name)}: เดิม ${its(was)} ตอนนี้ ${its(is)}`] : []
   }))
-  if (before.mainKey !== now.mainKey) lines.push(`แฟ้มหลักเปลี่ยนเป็น “${now.of[now.mainKey]?.name}” เพราะมีแฟ้มอื่นรวมอยู่`)
+  if (before.mainKey !== now.mainKey) lines.push(`แฟ้มหลักเปลี่ยนเป็น${called(now.mainKey, now.of[now.mainKey]?.name)} เพราะมีแฟ้มอื่นรวมอยู่`)
   return lines.length > 0 ? lines : ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']
 }
 
@@ -90,7 +91,7 @@ export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred 
     if (mark && file && into) {
       const now = { seen: mark, mainKey, of: { [key]: file, [mainKey]: into } }
       setSeen(now)
-      return confirmed && setTold({ kind: 'block', title: 'ข้อมูลเปลี่ยนระหว่างที่ดู ครั้งนี้จึงยังไม่ได้รวม', lines: [...changesIn(confirmed, now), 'ดูค่าตอนนี้ด้านบนอีกครั้ง ถ้ายังเป็นคนเดียวกันแน่ ให้กดรวมใหม่'] })
+      return confirmed && setTold({ kind: 'block', title: 'ข้อมูลเปลี่ยนระหว่างที่ดู ครั้งนี้จึงยังไม่ได้รวม', lines: [...changesIn(confirmed, now, of.key), 'ดูค่าตอนนี้ด้านบนอีกครั้ง ถ้ายังเป็นคนเดียวกันแน่ ให้กดรวมใหม่'] })
     }
     if (isDone || problem.code === 'merged' || problem.code === 'main_merged') {
       // The server does not say with which one. The file that is open does, and it may be the other of these two.

@@ -58,34 +58,38 @@ func (q *Queries) CountMergeSteps(ctx context.Context, ids []int64) (int64, erro
 }
 
 const customersForDevice = `-- name: CustomersForDevice :many
-select c.key, c.name, c.phone from customer.customer c
-left join (select unnest($1::uuid[]) as key, unnest($2::timestamptz[]) as at) b on b.key = c.key
-cross join lateral (select case when c.created_shop_id = $3::bigint and c.created_at >= $4::timestamptz then c.created_at end as at) a
-where b.at is not null or a.at is not null
-order by greatest(a.at, b.at) desc, c.id desc limit $5::integer
+with file as (
+  select c.key, c.name, c.phone, coalesce(m.into_id, c.id) as main_id, m.id as merge_id, greatest(b.at, case when c.created_shop_id = $1::bigint and c.created_at >= $2::timestamptz then c.created_at end) as at
+  from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null
+  left join (select unnest($3::uuid[]) as key, unnest($4::timestamptz[]) as at) b on b.key = c.key),
+person as (select f.main_id from file f group by f.main_id having max(f.at) is not null order by max(f.at) desc, f.main_id desc limit $5::integer)
+select f.key, f.name, f.phone, (f.merge_id is not null)::boolean as is_merged from file f join person p on p.main_id = f.main_id
+order by f.main_id, f.merge_id nulls first
 `
 
 type CustomersForDeviceParams struct {
-	Keys  []pgtype.UUID
-	Times []pgtype.Timestamptz
 	Shop  int64
 	Since pgtype.Timestamptz
+	Keys  []pgtype.UUID
+	Times []pgtype.Timestamptz
 	Most  int32
 }
 
 type CustomersForDeviceRow struct {
-	Key   pgtype.UUID
-	Name  string
-	Phone *string
+	Key      pgtype.UUID
+	Name     string
+	Phone    *string
+	IsMerged bool
 }
 
-// Those of keys, of which each was last in this shop at the same place of times, and who was added in this shop since then. Who was here last comes first.
+// Those of keys, of which each was last in this shop at the same place of times, and who was added in this shop since then, each with all files that count as theirs: the main one, then
+// the others. most: of people, those who were here last with any of their files.
 func (q *Queries) CustomersForDevice(ctx context.Context, arg CustomersForDeviceParams) ([]CustomersForDeviceRow, error) {
 	rows, err := q.db.Query(ctx, customersForDevice,
-		arg.Keys,
-		arg.Times,
 		arg.Shop,
 		arg.Since,
+		arg.Keys,
+		arg.Times,
 		arg.Most,
 	)
 	if err != nil {
@@ -95,7 +99,12 @@ func (q *Queries) CustomersForDevice(ctx context.Context, arg CustomersForDevice
 	var items []CustomersForDeviceRow
 	for rows.Next() {
 		var i CustomersForDeviceRow
-		if err := rows.Scan(&i.Key, &i.Name, &i.Phone); err != nil {
+		if err := rows.Scan(
+			&i.Key,
+			&i.Name,
+			&i.Phone,
+			&i.IsMerged,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -114,7 +123,9 @@ with found as (
     when $2::text <> '' then right(c.phone, 4) = $2::text
     else not exists (select from unnest($3::text[]) w where strpos(c.name_key, customer.name_key(w)) = 0) end
   order by 1, m.id nulls first)
-select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name from found f join customer.customer c on c.id = f.main_id
+select c.key, c.name, c.phone, f.is_merged::boolean as found_merged, f.name as found_name,
+  array(select o.key from customer.customer_merge m join customer.customer o on o.id = m.customer_id where m.into_id = c.id and m.undone_at is null order by m.id)::uuid[] as merged_keys
+from found f join customer.customer c on c.id = f.main_id
 order by lower(c.name), c.id limit $4::integer
 `
 
@@ -131,6 +142,7 @@ type FindCustomersRow struct {
 	Phone       *string
 	FoundMerged bool
 	FoundName   string
+	MergedKeys  []pgtype.UUID
 }
 
 // By name. words: each is in the name, whatever its spaces. Instead of those, phones: one of these is the whole phone, or ending: its last 4 digits.
@@ -155,6 +167,7 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 			&i.Phone,
 			&i.FoundMerged,
 			&i.FoundName,
+			&i.MergedKeys,
 		); err != nil {
 			return nil, err
 		}

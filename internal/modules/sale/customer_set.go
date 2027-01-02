@@ -56,6 +56,14 @@ func (s *Service) customers(ctx context.Context, who db.Actor, have *string, mos
 		all := make([]saleapi.CustomerInSet, len(found))
 		for i, one := range found {
 			all[i] = saleapi.CustomerInSet{Key: one.Key.Bytes, Name: one.Name, Phone: one.Phone}
+			if len(one.Files) == 0 {
+				continue
+			}
+			files := make([]saleapi.FileInSet, len(one.Files))
+			for j, f := range one.Files {
+				files[j] = saleapi.FileInSet{Key: f.Key.Bytes, Name: f.Name, Phone: f.Phone}
+			}
+			all[i].Files = &files
 		}
 		if out.Version, err = printOf(all); err == nil && (have == nil || *have != out.Version) {
 			out.Customers = &all

@@ -102,4 +102,34 @@ func TestCustomersForADeviceAsksOnce(t *testing.T) {
 	if all := s.customerSet(t, till, nil, mostCustomers); len(*all.Customers) != 30 || asked.n != few {
 		t.Errorf("CUS-02/S22 %d statements for %d customers, and %d for 1", asked.n, len(*all.Customers), few)
 	}
+	s.run(t, mergeOf(2, 1)+mergeOf(3, 1)+mergeOf(5, 4))
+	asked.n = 0
+	if all := s.customerSet(t, till, nil, mostCustomers); len(*all.Customers) != 27 || asked.n != few {
+		t.Errorf("CUS-02/S70 %d statements with merged files, and %d without", asked.n, few)
+	}
+}
+
+func mergeOf(one, into int) string {
+	return fmt.Sprintf("insert into customer.customer_merge (legal_entity_id, customer_id, into_id, into_version, created_by) select c.legal_entity_id, c.id, m.id, 1, 1 from customer.customer c, customer.customer m where c.key = '%s' and m.key = '%s'; ", customerKey(one), customerKey(into))
+}
+
+func TestMergedCustomersForADevice(t *testing.T) {
+	s := setup(t)
+	s.run(t, "insert into org.shop (legal_entity_id, name) values (1, 'three')")
+	s.run(t, fileOf(1, 1, 3, "3 years")+fileOf(2, 1, 3, "3 years")+fileOf(3, 1, 1, "20 days")+fileOf(4, 1, 1, "1 day")+fileOf(5, 1, 1, "10 days")+fileOf(6, 1, 3, "3 years"))
+	cameAgo(t, s, "2 days", 1, 1, 1, customerKey(1))
+	apart := s.customerSet(t, till, nil, mostCustomers)
+	equal(t, "CUS-02/S71 none is merged", shortly(apart)+fmt.Sprint(strings.Contains(body(apart), "files")), "001 003 004 005false")
+
+	// Only 1 was here and 3 was added here, and both count as 2 by now.
+	s.run(t, mergeOf(1, 2)+mergeOf(3, 2))
+	all := s.customerSet(t, till, &apart.Version, mostCustomers)
+	equal(t, "CUS-02/S70 CUS-02/S71 the main one once", shortly(all), "002 004 005")
+	equal(t, "CUS-02/S70 with its files", body((*all.Customers)[0]), `{"files":[{"key":"`+customerKey(1)+`","name":"ลูกค้าสมมติ 001","phone":"0800000001"},{"key":"`+customerKey(3)+`","name":"ลูกค้าสมมติ 003","phone":"0800000003"}],"key":"`+customerKey(2)+`","name":"ลูกค้าสมมติ 002","phone":"0800000002"}`)
+	equal(t, "CUS-02/S71 the device has it", shortly(s.customerSet(t, till, &all.Version, mostCustomers)), "the same")
+	few := s.customerSet(t, till, nil, 2)
+	equal(t, "CUS-02/S70 no more people than that, by the last time of any file", fmt.Sprint(shortly(few), len(*(*few.Customers)[0].Files)), "002 0042")
+
+	s.run(t, "update customer.customer_merge set undone_at = now(), undone_by = 1")
+	equal(t, "CUS-02/S71 split again", shortly(s.customerSet(t, till, &all.Version, mostCustomers)), "001 003 004 005")
 }

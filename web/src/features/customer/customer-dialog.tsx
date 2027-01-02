@@ -103,7 +103,7 @@ export function CustomerDialog({ id, name, isNew, mayMerge, focusAfter, onChange
         </DialogFooter>
         {editing && <EditCustomer seen={editing} left={left} look={look} onBarred={onBarred} onMerged={(its, isHere) => { setEditing(undefined); setLeft(its); if (!isHere) void look() }} onCancel={(isOld) => void leave(isOld)} onDone={() => void saved(editing)} />}
         {merging && mayDo && <MergeCustomer of={merging} look={look} onBarred={onBarred} onRefused={() => setIsRefused(true)} onCancel={(isOld, isUnsure) => void closeBox(isOld || isUnsure, isUnsure ? 'รวม' : undefined)} onDone={(words, isLooked) => { setMerging(undefined); setSaid(words); if (!isLooked) void look() }} />}
-        {splitting && mayDo && <SplitCustomer {...splitting} onBarred={onBarred} onRefused={() => setIsRefused(true)} onDone={() => { setLeft(undefined); setSaid('แยกแล้ว'); void closeBox(true) }} onOld={(its) => { setTold(its); void closeBox(true) }} onCancel={(isUnsure) => void closeBox(isUnsure, isUnsure ? 'แยก' : undefined)} />}
+        {splitting && mayDo && <SplitCustomer {...splitting} onBarred={onBarred} onRefused={() => setIsRefused(true)} onDone={() => { if (left?.key === splitting.one.key) setLeft(undefined); setSaid('แยกแล้ว'); void closeBox(true) }} onOld={(its) => { setTold(its); void closeBox(true) }} onCancel={(isUnsure) => void closeBox(isUnsure, isUnsure ? 'แยก' : undefined)} />}
       </DialogContent>
     </Dialog>
   )
