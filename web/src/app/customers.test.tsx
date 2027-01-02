@@ -172,6 +172,22 @@ test('CUS-01/S12 a customer without a phone is added with the keyboard, and the 
   expect(asked.some(({ path }) => path === '/api/customers/search')).toBe(false)
 })
 
+test('CUS-02/S78 a phone of a file that was merged is said to be of that one, when somebody is added and when a file is changed', async () => {
+  const found = { status: 200, body: { customers: [{ key: files[0]!.key, name: 'ลูกค้าสมมติ ก', phoneEnd: '0001', foundAs: 'ชื่อเก่าสมมติ' }], isMore: false } }
+  await open()
+  await fill('ลูกค้าสมมติ ค', '0000000009')
+  replies['/api/customers/search'] = [found]
+  await push('เพิ่มลูกค้า')
+  expect(dialog()).toContain('เปิดแฟ้ม ลูกค้าสมมติ ก (พบจากแฟ้ม “ชื่อเก่าสมมติ” ที่รวมอยู่กับแฟ้มนี้)')
+  await read()
+  await push('บันทึกเป็นคนใหม่')
+  await push('แก้ชื่อหรือเบอร์')
+  await choose(field('เบอร์'), '0000000008')
+  replies['/api/customers/search'] = [found]
+  await push('บันทึก')
+  expect(text()).toContain('“ลูกค้าสมมติ ก” (พบจากแฟ้ม “ชื่อเก่าสมมติ” ที่รวมอยู่กับแฟ้มนี้)')
+})
+
 test('CUS-01/S13 a phone that is there already warns, and blocks nothing', async () => {
   await open()
   await fill('ลูกค้าสมมติ ค', '0000000001')

@@ -162,6 +162,17 @@ function withAskedOf(cart: Cart, was: Cart): Cart {
   return { ...cart, askedOf: !isAsked(cart) ? null : isTaker ? taker : isMixed ? 'several' : isBuyer ? buyer : askedOf, ownAnswers: own && { ...own, askedOf: isOf(own.askedOf, buyer) ? buyer : own.askedOf } }
 }
 
+/** Something of who takes the drug that the page keeps beside the cart, such as what stood in a list before a slip. Nothing can be kept without whose it is. */
+export interface Aside<Its> { of: Person; its: Its }
+/** null: what is in the answers now is of another one. */
+export const putAside = <Its>(cart: Cart, its: Its): Aside<Its> | null => (areOfAnother(cart) ? null : { of: takerIn(cart), its })
+/** It, while it is of who takes the drug now: also with the first name or file that they get, and from then on for that one alone. null: somebody else takes it, or the questions began anew (only that gives nothingAsked itself). */
+export function stillAside<Its>(aside: Aside<Its> | null, cart: Cart): Aside<Its> | null {
+  const of = takerIn(cart)
+  if (!aside || cart.answers === nothingAsked || !isOf(aside.of, of)) return null
+  return JSON.stringify(of) === JSON.stringify(aside.of) ? aside : { ...aside, of }
+}
+
 /** Every action goes through here. now: the cart to go on with, without what is too old, or a change would keep it. */
 function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
   if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')

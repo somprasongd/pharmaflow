@@ -206,6 +206,28 @@ test.each([
   await store.keep(sent({ version: 'v2', customers: [family] }))
   expect(await store.customers.find(here, sees, typed)).toEqual({ is: 'searched', asOf: start, isMore: false, customers: [{ key: 'k1', name: 'สมชาย สมมติ', phoneEnd: '0001', ...(foundAs && { foundAs }) }] })
 })
+test('CUS-02/S77 what an older page kept has no files, so all of them are asked for at once and not only after a while, and are searched until then', async () => {
+  const store = await filled()
+  await store.db.table('customers').update('list', { hasFiles: undefined })
+  expect([await store.customers.asking(), await store.names('สมมติ')]).toMatchObject([{ version: null }, 'k3 k1'])
+  // None of these has a file in it, and nothing says so but that this page kept them.
+  expect([await store.keep(sent()), await store.customers.asking()]).toEqual([saved, null])
+  at(spacing)
+  expect(await store.customers.asking()).toMatchObject({ version: 'v1' })
+})
+test('CUS-02/S79 a phone that could not be compared, as nothing here can be read, is kept and it is said', async () => {
+  const store = await filled()
+  const added = async (name: string) => (await store.customers.add(here, sees, { name, phone: '', by: 1, at: start }) as { key: string }).key
+  const keys = [await added('คนใหม่ สมมติ'), await added('ไม่มีเบอร์ สมมติ')]
+  await store.db.table('newCustomers').toCollection().modify({ state: 'refused' })
+  const { get } = IDBObjectStore.prototype
+  let fails = 1
+  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'sale' && fails-- > 0) throw new DOMException('', 'UnknownError'); return get.apply(this, its) })
+  expect([await store.customers.fix(sees, keys[0]!, 'คนใหม่ สมมติ', '0800000001', false), fails]).toEqual([{ is: 'not_compared' }, expect.any(Number)])
+  expect(fails).toBeLessThan(1)
+  fails = 1
+  expect(await store.customers.fix(sees, keys[1]!, 'ไม่มีเบอร์ สมมติ', '', false)).not.toEqual({ is: 'not_compared' })
+})
 test('CUS-02/S73 CUS-02/S74 files that are wrong are not kept, and the others go with the list: not for who may not see them, not after 30 days and not for another device', async () => {
   const store = await filled()
   expect(await store.keep(sent({ version: 'v2', customers: [{ ...family, files: [one(4, 'ก', '12')] }] }))).toEqual({ is: 'refused', because: 'wrong', where: '.customers.0.files.0.phone' })

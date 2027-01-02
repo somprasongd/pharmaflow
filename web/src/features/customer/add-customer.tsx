@@ -12,6 +12,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { isWhole } from '@/local/phone'
+import { byFile } from './edit-customer'
 
 type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; /** They may not see customers any more. */ onBarred: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
 type Message = { kind: 'block' | 'unknown'; title: string; text: string | undefined }
@@ -98,7 +99,7 @@ export function AddCustomer({ focusAfter, onCancel, onBarred, onOpen }: AddCusto
             <div ref={notice} tabIndex={-1} className="flex flex-col gap-3 rounded-md empty:hidden">
               {same && (
                 <Notice kind="warn" title={`มีแฟ้มที่ใช้เบอร์นี้แล้ว ${same.isMore ? 'มากกว่า ' : ''}${same.customers.length} ราย`}
-                  actions={same.customers.map((each) => <Button key={each.key} variant="outline" busy={busy} className="h-auto! min-h-control max-w-full shrink! py-1.5 text-left wrap-anywhere whitespace-normal!" onClick={() => leave(() => onOpen(each, false))}>เปิดแฟ้ม {each.name}</Button>)}>
+                  actions={same.customers.map((each) => <Button key={each.key} variant="outline" busy={busy} className="h-auto! min-h-control max-w-full shrink! py-1.5 text-left wrap-anywhere whitespace-normal!" onClick={() => leave(() => onOpen(each, false))}>เปิดแฟ้ม {byFile(each)}</Button>)}>
                   ถ้าเป็นคนเดียวกันให้เปิดแฟ้มเดิม ถ้าเป็นคนละคน เช่น คนในบ้านใช้เบอร์เดียวกัน กด “บันทึกเป็นคนใหม่” ได้
                 </Notice>
               )}
