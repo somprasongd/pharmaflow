@@ -92,8 +92,8 @@ function useFound(customers: Customers, typed: string) {
   return { rows, words: words(), again: why ? again : undefined }
 }
 
-const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
-  <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onClick={onPick}>
+const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onHold, onPick }: { customer: FoundCustomer; isBusy?: boolean; onHold?: () => void; onPick: () => void }) => (
+  <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onPointerDown={onHold} onClick={onPick}>
     <span className="min-w-0 wrap-anywhere">{name}{foundAs && <span className="block text-sm font-normal">พบจากแฟ้ม “{foundAs}” ที่รวมอยู่กับแฟ้มนี้</span>}</span>{phoneEnd && <span className="shrink-0 text-sm font-normal">เบอร์ลงท้าย {phoneEnd}</span>}
   </Button>
 )
@@ -117,12 +117,23 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
   const [adding, setAdding] = useState<{ name: string; phone: string }>()
   /** Somebody comes back from adding one. */
   const [isBack, setBack] = useState(false)
-  const { rows, words, again } = useFound(customers, adding ? '' : typed)
+  const found = useFound(customers, adding ? '' : typed)
+  /** What is shown while somebody presses on it, so that no row moves, goes or grows under the hand when the server answers. */
+  const [held, setHeld] = useState<typeof found & { typed: string }>()
+  const { rows, words, again } = held?.typed === typed ? held : found
+  function hold() {
+    const [mine, over] = [{ rows, words, again, typed }, new AbortController()]
+    setHeld(mine)
+    // The click comes after it, on a touch screen a little later. Another press may hold them anew by then.
+    const release = (after: number) => setTimeout(() => { over.abort(); setHeld((now) => (now === mine ? undefined : now)) }, after)
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => release(300), { signal: over.signal })
+    release(2_000) // a browser may never say that it is over
+  }
   function onKeyDown(event: KeyboardEvent) {
     // That of a scanner was stopped before it came here (useScanGuard).
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.isDefaultPrevented()) return
     event.preventDefault()
-    if (rows.length === 1) onChoose(rows[0]!)
+    if (found.rows.length === 1) onChoose(found.rows[0]!)
   }
   const text = typed.trim()
   const isName = !!text && !isPhone(text) && !isOfScanner(text) && !isTooLong(text)
@@ -150,7 +161,7 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
               {/* As high with and without them, so that none moves under a hand when the server answers. */}
               <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0">
                 <p role="status" className="text-sm text-muted-foreground">{words}</p>
-                <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onPick={() => onChoose(each)} /></li>)}</ul>
+                <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onHold={hold} onPick={() => onChoose(each)} /></li>)}</ul>
                 {/* Below them, so that none moves. It goes with the press, and the focus with it. */}
                 {again && <Button size="sm" variant="outline" className="self-start" onClick={({ currentTarget }) => { currentTarget.closest('[role=dialog]')!.querySelector<HTMLElement>('input[autocomplete=off]')!.focus(); again() }}>ถามเซิร์ฟเวอร์อีกครั้ง</Button>}
               </div>

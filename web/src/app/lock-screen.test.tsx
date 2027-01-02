@@ -4,10 +4,13 @@ import { Dexie } from 'dexie'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import api from '../../../api/openapi.yaml?raw'
+import labels from '../../../test/cases/printed-labels.json'
 import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
 import { noBuckets, sampleBuckets } from '@/local/bucket-sample'
 import { drugSet, made } from '@/local/drug-sample'
+import { withPrints, type Print } from '@/local/label-print'
 import { saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
@@ -42,6 +45,7 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (server.sellsDrugs && path.startsWith('/api/sale-set/drugs')) return { status: 200, body: drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), ...Object.entries(regulated).map(([id, nameEn]) => made(Number(id), { nameEn }))], products: [1, 10, 11].map((id) => ({ id, ingredientsKnown: id === 1 ? 'none' : 'complete', ingredientIds: id === 1 ? [] : [1], area: id === 1 ? null : 'systemic', isChecked: true })) } }) }
   if (server.hasPicture && path === '/api/sale-set') return { status: 200, body: { ...setOf([{ ...thing(1, 'Demo Alpha (สมมติ)'), pictureId: 70 }], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
   if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)', { labelKey: null })], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
+  if (path === '/api/label-prints') return { status: 200, body: { results: (body as { prints: string[] }).prints.map(() => 'ok') } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
   return path.startsWith('/api/sale-set') ? { status: 422, body: {} } : session ? { status: 200, body: [] } : refuse('locked')
@@ -142,6 +146,47 @@ test('CUS-02/S48 whoever unlocked without the server still has the customers go 
   await net(true)
   await shows(() => expect(server.asked.map(({ path }) => path)).toContain('/api/customers/from-till'))
   expect(button(`บัญชีของ ${names[2]!}`)).toBeTruthy()
+})
+test('LBL-04/S60 whoever unlocked without the server still has the labels go that were printed, once it is back', async () => {
+  await offline()
+  await push('รับช่วงบิลนี้มาขายต่อ')
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  const [bill] = await db().table<KeptBill>('bills').toArray()
+  const { isBeforeSale, labels: all, staffId, shopName, shopAddress, shopPhone, day: printedOn, pharmacist, person: taker } = labels.print
+  await withPrints(async (prints) => {
+    const ids = await prints.keep(till, { bill: bill!.id, at: Date.now(), isBeforeSale, sheet: { staffId, epoch: 'a', setAt: new Date().toISOString(), shopName, shopAddress, shopPhone, day: printedOn, pharmacist, person: taker }, labels: all as unknown as Print['labels'] })
+    await prints.release(ids as string[])
+  })
+  const isSent = async () => (await db().table<{ isSent?: true }>('printed').toArray()).map((row) => !!row.isSent)
+  expect(await isSent()).toEqual([false])
+  server.noLock = true // the server thinks that the first one is still here
+  await net(true)
+  await shows(async () => expect(await isSent()).toEqual([true]))
+  expect([server.session, !!button(`บัญชีของ ${names[2]!}`), text().includes('ต้องใส่ PIN กับเซิร์ฟเวอร์')]).toEqual([1, true, false])
+})
+/** All that this program asks for by its own code, and not by a press on a page: what src/local asks for, and elsewhere what the server takes from a device whoever is there. */
+function asked() {
+  const all = new Map(api.split(/^ {2}(?=\/api\/)/m).slice(1).flatMap((part) => part.split(/^ {4}(?=(?:get|post|put|patch|delete):$)/m).slice(1).map((its) => {
+    const word = (field: string) => new RegExp(`^ {6}${field}: (\\S+)$`, 'm').exec(its)![1]!
+    return [word('operationId'), { path: part.split(':', 1)[0]!, method: its.split(':', 1)[0]!.toUpperCase(), right: word('x-permission') }] as const
+  })))
+  const files = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.*', '!/src/api/**'], { query: '?raw', import: 'default', eager: true })).map(([file, its]) => ({ isLocal: file.startsWith('/src/local/'), its }))
+  expect(files.filter(({ isLocal, its }) => isLocal && /['"`]\/api\//.test(its))).toEqual([]) // it would not be seen here
+  const found = files.flatMap(({ isLocal, its }) => [...its.matchAll(/^import \{([^}]+)\} from '@\/api\/(?!api\.gen)/gm)].flatMap(([, some]) => some!.split(',').map((each) => each.trim().replace(/^get([A-Z]\w*)Url$/, (_, op: string) => op[0]!.toLowerCase() + op.slice(1)))).filter((op) => op && (isLocal || all.get(op)?.right === 'device')))
+  return [...new Set(found)].toSorted().map((op) => ({ op, ...all.get(op)! }))
+}
+test('LBL-04/S61 all that this device sends by itself goes while nobody gave the server a PIN, and nothing in the name of a person', async () => {
+  await offline()
+  server.noLock = true
+  await net(true)
+  const held: string[] = []
+  for (const { op, path, method } of asked()) {
+    const its = await act(() => fetch(path.replaceAll(/\{\w+\}/g, '1'), { method, ...(method !== 'GET' && { body: '{"events":[],"prints":[]}' }) }))
+    if (its.status === 401 && (await its.text()).includes('ต้องใส่ PIN กับเซิร์ฟเวอร์ก่อน')) held.push(op)
+  }
+  // One that is new comes here only when somebody presses for it, or when it is done in the name of who unlocked. Anything else has to be in ofDevice (gate.tsx).
+  expect(held).toEqual(['copyCentralItems', 'findCentralItems', 'getFile', 'getOfflineUnlock', 'issuePinCode', 'liftPinPause', 'listProductPrices', 'returnGoods', 'setPin', 'setProductPrice', 'signOutDevice'])
 })
 const isPicture = (path: unknown) => String(path).startsWith('/api/files/')
 test('OFF-01/S412 whoever unlocked without the server loads no picture, also when it is back', async () => {

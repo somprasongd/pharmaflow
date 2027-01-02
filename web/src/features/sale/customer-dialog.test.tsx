@@ -108,6 +108,61 @@ test('POS-04/S50 POS-04/S51 POS-04/S52 two that the server knows as one become o
   expect([sale.cart.customer, sale.cart.receiver, sale.result.bill.customer]).toEqual([{ key: two.key, name: two.name }, two.name, two.key])
 })
 
+test('POS-04/S52 a bill for a file that was merged since is paid as any other, and nothing warns', async () => {
+  const onPay = vi.fn(async () => 'back' as const)
+  await page({ onPay })
+  await pick(one)
+  const before = text()
+  device.find.mockResolvedValue(here({ ...two, foundAs: one.name }))
+  await press('F8')
+  await look('หนึ่ง', [`${two.name}พบจากแฟ้ม “${one.name}” ที่รวมอยู่กับแฟ้มนี้`])
+  await press('Escape')
+  await shows(() => expect(text()).toBe(before))
+  await press('F4')
+  expect([onPay.mock.calls.length, sale.result.bill.customer]).toEqual([1, one.key])
+})
+
+test('POS-04/S56 no row moves, goes or grows while somebody presses one and the server answers, and it is the one that they get', async () => {
+  const main = { ...two, foundAs: one.name, mergedKeys: [one.key] }
+  let answer!: (its: Awaited<ReturnType<Customers['ask']>>) => void
+  device.ask.mockImplementation(() => new Promise((done) => { answer = done }))
+  device.find.mockResolvedValue(here(one, two, three))
+  await page()
+  const [was, now] = [[one.name, two.name, three.name], [`${two.name}พบจากแฟ้ม “${one.name}” ที่รวมอยู่กับแฟ้มนี้`, three.name]]
+  const point = (type: string) => act(async () => { button(three.name)!.dispatchEvent(new PointerEvent(type, { bubbles: true })) })
+  for (const end of ['pointercancel', 'pointerup']) {
+    await press('F8')
+    await look(end === 'pointerup' ? 'ลูกค้าส' : 'ลูกค้า', was)
+    await shows(() => expect(device.ask).toHaveBeenLastCalledWith(field().value, expect.anything()))
+    const words = dialog()
+    await point('pointerdown')
+    await act(async () => answer({ customers: [main], isMore: false }))
+    expect([rows(), dialog()]).toEqual([was, words])
+    await point(end)
+    expect(rows()).toEqual(was) // the click is still to come
+    if (end === 'pointerup') await click(button(three.name)!)
+    else { await shows(() => expect(rows()).toEqual(now)); await press('Escape') }
+  }
+  expect(sale.cart.customer).toEqual(fileOf(three))
+  // Nobody says that the press is over. Enter takes the one that is there now, and the rows go on by themselves, or at once with other words.
+  await press('F8')
+  await look('ลูกค้าสม', was)
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('ลูกค้าสม', expect.anything()))
+  await point('pointerdown')
+  await act(async () => answer({ customers: [{ ...main, mergedKeys: [one.key, three.key] }], isMore: false }))
+  expect(rows()).toEqual(was)
+  await pass(2_000)
+  expect(rows()).toEqual(now.slice(0, 1))
+  device.find.mockResolvedValue(here(one))
+  await look('หนึ่ง', [one.name])
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('หนึ่ง', expect.anything()))
+  await act(async () => { button(one.name)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+  await act(async () => answer({ customers: [main], isMore: false }))
+  expect(rows()).toEqual([one.name])
+  await press('Enter')
+  expect(sale.cart.customer).toEqual(fileOf(two))
+})
+
 test.each([false, true])('POS-05/S29 whoever was chosen after somebody else was asked stays when the questions begin anew, and so does who buys: %s', async (isForAnother) => {
   await page()
   await act(async () => { sale.run('made up', (cart, around) => setNames(cart, around, { receiver: 'ชื่ออื่นสมมติ', buyer: isForAnother ? 'ผู้ซื้อสมมติ' : null, isForAnother })) })

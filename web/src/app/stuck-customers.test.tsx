@@ -76,6 +76,20 @@ test('CUS-02/S62 a phone of somebody else is kept only with one more press', asy
   await push('บันทึกแล้วส่งใหม่')
   await comes(() => expect(sent.at(-1)).toMatchObject({ name: 'ลูกค้าสมมติ 2', phone: '0800000003' }))
 })
+test('CUS-02/S78 a phone of a file that was merged is said to be of that one', async () => {
+  await mount(<Program />)
+  await push('แก้ ลูกค้าสมมติ 9')
+  const opened = openStore()
+  const own = { key: 'made-up-4', name: 'ลูกค้าสมมติ 4', phone: '0800000004', files: [{ key: 'made-up-5', name: 'ชื่อเก่าสมมติ', phone: '0800000005' }] }
+  expect(await saleStore(opened).customers.take({ shopId: 1, deviceId: 7, version: 'v1', serverTime: new Date().toISOString(), customers: [own] }, { mark: null, version: null })).toEqual({ is: 'saved' })
+  opened.db.close()
+  for (const [phone, isOld] of [['0800000005', true], ['0800000004', false]] as const) {
+    await choose(field('เบอร์'), phone)
+    await push('บันทึกแล้วส่งใหม่')
+    await comes(() => expect(find('[role=dialog]').textContent).toContain('มีคนใช้เบอร์นี้แล้ว 1 ราย'))
+    expect([find('[role=dialog]').textContent.includes('ลูกค้าสมมติ 4'), find('[role=dialog]').textContent.includes('พบจากแฟ้ม “ชื่อเก่าสมมติ”')]).toEqual([true, isOld])
+  }
+})
 test('CUS-02/S63 those that the server did not get for days are among the work, without a name, also when there is nothing else', async () => {
   rights = ['sell']
   await changed(async (rows) => { await rows.toCollection().delete(); await rows.add({ key: 'made-up', shopId: 1, deviceId: 7, name: 'ลูกค้าสมมติ 7', typed: null, phone: null, by: 1, at: Date.now() - 4 * 86_400_000, state: 'waiting' } as never) })
