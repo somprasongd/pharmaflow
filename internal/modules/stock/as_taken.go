@@ -60,17 +60,17 @@ func TookBy(ctx context.Context, r db.Reader, refs []string) (map[string][]Took,
 
 // changeSince compares a lot now with what it was at a moment. changes: all of its corrections, in their order.
 func changeSince(at time.Time, changes []stockdb.ChangesOfLotsRow) *LotChange {
-	// Somewhere from first to last is where that moment falls between them. The clock of the server may have gone back, so their times may not be in order.
-	first, last := 0, len(changes)
+	// That moment falls somewhere from first to last between them. The clock of the server may have gone back, so their times may not be in order.
+	first, last := len(changes), 0
 	for i, c := range changes {
-		if at.Sub(c.CreatedAt.Time) > slowest {
-			first = i + 1
+		since := c.CreatedAt.Time.Sub(at)
+		if first == len(changes) && since >= -slowest {
+			first = i
 		}
-		if last == len(changes) && c.CreatedAt.Time.Sub(at) > slowest {
-			last = i
+		if since <= slowest {
+			last = i + 1
 		}
 	}
-	first, last = min(first, last), max(first, last)
 	type name struct{ lotNo, expires string }
 	was := func(i int) name { // after i corrections
 		if i < len(changes) {

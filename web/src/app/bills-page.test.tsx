@@ -435,3 +435,29 @@ test('BIL-01/S167 whoever is next never sees a bill, a cost or a word of the one
   watch.disconnect()
   expect([seen.length > 0, seen.filter((each) => /RX-|43\.215|ยาสมมติ/.test(each)), field().value]).toEqual([true, [], ''])
 })
+
+test('BIL-01/S312 BIL-01/S314 BIL-01/S315 BIL-01/S316 BIL-01/S317 BIL-01/S318 a line says what each lot is now, and what it was when the server took it', async () => {
+  const lot = { lotId: 1, lotNo: 'L-2', expiresOn: '2027-12-31', isCorrected: true, qty: 5 }
+  const change = { takenAt: '2026-12-28T03:01:00Z', correctedAt: '2026-12-29T02:00:00Z' }
+  const now = 'Lot L-2 หมดอายุ 31 ธ.ค. 2570 จำนวน 5 หน่วยฐาน'
+  one = () => whole(bill(1), { lines: [line(1, { qtyBase: 25, lots: [
+    { ...lot, change: { ...change, was: { lotNo: 'L-1', expiresOn: '2027-06-30' } } }, { ...lot, change: { ...change, was: { lotNo: null, expiresOn: null } } }, { ...lot, change },
+    { ...lot, filledAt: '2026-12-30T04:00:00Z', qty: 3 }, lot, { ...lot, qty: 2, isCorrected: false },
+  ] })] })
+  await open('/sale/bills?bill=1')
+  const then = 'ตอนเซิร์ฟเวอร์ตัดสต็อกเมื่อ 28 ธ.ค. 2569 10:01'
+  const latest = `${now} · มีคนแก้ Lot นี้ล่าสุดเมื่อ 29 ธ.ค. 2569 09:00 · `
+  const same = ' · มีคนแก้ Lot นี้หลังรับเข้า เลขและวันหมดอายุเหมือนตอนเซิร์ฟเวอร์ตัดสต็อก'
+  expect([...document.querySelectorAll('[role=dialog] tbody td:last-child .block')].map((each) => each.textContent)).toEqual([
+    `${latest}${then} เป็น Lot L-1 หมดอายุ 30 มิ.ย. 2570`, `${latest}${then} เป็น Lot ไม่ทราบ หมดอายุ ไม่ทราบ`, `${latest}ไม่ทราบว่า${then} เป็นค่าใด เพราะบอกไม่ได้ว่าตัดก่อนหรือหลังมีคนแก้`,
+    `${now}${same}`, now.replace('5 หน่วย', '2 หน่วย'), 'ตอนขายไม่ได้ตัดจาก Lot ใด 3 หน่วยฐาน', `เติมของที่ขาดเมื่อ 30 ธ.ค. 2569 11:00 จาก ${now.replace('5 หน่วย', '3 หน่วย')}${same}`,
+  ])
+})
+
+test('BIL-01/S320 without the right to see costs no column, word or reason of the bill is about costs or profit', async () => {
+  me.rights = ['sell', 'refund']
+  one = () => whole(bill(1, { check: { isWaiting: true, serverTotalSatang: 12050 } }), { lines: [line(1), line(2)], reasons: [{ line: 1, why: 'price_set' }] })
+  await open('/sale/bills?bill=1')
+  expect([...document.querySelectorAll('[role=dialog] thead th')].map((each) => each.textContent)).toEqual(['ชื่อที่พิมพ์', 'จำนวน', 'ราคาต่อหน่วย', 'ยอด', 'ส่วนลดท้ายบิล', 'Lot'])
+  expect([find('[role=dialog]').textContent.includes('บิลนี้รอคนตรวจ'), /ทุน|กำไร/.test(document.body.innerHTML)]).toEqual([true, false])
+})
