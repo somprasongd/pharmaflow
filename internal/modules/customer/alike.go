@@ -76,6 +76,18 @@ func readAlike(ctx context.Context, r db.Reader) ([][]customerdb.ListAlikeRow, p
 	return groupsOf(rows, different), different, err
 }
 
+// mayMerge is lockToMerge for who only reads.
+func mayMerge(ctx context.Context, r db.Reader) error {
+	if err := org.StillMay(ctx, r, org.ViewCustomers); err != nil {
+		return err
+	}
+	err := org.StillMay(ctx, r, org.Classify)
+	if errors.Is(err, org.ErrForbidden) {
+		return errPharmacistOnly
+	}
+	return err
+}
+
 // CountAlike is how many groups wait for a pharmacist, for the pending work.
 func CountAlike(ctx context.Context, r db.Reader) (int64, error) {
 	groups, _, err := readAlike(ctx, r)
@@ -85,11 +97,7 @@ func CountAlike(ctx context.Context, r db.Reader) (int64, error) {
 func (s *Service) alike(ctx context.Context, who db.Actor, after *int64) (customerapi.AlikeCustomers, error) {
 	out := customerapi.AlikeCustomers{Groups: []customerapi.AlikeGroup{}}
 	err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		if err := org.StillMay(ctx, r, org.ViewCustomers); err != nil {
-			return err
-		} else if err := org.StillMay(ctx, r, org.Classify); errors.Is(err, org.ErrForbidden) {
-			return errPharmacistOnly
-		} else if err != nil {
+		if err := mayMerge(ctx, r); err != nil {
 			return err
 		}
 		groups, different, err := readAlike(ctx, r)
@@ -137,9 +145,10 @@ func endOf(phone *string) *string {
 	return new((*phone)[len(*phone)-endOfPhone:])
 }
 
-// differ says that each of these is another person than each of the others, when none of them changed since who asks saw them.
-func (s *Service) differ(ctx context.Context, who db.Actor, in []customerapi.DifferentCustomer) error {
-	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+// differ says that each of these is another person than each of the others, when none of them changed since who asks saw them. added: the
+// answers that were not there before, to withdraw them.
+func (s *Service) differ(ctx context.Context, who db.Actor, in []customerapi.DifferentCustomer) (added []int64, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockToMerge(ctx, tx); err != nil {
 			return err
 		}
@@ -164,9 +173,10 @@ func (s *Service) differ(ctx context.Context, who db.Actor, in []customerapi.Dif
 			return problem.Wrong(problem.Field{Name: "customers", Message: "เลือกอย่างน้อย 2 แฟ้มที่ไม่ซ้ำกัน"})
 		} else if isChanged {
 			return errDifferChanged
-		} else if n, err := q.SaveDifferent(ctx, ids); err != nil || n == 0 {
+		} else if added, err = q.SaveDifferent(ctx, ids); err != nil || len(added) == 0 {
 			return err
 		}
 		return filesInTrace(ctx, tx, customersDiffer, ids...)
 	})
+	return added, err
 }

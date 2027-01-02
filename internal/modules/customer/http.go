@@ -71,5 +71,16 @@ func (h handlers) ListAlikeCustomers(ctx context.Context, r customerapi.ListAlik
 }
 
 func (h handlers) SayCustomersDiffer(ctx context.Context, r customerapi.SayCustomersDifferRequestObject) (customerapi.SayCustomersDifferResponseObject, error) {
-	return customerapi.SayCustomersDiffer204Response{}, h.s.differ(ctx, org.CallerOf(ctx).Actor, r.Body.Customers)
+	added, err := h.s.differ(ctx, org.CallerOf(ctx).Actor, r.Body.Customers)
+	return customerapi.SayCustomersDiffer200JSONResponse{Answers: append([]int64{}, added...)}, err
+}
+
+func (h handlers) WithdrawDifferentCustomers(ctx context.Context, r customerapi.WithdrawDifferentCustomersRequestObject) (customerapi.WithdrawDifferentCustomersResponseObject, error) {
+	n, err := h.s.withdraw(ctx, org.CallerOf(ctx).Actor, r.Body.Answers)
+	return customerapi.WithdrawDifferentCustomers200JSONResponse{Withdrawn: n}, err
+}
+
+func (h handlers) ListCustomerDifferences(ctx context.Context, r customerapi.ListCustomerDifferencesRequestObject) (customerapi.ListCustomerDifferencesResponseObject, error) {
+	out, err := h.s.differences(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true})
+	return customerapi.ListCustomerDifferences200JSONResponse(out), err
 }

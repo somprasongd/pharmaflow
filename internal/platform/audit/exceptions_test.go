@@ -38,7 +38,7 @@ var untraced = map[string]string{
 	"customer.customer_medicine: insert update delete": "the row itself says who and when, and customer.customer_asked where. The database refuses every later change. Otherwise as customer.customer_allergy (CUS-01/S33, S37)",
 	"customer.health_access_log: insert update delete": "it is a log itself: who looked at what, when, where and on which device. The server may only add, and it goes together with the file (CUS-01/S33, S36)",
 
-	"customer.customer_different: insert update delete": "the row itself says who, when, where and on which device, and the server may only add. An event has the number of each file (CUS-03/S53, S59)",
+	"customer.customer_different: insert update delete": "the row itself says who, when, where and on which device, and the server may only add. An event has the number of each file (CUS-03/S53, S59, S72)",
 
 	"sale.sale: insert update delete":          "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_line: insert update delete":     "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",

@@ -107,6 +107,7 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	}
 	// The two are two files again, with one phone.
 	const alike, different = "/api/customers/alike", "/api/customers/different"
+	const its, withdraw = "/api/customers/" + first + "/different", different + "/withdraw"
 	say := func(key, version string) string {
 		return `{"customers":[{"key":"` + first + `","version":1},{"key":"` + key + `","version":` + version + `}]}`
 	}
@@ -118,9 +119,13 @@ func TestCustomersThroughHTTP(t *testing.T) {
 		if status, body := ask("a", "GET", "/api/pending", ""); status != 200 || strings.Contains(body, "customer.alike") {
 			t.Errorf("CUS-03/S56 pending work without %s: %d %s", lacks, status, body)
 		}
-		for path, method := range map[string]string{alike: "GET", different: "POST"} {
-			if status, body := ask("a", method, path, say(second, "2")); status != 403 || strings.Contains(body, first) || strings.Contains(body, madeUp[1]) {
-				t.Errorf("CUS-03/S56 %s without %s: %d %s", path, lacks, status, body)
+		for path, body := range map[string]string{alike: "", different: say(second, "2"), its: "", withdraw: `{"answers":[1]}`} {
+			method := "GET"
+			if body != "" {
+				method = "POST"
+			}
+			if status, body := ask("a", method, path, body); status != 403 || strings.Contains(body, first) || strings.Contains(body, madeUp[1]) {
+				t.Errorf("CUS-03/S56 CUS-03/S76 %s without %s: %d %s", path, lacks, status, body)
 			}
 		}
 		if err := dbtest.Exec(t, d.Owner, "delete from org.staff_permission"); err != nil {
@@ -137,7 +142,7 @@ func TestCustomersThroughHTTP(t *testing.T) {
 		{"CUS-03/S54", "POST", different, say(second, "1"), 409, `"code":"changed"`},
 		{"CUS-03/S57", "POST", different, say(none, "1"), 404, "customer_not_found"},
 		{"CUS-03/S57", "POST", different, `{"customers":[]}`, 422, `"field":"customers"`},
-		{"CUS-03/S53", "POST", different, say(second, "2"), 204, ""},
+		{"CUS-03/S53 CUS-03/S70", "POST", different, say(second, "2"), 200, `{"answers":[1]}`},
 		{"CUS-03/S53", "GET", alike, "", 200, `{"groups":[]}`},
 	} {
 		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) || strings.Contains(body, "0800000000") || status >= 400 && strings.Contains(body, madeUp[1]) {
@@ -157,6 +162,28 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	}
 	if _, body := ask("a", "GET", "/api/pending", ""); strings.Contains(body, "customer.alike") {
 		t.Errorf("CUS-03/S60 nothing waits any more: %s", body)
+	}
+	for _, one := range []struct {
+		scenario, method, path, body string
+		status                       int
+		want                         string
+	}{
+		{"CUS-03/S74", "GET", its, "", 200, `{"answers":[{"id":1,"isBeforeMerge":false,"key":"` + second + `","name":"` + madeUp[0] + `","phoneEnd":"0000","saidAt":"`},
+		{"CUS-03/S76", "GET", "/api/customers/" + none + "/different", "", 404, "customer_not_found"},
+		{"CUS-03/S76", "POST", withdraw, `{"answers":[1,99]}`, 404, "answer_not_found"},
+		{"CUS-03/S71", "POST", withdraw, `{"answers":[1]}`, 200, `{"withdrawn":1}`},
+		{"CUS-03/S73", "POST", withdraw, `{"answers":[1]}`, 200, `{"withdrawn":0}`},
+		{"CUS-03/S71", "GET", "/api/pending", "", 200, `{"count":1,"isUrgent":false,"kind":"customer.alike"`},
+		{"CUS-03/S75", "GET", its, "", 200, `{"answers":[],"isMore":false}`},
+	} {
+		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) || strings.Contains(body, "0800000000") || status >= 400 && strings.Contains(body, madeUp[0]) {
+			t.Errorf("%s CUS-03/S72 %s %s: %d %s", one.scenario, one.method, one.path, status, body)
+		}
+		for who, want := range map[string]int{"b": http.StatusForbidden, "c": http.StatusUnauthorized} {
+			if status, body := ask(who, one.method, one.path, one.body); one.path != "/api/pending" && (status != want || strings.Contains(body, "customer")) {
+				t.Errorf("CUS-03/S76 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
+			}
+		}
 	}
 	if _, body := ask("a", "POST", "/api/customers/search", `{"q":"`+madeUp[5]+`"}`); strings.Contains(body, "080000") || strings.Count(body, `"phoneEnd":"0000"`) != 2 {
 		t.Errorf("CUS-01/S4 CUS-01/S5 the list has only the end of a phone: %s", body)
