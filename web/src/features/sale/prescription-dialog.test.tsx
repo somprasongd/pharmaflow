@@ -4,8 +4,9 @@ import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
-import { setAnswer, setNames, setQuantity, setUnit } from '@/local/cart'
+import { addProduct, removeLine, setAnswer, setNames, setPrescription, setQuantity, setUnit, type Cart } from '@/local/cart'
 import { openBills, type OpenBill } from '@/local/open-bill'
+import { sealed } from '@/local/prescription'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, rightPin, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { SoldDialog } from './pay-dialog'
@@ -353,6 +354,104 @@ test('POS-07/S130 for another customer it is gone, also after a name that was ty
   expect([sale.cart.customer?.name, sale.cart.answers.age.is, isGone()]).toEqual([customer(2).name, 'not_asked', [true, true]])
 })
 
+test('POS-07/S191 a slip in the name that is corrected keeps it, and the page warns of the paper and of the answers, and the PIN is needed again', async () => {
+  await open({ person: people[0]!, checkPin: rightPin })
+  await scan(codeOf(31))
+  await change((its, now) => setNames(its, now, { ...its, receiver: 'คนสมมติ หนึง' }))
+  await change((its, now) => setAnswer(its, now, 'age', { is: 'yes', years: 40, months: null }))
+  await fill()
+  await save()
+  const { seal } = noted()
+  await gates()
+  await click(named(/^ใส่ PIN ของ เภสัชกรสมมติ/)!)
+  await pass(50)
+  await write('246810')
+  await press('Enter')
+  await until(async () => { await pass(50); expect(sale.approvals.length).toBe(1) })
+  await pass(1_000)
+  await press('Escape')
+  await pass(50)
+  const [differs, ofOther] = ['ชื่อผู้ป่วยในใบสั่งไม่ตรงกับผู้รับยาของบิล', 'คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น']
+  const seen = () => [text()!.includes(differs), text()!.includes(ofOther), waits()]
+  expect(seen()).toEqual([false, false, 0])
+  await change((its, now) => setNames(its, now, { ...its, receiver: 'คนสมมติ หนึ่ง' }))
+  expect([noted(), seen(), text()!.includes('หายแล้ว')]).toEqual([{ seal, keys: [1] }, [true, true, 1], false])
+  await click(named('ดูใบสั่ง')!)
+  await choose(field('ชื่อผู้ป่วย')!, 'คนสมมติ หนึ่ง')
+  await save()
+  expect(seen()).toEqual([false, true, 1])
+})
+
+test.each(['แพทย์', 'ทันตแพทย์', 'สัตวแพทย์'])('POS-07/S194 whoever confirms sees that it is a %s', async (profession) => {
+  await open({ person: people[0]!, checkPin: rightPin })
+  await scan(codeOf(31))
+  await fill({}, profession)
+  await save()
+  await gates()
+  await click(named(/^ใส่ PIN ของ เภสัชกรสมมติ/)!)
+  await pass(50)
+  const line = [...document.querySelectorAll('li p')].find((each) => each.textContent.includes('ผู้สั่งสมมติ'))
+  expect(line?.textContent).toBe(`${profession}ผู้สั่ง ผู้สั่งสมมติ · ไม่มีเลขใบสั่ง · ผู้ป่วย ไม่ทราบชื่อ`)
+})
+
+const isWrong = (...labels: string[]) => labels.map((label) => field(label)!.getAttribute('aria-invalid') === 'true')
+async function codeInto(label: string, code: string, after: number) {
+  await act(async () => field(label)!.focus())
+  for (const [i, key] of [...code].entries()) await press(key, { after: i ? after : 600 })
+  await press('Enter', { after })
+  await pass(600)
+}
+test('POS-07/S195 the warning of a long number stays at its field until that is changed or somebody says that it is right', async () => {
+  await open()
+  await scan(codeOf(31))
+  await fill()
+  const both = ['เลขใบสั่ง', 'ที่อยู่ผู้ป่วย'] as const
+  for (const label of both) await codeInto(label, '25690001234', 60)
+  await act(async () => field('ที่อยู่หรือที่ทำงานผู้สั่ง')!.focus())
+  for (const letter of 'Place') await press(letter, { after: 600 })
+  expect([...isWrong(...both), ...isWrong('ที่อยู่หรือที่ทำงานผู้สั่ง')]).toEqual([true, true, false])
+  await click(document.querySelector<HTMLElement>('[aria-label=เลขใบสั่งตรงกับใบสั่งแล้ว]')!)
+  expect([isWrong(...both), document.activeElement === field('เลขใบสั่ง')]).toEqual([[false, true], true])
+  await act(async () => field('ที่อยู่ผู้ป่วย')!.focus())
+  await press('x', { after: 600 })
+  expect(isWrong(...both)).toEqual([false, false])
+  await codeInto('ที่อยู่ผู้ป่วย', '25690001234', 60)
+  await save()
+  expect(sale.cart.prescription).toMatchObject({ prescriptionNo: '25690001234', prescriberPlace: 'Place' })
+})
+test('POS-07/S196 a number that the page put back after a scan is not wrong, and one that was to be looked at still is', async () => {
+  await open()
+  await scan(codeOf(31))
+  await fill({ เลขใบสั่ง: '25690001234' })
+  for (const code of [codeOf(1), '2000000000053']) {
+    await codeInto('เลขใบสั่ง', code, 5)
+    expect([field('เลขใบสั่ง')!.value, isWrong('เลขใบสั่ง')], code).toEqual(['25690001234', [false]])
+  }
+  await codeInto('ที่อยู่ผู้ป่วย', '25690005678', 60)
+  await codeInto('ที่อยู่ผู้ป่วย', codeOf(1), 5)
+  expect([field('ที่อยู่ผู้ป่วย')!.value, isWrong('เลขใบสั่ง', 'ที่อยู่ผู้ป่วย')]).toEqual(['25690005678', [false, true]])
+  await save()
+  expect(sale.cart.prescription!.prescriptionNo).toBe('25690001234')
+})
+
+test('POS-07/S199 a product of the shop in place of one that it was for: the page says which, unless the other is covered or the one before was not', async () => {
+  await open()
+  const words = 'ใบสั่งยาไม่ครอบสินค้าที่เปลี่ยนไป'
+  const swap = async (key: number, id: number) => { const its = sale.catalogue.scan(codeOf(id)); await act(async () => { if (its.is === 'found') sale.swap(key, its.place, 1) }) }
+  for (const id of [10, 31]) await scan(codeOf(id))
+  await fill()
+  await save()
+  await swap(1, 1)
+  expect([sale.cart.lines.map((l) => l.productId), noted().keys, text()!.includes(words)]).toEqual([[31, 1], [2], false])
+  await swap(2, 32)
+  expect([sale.cart.lines.map((l) => l.productId), noted().keys, text()!.includes(words), text()!.includes('Demo Special 31 (สมมติ) 500 mg · ถ้าอยู่ในใบสั่ง ให้เปิดใบสั่งยาแล้วเลือกใหม่')]).toEqual([[1, 32], [], true, true])
+  await act(async () => sale.closeOf(words))
+  await scan(codeOf(31))
+  await change((its, now) => setPrescription(its, now, its.prescription, its.lines.filter((l) => l.productId !== 1).map((l) => l.key)))
+  await swap(sale.cart.lines.find((l) => l.productId === 31)!.key, 32)
+  expect([sale.cart.lines.map((l) => [l.productId, l.quantity]), noted().keys!.length, text()!.includes(words)]).toEqual([[[1, 1], [32, 2]], 1, false])
+})
+
 test('POS-07/S131 a product that was merged, or a unit that joins another line, says that it is not covered any more', async () => {
   const { show } = await open()
   await scan(codeOf(10))
@@ -427,6 +526,38 @@ test('POS-07/S133 a bill that was kept before says which prescription it has, wh
   await click(named('มีใบสั่ง')!)
   await click(named('เอาใบสั่งออก')!)
   expect([await told({ lines: [1, 2], seal }), await told()]).toEqual([[true, false, both], quiet])
+})
+
+test('POS-07/S197 S198 goods that only came or went are no other prescription, and after the page was closed nobody says that somebody changed it', async () => {
+  const { bills } = await open()
+  for (const id of [1, 31, 32]) await scan(codeOf(id))
+  await fill()
+  await save()
+  const paid = sale.cart
+  /** As the bill has it that was kept at the first payment, which nobody knew the end of. */
+  const { seal } = paid.prescription!
+  const bill = { id: paid.id, content: { no: 'RX-1', total: 9_000, payments: [], prescribed: { lines: [2, 3], seal }, lines: paid.lines.map((l) => ({ name: `Demo ${l.productId}`, unitName: 'แผง', product: l.productId, unit: l.unitId, factor: 1, qty: 1, total: 3_000 })) } } as unknown as KeptBill
+  await act(async () => { await bills.pay(paid.id, async () => 'back') })
+  const tell = (where: typeof bills, cart: Cart, its = bill) => { where.keep(till, { cart, names: new Map() }); where.tellSold(its, 'again'); const told = where.justSold()!.isOtherPrescription; where.clear(); return told }
+  const now = sale.around
+  const without = (...keys: number[]) => keys.reduce((cart, key) => removeLine(cart, now, key).cart, paid)
+  const more = addProduct(without(1), now, 10, sale.around.products.get(10)!.units[0]!.id).cart
+  const other = await sealed(paid.id, { ...paid.prescription!, prescriptionNo: '12/3456' })
+  const on = (cart: Cart, its: Parameters<typeof setPrescription>[2], keys: number[]) => setPrescription(cart, now, its, keys).cart
+  const none = { ...bill, content: { ...bill.content, prescribed: undefined } } as unknown as KeptBill
+  await act(async () => {
+    expect([paid, without(1), without(2), without(2, 3), more].map((cart) => tell(bills, cart)), 'nobody changed it').toEqual([undefined, undefined, undefined, undefined, undefined])
+    expect([on(without(1), other, [2, 3]), on(without(1), null, []), on(without(1), paid.prescription, [2]), on(more, paid.prescription, [2, 3, 4])].map((cart) => tell(bills, cart)), 'somebody did').toEqual([true, true, true, true])
+    const closed = openBills()
+    const back = { ...paid, prescription: null, isPrescriptionGone: true }
+    expect([back, on(back, null, []), on(back, other, [2, 3])].map((cart) => tell(closed, cart)), 'closed').toEqual([undefined, 'unsure', 'unsure'])
+    expect(tell(closed, on(back, other, [2, 3]), none)).toBe('unsure')
+  })
+  for (const [its, isOtherPrescription, words] of [[bill, 'unsure', 'ครอบ Demo 31 · Demo 32 · ที่แก้หรือกรอกใหม่หลังจากนั้น (ถ้ามี) ไม่ได้เก็บ'], [bill, true, 'ครอบ Demo 31 · Demo 32 · ที่แก้ทีหลังไม่ได้เก็บ'], [none, 'unsure', 'ใบสั่งยาที่อยู่ในตะกร้าไม่ได้ไปกับบิลนี้'], [none, true, 'ใบสั่งยาที่ใส่หลังรับเงินครั้งก่อนไม่ได้เก็บ']] as const) {
+    const show = await mount(<SoldDialog sold={{ bill: its, how: 'again', isMore: false, isLess: false, isOfOther: false, isOtherPrescription }} set={null} now={() => 0} by={3} isRefused={false} staffName={staffName} onSeen={() => {}} focusAfter={() => null} />)
+    expect(text()).toContain(words)
+    await show(null)
+  }
 })
 
 test('POS-07/S134 when the server takes none any more before the payment, the page says that it does not go with the bill', async () => {

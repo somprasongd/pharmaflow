@@ -25,6 +25,7 @@ function sent(cart: Cart) {
   const { checked, ...rest } = contentOf(checkCart(cart, around), { ...around, products } as never, {} as ShopInSet, 'RX-1', { others: [], cash: { cashSatang: 100_000, roundingSatang: 0 }, tendered: 100_000 }, [null, null, null], [])
   return [JSON.stringify(rest), JSON.stringify(checked)]
 }
+const ofIn = ({ prescription }: Cart) => prescription?.of
 const gate5 = (cart: Cart) => checkCart(cart, around).checked.findings.filter((f) => f.gate === 5).map((f) => `${f.because} ${f.lines.join()}`)
 
 test('POS-07/S88 the seal is the one of the server, for every case in the file that both read', async () => {
@@ -73,6 +74,17 @@ test('POS-02/S193 it goes with whoever takes the drug, and stays without its dru
   expect([chosen.prescription, setNames(chosen, around, { receiver: null, buyer: 'ผู้ซื้อสมมติ', isForAnother: true }).cart.prescription]).toEqual([cart.prescription, cart.prescription])
   expect([setCustomer(chosen, around, other!).cart.prescription, askAnew(cart, around).cart.prescription]).toEqual([null, null])
   expect(sellAs(cart, shopWith({ person: 3 })).prescription).toEqual(cart.prescription)
+})
+test('POS-07/S193 it is held to the name when it came or the first one after, another one that is filled in to that of then, and other lines change nothing', async () => {
+  const named = (cart: Cart, receiver: string) => setNames(cart, around, { ...cart, receiver }).cart
+  const [one, two, three] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'คนสมมติ กขฌญชซ']
+  const later = named(withIt(2), one)
+  expect([ofIn(withIt(2)), ofIn(later), ofIn(named(later, two)), ofIn(named(named(later, two), three))]).toEqual([undefined, one, one, undefined])
+  const corrected = named(later, two)
+  expect(ofIn(setPrescription(corrected, around, corrected.prescription, [2, 3]).cart)).toBe(one)
+  const again = setPrescription(corrected, around, await sealed(empty.id, said), [2]).cart
+  expect([ofIn(again), !!named(again, three).prescription, readCart(again).cart]).toEqual([two, true, again])
+  expect([JSON.stringify(formOf(later)).includes(one), sent(later)[0]!.includes(one), readCart({ ...later, prescription: { ...later.prescription, of: 7 } }).cart]).toEqual([false, false, null])
 })
 test('POS-02/S193 two lines that become one are on it only when both were', () => {
   const two = setUnit(cartOf(around, [[5, 1]]), around, 1, 2).cart
