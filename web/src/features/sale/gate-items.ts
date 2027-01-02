@@ -6,7 +6,7 @@ import { formatDate, formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, interactionWords, limitWords, nextOfHeld, nextOfOther, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, warfarinWords, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, lacksWords, limitWords, nextOfHeld, nextOfOther, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, warfarinWords, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. behind: what tells which drug
@@ -125,7 +125,7 @@ export function itemsOf({ cart, bill, facts, checked: { findings: everything, pr
     const warfarin = isOfTaker(f) ? takesWarfarin(bill, facts) : null
     const behind = its?.behind ?? (warfarin ? warfarinWords(warfarinIn(bill.answers), warfarin === 'yes') : f.because === 'duplicate_with_medicine' && f.ingredient ? [takenWords([f.ingredient])] : [])
     const title = f.ask ? { title: `ควรถาม: ${f.ask.map((topic) => topicsAsked[topic]).join(' · ')} เพราะยาในบิลมีคำเตือนเรื่องนี้` } : isPatientGap(f) ? { title: patientGapsTitle } : {}
-    return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...(behind.length && { behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...(warfarin === 'unknown' ? [unknownTaken] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
+    return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...(behind.length && { behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...(warfarin === 'unknown' ? [unknownTaken] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(f.lacks ? [lacksWords(f.lacks)] : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')

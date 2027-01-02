@@ -1,8 +1,9 @@
-// Gate 5, a specially controlled drug without a prescription, and gate 25, tramadol in a shop that does not sell it
-// (docs/design/02-flows-rules.md section 1, docs/design/04-legal.md section 6). Nobody can skip them. not-built.ts and limit.ts ask here what is in a product.
+// Gate 25, tramadol in a shop that does not sell it, with what prescription.ts says of gates 5 and 10
+// (docs/design/02-flows-rules.md section 1, docs/design/04-legal.md section 6). Nobody can skip 5 and 25. not-built.ts and limit.ts ask here what is in a product.
 import { contentsOf, readable } from '../checks/drug-facts'
 import { medicinesNamed } from '../history/answers'
-import { isSpecial, mayBeControlled } from './kind'
+import { mayBeControlled } from './kind'
+import { prescriptionGates } from './prescription'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts, type SaleLine } from './sale'
 
 /** By the number that the project gave each (docs/adr/0025-ingredient-is-the-link.md), which gates_test.go of the server compares with the central data.
@@ -49,8 +50,7 @@ export function takesWarfarin({ answers }: SaleBill, { drugs }: SaleFacts): 'yes
 export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const { sellsTramadol } = facts
   return [
-    // No bill can have a prescription yet. Gate 10, which looks at what one lacks, has to come together with it.
-    ...perLine(5, bill.lines.map(({ product }) => (isSpecial(product) ? [say('blocked', 'no_prescription', 'nobody')] : []))),
+    ...prescriptionGates(bill),
     ...perLine(25, bill.lines.map((line) => {
       const { hasTramadol, hasNoData, isAllKnown } = regulatedIn(line, facts)
       if (hasTramadol) return sellsTramadol === true ? [] : [say('blocked', sellsTramadol === false ? 'tramadol_not_sold' : 'tramadol_not_ready', 'nobody')]

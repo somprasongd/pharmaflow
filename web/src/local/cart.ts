@@ -1,5 +1,6 @@
 import { isAnswer, isOfWarfarin, nothingAsked, priceLines, takeLots, topics, warfarinIn, type Answer, type Answers, type InDateItem, type LineOfBill, type LotInShop, type OfWarfarin, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
 import { plainText } from '@/ui/answers'
+import { isSealed, type PrescriptionOfCart, type SealedPrescription } from './prescription'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -92,6 +93,8 @@ export interface Cart {
   askedOf: Person | 'several' | null
   /** What whoever buys had said of themselves before the bill was for somebody else. It is not checked with, and comes back with them. null: they had said nothing. */
   ownAnswers: Pick<Cart, 'answers' | 'askedOf'> | null
+  /** Of who takes the drug too, and it goes with them. It stays when its drugs go, for those that come in their place. */
+  prescription: PrescriptionOfCart | null
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null
   /** Whoever sells said that what is in hand of these has not expired (SaleBill in the rules, which say whether it still counts). null: nobody did. */
@@ -102,7 +105,7 @@ export interface Cart {
 
 /** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another.
  *  no_right: to a price above normal (give.ts). right_unknown: this device does not know. */
-export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'changed_again'
+export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'prescription_wrong' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */
 export type Cleared = { key: number; what: Clears; was: CartLine[Clears] } | { key: null; what: 'discount'; was: Cart['discount'] }
@@ -121,7 +124,7 @@ export const isLineDiscount = (how: unknown) => isObject(how) && (has(how, 'pric
 export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'satang', 1) || has(how, 'share', 1, 10_000))
 
 /** A bill of which nobody was asked anything, as one that was kept before there were answers. */
-export const notAsked = { receiver: null, buyer: null, isForAnother: null, customer: null, buyerCustomer: null, answers: nothingAsked, askedOf: null as Cart['askedOf'], ownAnswers: null, changedAt: null, areAnswersCleared: false }
+export const notAsked = { receiver: null, buyer: null, isForAnother: null, customer: null, buyerCustomer: null, answers: nothingAsked, askedOf: null as Cart['askedOf'], ownAnswers: null, prescription: null, changedAt: null, areAnswersCleared: false }
 export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
@@ -239,6 +242,17 @@ export function setCustomer(cart: Cart, around: Around, its: { key: string | nul
     return did({ ...now, ...(!isSame && notAsked), ...buys, customer: file, receiver: name })
   })
 }
+/** its: as prescription.ts sealed it for this bill. keys: of the lines that it is for, which may change without another seal. null: there is none. */
+export function setPrescription(cart: Cart, around: Around, its: SealedPrescription | null, keys: readonly number[] = []): Did {
+  return byTheSeller(cart, around, (now) => {
+    if (its === null) return did({ ...now, prescription: null })
+    if (!isSealed(its) || its.billId !== now.id) return refuse(now, 'prescription_wrong')
+    const isHere = keys.every((key) => now.lines.some((l) => l.key === key))
+    return isHere ? did({ ...now, prescription: { ...its, keys: [...new Set(keys)] } }) : refuse(now, 'no_such_line')
+  })
+}
+const isFor = ({ prescription }: Cart, { key }: CartLine) => !!prescription?.keys.includes(key)
+const notFor = ({ prescription: its }: Cart, { key }: CartLine) => its && { ...its, keys: its.keys.filter((each) => each !== key) }
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
 
@@ -275,7 +289,8 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
     if (!same) return d
     const quantity = same.quantity + line.quantity
     if (!isQuantity(quantity)) return refuse(now, 'quantity_wrong')
-    return { ...d, into: same.key, cart: { ...d.cart, lines: d.cart.lines.filter((l) => l.key !== key).map((l) => (l === same ? { ...l, quantity } : l)) } }
+    // Together they are on the prescription only when both were.
+    return { ...d, into: same.key, cart: { ...d.cart, prescription: notFor({ ...now, prescription: isFor(now, line) ? now.prescription : notFor(now, same) }, line), lines: d.cart.lines.filter((l) => l.key !== key).map((l) => (l === same ? { ...l, quantity } : l)) } }
   })
 }
 
@@ -292,7 +307,7 @@ export function removeLine(cart: Cart, around: Around, key: number): Did {
     const now = lines.length ? its : withoutPerson(its)
     const isLeft = ({ productId }: { productId: number }) => lines.some((l) => l.productId === productId)
     // What comes back later may be other boxes.
-    return withoutAmount({ ...now, lines, seen: now.seen.filter(isLeft), inDate: now.inDate && { ...now.inDate, items: now.inDate.items.filter(isLeft) } }, [])
+    return withoutAmount({ ...now, lines, prescription: notFor(now, line), seen: now.seen.filter(isLeft), inDate: now.inDate && { ...now.inDate, items: now.inDate.items.filter(isLeft) } }, [])
   })
 }
 

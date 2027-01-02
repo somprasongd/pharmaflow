@@ -34,7 +34,14 @@ export interface SaleLine extends LineInBill {
   cost: { satang: number; baseUnits: number } | null
   /** Who gave the price or discount of the line. null: nobody. */
   givenBy?: number | null | undefined
+  /** The prescription of the bill is for this. Only true counts. */
+  isPrescribed?: boolean | undefined
 }
+
+/** What a prescription may lack. An age is known by its years or its months. */
+export type PrescriptionField = 'prescriberName' | 'prescriberProfession' | 'prescriberPlace' | 'patientName' | 'patientAge' | 'patientAddress' | 'prescriptionNo'
+/** What these rules know of it: never what anybody typed. seal: another one with each change of it (test/cases/prescription-seal.json). profession: of who prescribed, as a code. */
+export interface OfPrescription { seal: string; missing: readonly PrescriptionField[]; profession: string | null }
 
 /** held: which lots nobody may sell, and how many of each, when it was said. */
 export interface InDateItem { productId: number; quantity: number; held: readonly PickedLot[] }
@@ -62,6 +69,8 @@ export interface SaleBill {
   /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts
    *  only for who said it, on that Thai day, and while no lot of it is held (quarantined or to destroy) that was not then, nor more of one. */
   inDate?: { by: number; on: string; items: readonly InDateItem[] } | null | undefined
+  /** Of the lines that say so. null or missing: there is none. */
+  prescription?: OfPrescription | null | undefined
   isMember: boolean
   discount: BillToPrice['discount']
   /** Who gave it. null: nobody. */
@@ -140,6 +149,8 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   /** What somebody said and nobody could match, in their words. null: a code that this device does not know, or what cannot be read. */
   said?: readonly (string | null)[]
   limit?: OverLimit
+  /** What the prescription does not say. */
+  lacks?: readonly PrescriptionField[]
   interaction?: FoundInteraction
   patient?: FoundForPatient
   /** What documents say of a drug in the bill, and no rule has yet. First what they say of more than one of them. */
@@ -162,7 +173,7 @@ export interface Finding extends Told {
 }
 
 /** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
-export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown' || because === 'regulated_no_data')
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || gate === 10 || because === 'allergy_unmatched' || because === 'tramadol_unknown' || because === 'regulated_no_data')
 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
