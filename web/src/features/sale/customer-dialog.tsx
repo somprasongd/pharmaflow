@@ -39,7 +39,7 @@ export function isOfScanner(typed: string) {
 }
 
 let count = 0
-/** What is known of q, and nothing of what was typed before it. nth: which answers came before others. failed: nobody answered, or refused: the server did, and did not look. again: asks once more. */
+/** What is known of q, and nothing of what was typed before it. nth: which answers came before others. The same asked again keeps its place, or what is shown would move. failed: nobody answered, or refused: the server did, and did not look. again: asks once more. */
 function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Promise<Its>) {
   const [last, setLast] = useState<{ q: string; round: number; its: Its | 'failed' | 'refused'; nth: number }>()
   const [round, setRound] = useState(0)
@@ -47,7 +47,7 @@ function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Prom
   useEffect(() => {
     if (!q) return
     const over = new AbortController()
-    const tell = (its: Its | 'failed' | 'refused') => { if (!over.signal.aborted) setLast({ q, round, its, nth: ++count }) }
+    const tell = (its: Its | 'failed' | 'refused') => { const nth = ++count; if (!over.signal.aborted) setLast((was) => ({ q, round, its, nth: was?.q === q && typeof was.its === 'object' ? was.nth : nth })) }
     void asks(q, over.signal).then(tell, (error: unknown) => tell(error instanceof Error && (error.cause as { code?: unknown } | undefined)?.code ? 'refused' : 'failed'))
     return () => over.abort()
   }, [q, round])

@@ -425,6 +425,11 @@ test('POS-04/S26 a payment that nobody knew the end of sold it to the customer o
   bills.keepDraft('bill-1', { name: 'ชื่อบนฉลากสมมติ', picks: {}, edits: {}, wroteFor: {} })
   await pay()
   expect([await shown(two.key), await shown(one.key), await shown(three.key), await shown()]).toEqual([[two.name, false, 'ชื่อบนฉลากสมมติ'], [one.name, true, undefined], [undefined, true, undefined], [undefined, true, undefined]])
+  // Only who paid here before knows that somebody took the customer out since.
+  await press('F8')
+  await click(button('เอาลูกค้าออก')!)
+  expect([await shown(one.key), await shown(three.key)]).toEqual([[one.name, true, undefined], [undefined, false, undefined]])
+  await pick(two)
   await close()
   for (const [customer, words] of [[one.key, 'ฉลากใช้ชื่อนั้น'], [three.key, 'ชื่อบนฉลากต้องใส่เอง'], [undefined, 'ไม่มีลูกค้าที่เป็นคนใช้ยา'], [two.key, '']] as const) {
     await shown(customer)
@@ -442,6 +447,15 @@ test('POS-04/S2 when the server answers first, what this device has comes after 
   await press('F8')
   await look('ลูกค้า', [three.name, two.name])
   await act(async () => answer(here(one, two)))
+  expect(rows()).toEqual([three.name, two.name, one.name])
+  // One letter too many, and the server answers the same again.
+  let later!: (its: Awaited<ReturnType<Customers['ask']>>) => void
+  device.ask.mockImplementation(() => new Promise((done) => { later = done }))
+  await choose(field(), 'ลูกค้าส')
+  await choose(field(), 'ลูกค้า')
+  await shows(() => expect([device.find.mock.calls.length, device.ask.mock.calls.length]).toEqual([2, 2]))
+  await act(async () => answer(here(one, two)))
+  await act(async () => later({ customers: [three, two], isMore: false }))
   expect(rows()).toEqual([three.name, two.name, one.name])
 })
 

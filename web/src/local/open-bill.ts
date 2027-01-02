@@ -23,7 +23,7 @@ export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
  *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
  *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen or the page to sell on goes, as when the screen is locked. Missing: nobody said.
- *  isOfOther: the cart has another customer by now than the bill, which stays with the one it was paid with (POS-04/S26). */
+ *  isOfOther: somebody chose another customer since, or none, and the bill stays with the one it was paid with (POS-04/S26). Not said when nobody knows, as after this page was closed. */
 export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; isOfOther: boolean; taker?: Taker; labels?: { draft: LabelDraft } }
 export interface Taker { name: string | null; age: { years: number; months: number | null } | null }
 /** What somebody typed or chose in the labels before the payment (LBL-01, S26). In memory alone and never in a log, as the answers. Missing: they did not touch it. signer: '' for nobody. picks: by line, the code of a label or '' for none.
@@ -471,8 +471,10 @@ export function openBills() {
       if (taken?.id === bill.id && how !== 'otherwise') taken = null
       const cart = its?.cart.id === bill.id ? its.cart : undefined
       const files = filesOf(bill.content.customer, bill.content.buyerCustomer)
-      const isOfOther = !!cart?.lines.length && how !== 'otherwise' && filesOf(cart.customer?.key, cart.buyerCustomer?.key) !== files
-      const taker = !cart || how === 'otherwise' ? undefined : takerOf(isOfOther ? { receiver: (paidFor?.id === bill.id && paidFor.names.get(files)) || null } : cart)
+      const isUnlike = !!cart?.lines.length && how !== 'otherwise' && filesOf(cart.customer?.key, cart.buyerCustomer?.key) !== files
+      const paid = paidFor?.id === bill.id ? paidFor.names : undefined
+      const isOfOther = isUnlike && (!!paid?.has(files) || !!(cart.customer ?? cart.buyerCustomer))
+      const taker = !cart || how === 'otherwise' ? undefined : takerOf(isUnlike ? { receiver: paid?.get(files) ?? null } : cart)
       const here = cart?.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) ?? []
       // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
       doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []
@@ -483,7 +485,7 @@ export function openBills() {
       // A cart with nothing in it is not here. Somebody took all of it out only when they had the bill back before.
       const isCompared = here.length > 0 || (unsure.has(bill.id) && !forgotten.has(bill.id))
       // Something may have gone out of the cart or come in since.
-      const draft = labels?.id === bill.id && how !== 'otherwise' && !isOfOther && withLines(labels.draft, cart?.lines ?? [], lines.map((l, key) => ({ key, productId: l.product, unitId: l.unit })), byPlace)
+      const draft = labels?.id === bill.id && how !== 'otherwise' && !isUnlike && withLines(labels.draft, cart?.lines ?? [], lines.map((l, key) => ({ key, productId: l.product, unitId: l.unit })), byPlace)
       last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), isOfOther, ...(taker && { taker }), ...(draft && { labels: { draft } }) }
       tell()
     },
