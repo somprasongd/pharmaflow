@@ -40,6 +40,7 @@ type world struct {
 	seed            uint64
 	at              time.Time
 	said, returns   []string
+	isRight         int // so many of said had happened when all was last as the model says
 	done            map[string]int
 	tills           []*till
 	n, lots, unread int
@@ -52,7 +53,7 @@ func one[T any](w *world, of []T) T { return of[w.IntN(len(of))] }
 
 func (w *world) fail(format string, about ...any) {
 	w.Helper()
-	w.Fatalf("random/S6 seed %d, event %d: %s\nthe last ones:\n%s\nagain: PF_TEST_RANDOM=%[1]d go test -count=1 -run '^TestRandomSales$' ./internal/server", w.seed, w.n, fmt.Sprintf(format, about...), strings.Join(w.said[max(0, len(w.said)-20):], "\n"))
+	w.Fatalf("random/S6 seed %d, event %d: %s\nsince all was right, and at least the last 20:\n%s\nagain: PF_TEST_RANDOM=%[1]d go test -count=1 -run '^TestRandomSales$' ./internal/server", w.seed, w.n, fmt.Sprintf(format, about...), strings.Join(w.said[min(w.isRight, max(0, len(w.said)-20)):], "\n"))
 }
 
 // does says what happens now, for who reads why it failed.
@@ -86,10 +87,13 @@ type answer struct {
 	status int
 	text   string
 	said   struct {
-		ID             int
-		Series, Result string
+		ID, BillID, ReturnID, FillID int
+		Series, Result, At           string
 	}
 }
+
+// number is that of the document that it is about.
+func (a answer) number() int { return a.said.ID + a.said.BillID + a.said.ReturnID + a.said.FillID }
 
 // ask sends a request. Without a key it breaks off midway.
 func (w *world) ask(t *till, path, key, body string) (a answer) {
@@ -139,11 +143,25 @@ func (w *world) post(t *till, path, body string, status int) answer {
 	}
 	send()
 	a := <-all
+	got, want := []string{a.said.Result}, []string{""}
+	if isBill {
+		if want[0] = "recorded"; !json.Valid([]byte(body)) {
+			want[0] = "kept"
+		}
+	}
 	if way > 0 {
 		b := <-all
-		if isBill && a.said.Result != "kept" && (a.said.Result == "recorded") == (b.said.Result == "recorded") || a.status != b.status || a.said.ID != b.said.ID {
+		if got, want = append(got, b.said.Result), append(want, want[0]); want[0] == "recorded" {
+			want[1] = "same"
+		}
+		if a.status != b.status || a.number() != b.number() || a.said.At != b.said.At || a.said.Series != b.said.Series {
 			w.fail("random/S4 %s %s: two answers, %v and %v", path, body, a, b)
 		}
+	}
+	slices.Sort(got)
+	hasNone := want[0] == "kept" || path == "bill-series" || strings.HasSuffix(path, "/void") || strings.HasSuffix(path, "/undo") || strings.HasSuffix(path, "/confirm")
+	if !slices.Equal(got, want) || a.status == 200 && !hasNone && a.number() == 0 {
+		w.fail("random/S4 %s %s: %v, %q and not %q", path, body, a, got, want)
 	}
 	if a.status != status {
 		w.fail("random/S5 %s %s: %v, not %d", path, body, a, status)
@@ -376,8 +394,9 @@ func (w *world) check() {
 	w.same("random/S2 the backorders", w.rows(`select format('%%s of %%s: open %%s, filled %%s, back %%s', b.id, b.qty, o.qty, (select coalesce(sum(-qty_delta / backorder_factor), 0) from stock.stock_movement m where m.backorder_id = b.id),
 		(select coalesce(sum(d.qty), 0) from stock.backorder_drop d where d.backorder_id = b.id)) from stock.backorder b join stock.backorder_left o on o.backorder_id = b.id`), waits)
 	w.same("random/S4 the bills, each once", w.rows(`select format('%%s device %%s %%s %%s', event_id, device_id, (sold_at at time zone 'Asia/Bangkok')::date, total) from sale.sale`), bills)
-	w.same("random/S4 the bills that nobody can read", w.rows("select count(*)::text from sale.sale_sent where why = 'unreadable'"), []string{fmt.Sprint(w.unread)})
+	w.same("random/S4 what of the bills waits for people", w.rows("select why from sale.sale_sent where why is not null union all select 'another one with this event' from sale.sale_other"), slices.Repeat([]string{"unreadable"}, w.unread))
 	w.same("random/S3 the returns", w.rows("select format('bill %%s device %%s %%s', sale_id, device_id, amount) from sale.sale_return"), slices.Clone(w.returns))
+	w.isRight = len(w.said)
 }
 
 func TestRandomSales(t *testing.T) {
