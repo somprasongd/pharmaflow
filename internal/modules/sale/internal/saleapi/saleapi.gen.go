@@ -870,7 +870,7 @@ type BillQueueKept struct {
 	SoldAt      *time.Time `json:"soldAt"`
 	TotalSatang *int64     `json:"totalSatang"`
 
-	// Why other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more
+	// Why other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. unreadable_cut: it was no JSON, and nothing from its prescription on was kept. Also unreadable, too_much, event_wrong or failed. A later version may have more
 	Why string `json:"why"`
 }
 
