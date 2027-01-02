@@ -22,7 +22,7 @@ export function CustomersPage({ title, mayMerge, isAlike, onAlike }: { title: st
   const from = () => { opener.current = document.activeElement }
   const lookAgain = () => void client.invalidateQueries({ queryKey: found })
   const onBarred = () => setIsBarred(true)
-  if (isBarred) return <Page title={title}><Notice kind="block" title="คุณไม่มีสิทธิ์ดูลูกค้าแล้ว">ให้เจ้าของเปิดสิทธิ์ แล้วเปิดหน้านี้ใหม่{isAlike && ` · ${mayBeSaved}`}</Notice></Page>
+  if (isBarred) return <Page title={title}><Notice kind="block" title="คุณไม่มีสิทธิ์ดูลูกค้าแล้ว">ให้เจ้าของเปิดสิทธิ์ แล้วเปิดหน้านี้ใหม่{(isAlike || mayMerge) && ` · ${mayBeSaved}`}</Notice></Page>
   // Going back to this page opens no file again: every look is in the trace.
   if (isAlike && (open || isAdding)) { setOpen(undefined); setIsAdding(false) }
   return (
