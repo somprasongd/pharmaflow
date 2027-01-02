@@ -275,6 +275,38 @@ func (q *Queries) ListAllergies(ctx context.Context, ids []int64) ([]ListAllergi
 	return items, nil
 }
 
+const listAnswers = `-- name: ListAnswers :many
+select d.id, one.key, other.key as other_key from customer.customer_different d join customer.customer one on one.id = d.customer_id join customer.customer other on other.id = d.other_id
+where d.id = any ($1::bigint[]) and not d.is_withdrawn
+`
+
+type ListAnswersRow struct {
+	ID       int64
+	Key      pgtype.UUID
+	OtherKey pgtype.UUID
+}
+
+// Of which files these answers are. One that withdraws another is none.
+func (q *Queries) ListAnswers(ctx context.Context, ids []int64) ([]ListAnswersRow, error) {
+	rows, err := q.db.Query(ctx, listAnswers, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAnswersRow
+	for rows.Next() {
+		var i ListAnswersRow
+		if err := rows.Scan(&i.ID, &i.Key, &i.OtherKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAsked = `-- name: ListAsked :many
 select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed,
   (select min(m.created_at) from customer.customer_merge m where a.customer_id in (m.customer_id, m.into_id) and m.undone_at is null)::timestamptz as merged_at
@@ -332,6 +364,7 @@ func (q *Queries) ListAsked(ctx context.Context, arg ListAskedParams) ([]ListAsk
 const listDifferent = `-- name: ListDifferent :many
 select d.customer_id, d.other_id from customer.customer_different d
   join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+where not d.is_withdrawn and not exists (select from customer.customer_different w where (w.customer_id, w.other_id, w.version, w.other_version, w.nth) = (d.customer_id, d.other_id, d.version, d.other_version, d.nth + 1))
 `
 
 type ListDifferentRow struct {
@@ -339,7 +372,7 @@ type ListDifferentRow struct {
 	OtherID    int64
 }
 
-// Who was said to be two people, as long as neither file changed since.
+// Who was said to be two people, as long as nobody withdrew it and neither file changed since.
 func (q *Queries) ListDifferent(ctx context.Context) ([]ListDifferentRow, error) {
 	rows, err := q.db.Query(ctx, listDifferent)
 	if err != nil {
@@ -350,6 +383,61 @@ func (q *Queries) ListDifferent(ctx context.Context) ([]ListDifferentRow, error)
 	for rows.Next() {
 		var i ListDifferentRow
 		if err := rows.Scan(&i.CustomerID, &i.OtherID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDifferentOf = `-- name: ListDifferentOf :many
+select d.id, c.key, c.name, c.phone, d.said_at, d.said_by,
+  exists (select from customer.customer_merge m where m.into_id in (d.customer_id, d.other_id) and m.undone_at is null and m.created_at > d.said_at) as before_merge
+from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+  join customer.customer c on c.id = case when d.customer_id = $1 then d.other_id else d.customer_id end
+where (d.customer_id = $1 or d.other_id = $1) and not exists (select from customer.customer_merge m where m.customer_id = c.id and m.undone_at is null)
+  and not d.is_withdrawn and not exists (select from customer.customer_different w where (w.customer_id, w.other_id, w.version, w.other_version, w.nth) = (d.customer_id, d.other_id, d.version, d.other_version, d.nth + 1))
+order by d.id desc limit $2::integer
+`
+
+type ListDifferentOfParams struct {
+	ID   int64
+	Most int32
+}
+
+type ListDifferentOfRow struct {
+	ID          int64
+	Key         pgtype.UUID
+	Name        string
+	Phone       *string
+	SaidAt      pgtype.Timestamptz
+	SaidBy      int64
+	BeforeMerge bool
+}
+
+// The answers of ListDifferent about one main file, each with the other file, unless that one counts as another file now. before_merge: another file was merged into one of the two since.
+func (q *Queries) ListDifferentOf(ctx context.Context, arg ListDifferentOfParams) ([]ListDifferentOfRow, error) {
+	rows, err := q.db.Query(ctx, listDifferentOf, arg.ID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDifferentOfRow
+	for rows.Next() {
+		var i ListDifferentOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Name,
+			&i.Phone,
+			&i.SaidAt,
+			&i.SaidBy,
+			&i.BeforeMerge,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -644,19 +732,32 @@ func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) erro
 	return err
 }
 
-const saveDifferent = `-- name: SaveDifferent :execrows
-insert into customer.customer_different (customer_id, version, other_id, other_version)
-select one.id, one.version, other.id, other.version from customer.customer one join customer.customer other on other.id > one.id
-where one.id = any ($1::bigint[]) and other.id = any ($1::bigint[]) on conflict do nothing
+const saveDifferent = `-- name: SaveDifferent :many
+insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
+select one.id, one.version, other.id, other.version, coalesce(l.nth, 0) + 1 from customer.customer one join customer.customer other on other.id > one.id
+  left join lateral (select max(d.nth) as nth from customer.customer_different d where (d.customer_id, d.other_id, d.version, d.other_version) = (one.id, other.id, one.version, other.version)) l on true
+where one.id = any ($1::bigint[]) and other.id = any ($1::bigint[]) and coalesce(l.nth, 0) % 2 = 0 on conflict do nothing returning id
 `
 
-// Each of these files with each other one, as they are now. Lock them first. None: all of it was said before.
-func (q *Queries) SaveDifferent(ctx context.Context, ids []int64) (int64, error) {
-	result, err := q.db.Exec(ctx, saveDifferent, ids)
+// Each of these files with each other one, as they are now. Lock them first. Only what was not said before, or was withdrawn.
+func (q *Queries) SaveDifferent(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, saveDifferent, ids)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const splitCustomer = `-- name: SplitCustomer :exec
@@ -671,4 +772,37 @@ type SplitCustomerParams struct {
 func (q *Queries) SplitCustomer(ctx context.Context, arg SplitCustomerParams) error {
 	_, err := q.db.Exec(ctx, splitCustomer, arg.By, arg.Merge)
 	return err
+}
+
+const withdrawDifferent = `-- name: WithdrawDifferent :many
+insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
+select d.customer_id, d.version, d.other_id, d.other_version, d.nth + 1 from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+where d.id = any ($1::bigint[]) and not d.is_withdrawn on conflict do nothing returning customer_id, other_id
+`
+
+type WithdrawDifferentRow struct {
+	CustomerID int64
+	OtherID    int64
+}
+
+// Lock the files first: who says now that they are different waits, and then says so again. Only what still holds: one that was withdrawn before has a row with the next number already.
+func (q *Queries) WithdrawDifferent(ctx context.Context, ids []int64) ([]WithdrawDifferentRow, error) {
+	rows, err := q.db.Query(ctx, withdrawDifferent, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WithdrawDifferentRow
+	for rows.Next() {
+		var i WithdrawDifferentRow
+		if err := rows.Scan(&i.CustomerID, &i.OtherID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

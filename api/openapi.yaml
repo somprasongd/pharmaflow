@@ -1901,8 +1901,31 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/DifferentCustomers" }
       responses:
-        "204":
+        "200":
           description: Saved, also when somebody said it before
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DifferentSaved" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/different/withdraw:
+    post:
+      tags: [customer]
+      operationId: withdrawDifferentCustomers
+      x-permission: view-customers
+      summary: Withdraw answers that two files are of two people, so that the two are asked about again
+      description: "For whom mergeCustomer is. Each that still holds is withdrawn, and the answer says how many. 404 answer_not_found, and nothing is withdrawn: one of them is not there, as when it is of another legal entity"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DifferentWithdraw" }
+      responses:
+        "200":
+          description: None of them holds any more
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DifferentWithdrawn" }
         default:
           $ref: "#/components/responses/Problem"
   /api/customers/from-till:
@@ -2006,6 +2029,23 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CustomerNotChanged" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/customers/{key}/different:
+    get:
+      tags: [customer]
+      operationId: listCustomerDifferences
+      x-permission: view-customers
+      summary: Of which files somebody said that they are of other people than this one. Only answers that hold now
+      description: "For whom mergeCustomer is. Of a file that was merged it is about the main one. 404 customer_not_found as with openCustomer"
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Up to 50, the last answer first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerDifferences" }
         default:
           $ref: "#/components/responses/Problem"
   /api/customers/{key}/health:
@@ -7221,6 +7261,38 @@ components:
       required: [customers]
       properties:
         customers: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/DifferentCustomer" }, description: At least 2 }
+    DifferentSaved:
+      type: object
+      required: [answers]
+      properties:
+        answers: { type: array, items: { type: integer, format: int64 }, description: "For DifferentWithdraw: one for each two files that this request added. Not those that somebody said before, so none when it is sent again" }
+    DifferentWithdraw:
+      type: object
+      required: [answers]
+      properties:
+        answers: { type: array, maxItems: 190, items: { type: integer, format: int64 }, description: Of DifferentSaved or DifferentAnswer }
+    DifferentWithdrawn:
+      type: object
+      required: [withdrawn]
+      properties:
+        withdrawn: { type: integer, description: "How many this request withdrew. Fewer than were sent: the others did not hold any more, as somebody withdrew them before, or a name or phone changed. Two files may have been answered again since: read them again" }
+    CustomerDifferences:
+      type: object
+      required: [answers, isMore]
+      properties:
+        answers: { type: array, items: { $ref: "#/components/schemas/DifferentAnswer" } }
+        isMore: { type: boolean, description: "true: there are more than these" }
+    DifferentAnswer:
+      type: object
+      required: [id, key, name, phoneEnd, saidAt, saidBy, isBeforeMerge]
+      properties:
+        id: { type: integer, format: int64, description: For DifferentWithdraw }
+        key: { type: string, format: uuid, description: Of the other file }
+        name: { type: string }
+        phoneEnd: { type: [string, "null"], description: As in CustomerInList }
+        saidAt: { type: string, format: date-time }
+        saidBy: { type: [string, "null"], description: "The name of who said it. Null: not known" }
+        isBeforeMerge: { type: boolean, description: "true: another file was merged into one of the two since, and whoever said it did not see that. Say so" }
     DifferentCustomer:
       type: object
       required: [key, version]

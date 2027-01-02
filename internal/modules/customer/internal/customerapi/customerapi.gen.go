@@ -277,6 +277,14 @@ type CustomerConditions struct {
 	Use HealthUse `json:"use"`
 }
 
+// CustomerDifferences defines model for CustomerDifferences.
+type CustomerDifferences struct {
+	Answers []DifferentAnswer `json:"answers"`
+
+	// IsMore true: there are more than these
+	IsMore bool `json:"isMore"`
+}
+
 // CustomerFromTillResult ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing. refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
 type CustomerFromTillResult string
 
@@ -366,6 +374,26 @@ type CustomersFromTillResults struct {
 	Results []CustomerFromTillResult `json:"results"`
 }
 
+// DifferentAnswer defines model for DifferentAnswer.
+type DifferentAnswer struct {
+	// Id For DifferentWithdraw
+	Id int64 `json:"id"`
+
+	// IsBeforeMerge true: another file was merged into one of the two since, and whoever said it did not see that. Say so
+	IsBeforeMerge bool `json:"isBeforeMerge"`
+
+	// Key Of the other file
+	Key  openapi_types.UUID `json:"key"`
+	Name string             `json:"name"`
+
+	// PhoneEnd As in CustomerInList
+	PhoneEnd *string   `json:"phoneEnd"`
+	SaidAt   time.Time `json:"saidAt"`
+
+	// SaidBy The name of who said it. Null: not known
+	SaidBy *string `json:"saidBy"`
+}
+
 // DifferentCustomer defines model for DifferentCustomer.
 type DifferentCustomer struct {
 	Key openapi_types.UUID `json:"key"`
@@ -378,6 +406,24 @@ type DifferentCustomer struct {
 type DifferentCustomers struct {
 	// Customers At least 2
 	Customers []DifferentCustomer `json:"customers"`
+}
+
+// DifferentSaved defines model for DifferentSaved.
+type DifferentSaved struct {
+	// Answers For DifferentWithdraw: one for each two files that this request added. Not those that somebody said before, so none when it is sent again
+	Answers []int64 `json:"answers"`
+}
+
+// DifferentWithdraw defines model for DifferentWithdraw.
+type DifferentWithdraw struct {
+	// Answers Of DifferentSaved or DifferentAnswer
+	Answers []int64 `json:"answers"`
+}
+
+// DifferentWithdrawn defines model for DifferentWithdrawn.
+type DifferentWithdrawn struct {
+	// Withdrawn How many this request withdrew. Fewer than were sent: the others did not hold any more, as somebody withdrew them before, or a name or phone changed. Two files may have been answered again since: read them again
+	Withdrawn int `json:"withdrawn"`
 }
 
 // FieldProblem defines model for FieldProblem.
@@ -573,6 +619,9 @@ type AddCustomerJSONRequestBody = CustomerAdd
 // SayCustomersDifferJSONRequestBody defines body for SayCustomersDiffer for application/json ContentType.
 type SayCustomersDifferJSONRequestBody = DifferentCustomers
 
+// WithdrawDifferentCustomersJSONRequestBody defines body for WithdrawDifferentCustomers for application/json ContentType.
+type WithdrawDifferentCustomersJSONRequestBody = DifferentWithdraw
+
 // AddCustomersFromTillJSONRequestBody defines body for AddCustomersFromTill for application/json ContentType.
 type AddCustomersFromTillJSONRequestBody = CustomersFromTill
 
@@ -599,6 +648,9 @@ type ServerInterface interface {
 	// SayCustomersDiffer Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
 	// (POST /api/customers/different)
 	SayCustomersDiffer(c fiber.Ctx) error
+	// WithdrawDifferentCustomers Withdraw answers that two files are of two people, so that the two are asked about again
+	// (POST /api/customers/different/withdraw)
+	WithdrawDifferentCustomers(c fiber.Ctx) error
 	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
 	// (POST /api/customers/from-till)
 	AddCustomersFromTill(c fiber.Ctx) error
@@ -611,6 +663,9 @@ type ServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(c fiber.Ctx, key openapi_types.UUID) error
+	// ListCustomerDifferences Of which files somebody said that they are of other people than this one. Only answers that hold now
+	// (GET /api/customers/{key}/different)
+	ListCustomerDifferences(c fiber.Ctx, key openapi_types.UUID) error
 	// OpenCustomerHealth The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
 	// (GET /api/customers/{key}/health)
 	OpenCustomerHealth(c fiber.Ctx, key openapi_types.UUID, params OpenCustomerHealthParams) error
@@ -691,6 +746,24 @@ func (siw *ServerInterfaceWrapper) SayCustomersDiffer(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.SayCustomersDiffer(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// WithdrawDifferentCustomers operation middleware
+func (siw *ServerInterfaceWrapper) WithdrawDifferentCustomers(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.WithdrawDifferentCustomers(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -785,6 +858,35 @@ func (siw *ServerInterfaceWrapper) ChangeCustomer(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ChangeCustomer(c, key)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListCustomerDifferences operation middleware
+func (siw *ServerInterfaceWrapper) ListCustomerDifferences(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListCustomerDifferences(c, key)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -930,6 +1032,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/customers/different", wrapper.SayCustomersDiffer)
 
+	router.Post(options.BaseURL+"/api/customers/different/withdraw", wrapper.WithdrawDifferentCustomers)
+
 	router.Post(options.BaseURL+"/api/customers/from-till", wrapper.AddCustomersFromTill)
 
 	router.Post(options.BaseURL+"/api/customers/search", wrapper.FindCustomers)
@@ -937,6 +1041,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/customers/:key", wrapper.OpenCustomer)
 
 	router.Post(options.BaseURL+"/api/customers/:key/change", wrapper.ChangeCustomer)
+
+	router.Get(options.BaseURL+"/api/customers/:key/different", wrapper.ListCustomerDifferences)
 
 	router.Get(options.BaseURL+"/api/customers/:key/health", wrapper.OpenCustomerHealth)
 
@@ -1013,12 +1119,13 @@ type SayCustomersDifferResponseObject interface {
 	VisitSayCustomersDifferResponse(ctx fiber.Ctx) error
 }
 
-type SayCustomersDiffer204Response struct {
-}
+type SayCustomersDiffer200JSONResponse DifferentSaved
 
-func (response SayCustomersDiffer204Response) VisitSayCustomersDifferResponse(ctx fiber.Ctx) error {
-	ctx.Status(204)
-	return nil
+func (response SayCustomersDiffer200JSONResponse) VisitSayCustomersDifferResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
 }
 
 type SayCustomersDifferdefaultJSONResponse struct {
@@ -1027,6 +1134,35 @@ type SayCustomersDifferdefaultJSONResponse struct {
 }
 
 func (response SayCustomersDifferdefaultJSONResponse) VisitSayCustomersDifferResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type WithdrawDifferentCustomersRequestObject struct {
+	Body *WithdrawDifferentCustomersJSONRequestBody
+}
+
+type WithdrawDifferentCustomersResponseObject interface {
+	VisitWithdrawDifferentCustomersResponse(ctx fiber.Ctx) error
+}
+
+type WithdrawDifferentCustomers200JSONResponse DifferentWithdrawn
+
+func (response WithdrawDifferentCustomers200JSONResponse) VisitWithdrawDifferentCustomersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type WithdrawDifferentCustomersdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response WithdrawDifferentCustomersdefaultJSONResponse) VisitWithdrawDifferentCustomersResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1158,6 +1294,35 @@ func (response ChangeCustomerdefaultJSONResponse) VisitChangeCustomerResponse(ct
 	return ctx.JSON(&response.Body)
 }
 
+type ListCustomerDifferencesRequestObject struct {
+	Key openapi_types.UUID `json:"key"`
+}
+
+type ListCustomerDifferencesResponseObject interface {
+	VisitListCustomerDifferencesResponse(ctx fiber.Ctx) error
+}
+
+type ListCustomerDifferences200JSONResponse CustomerDifferences
+
+func (response ListCustomerDifferences200JSONResponse) VisitListCustomerDifferencesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListCustomerDifferencesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListCustomerDifferencesdefaultJSONResponse) VisitListCustomerDifferencesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type OpenCustomerHealthRequestObject struct {
 	Key    openapi_types.UUID `json:"key"`
 	Params OpenCustomerHealthParams
@@ -1266,6 +1431,9 @@ type StrictServerInterface interface {
 	// SayCustomersDiffer Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
 	// (POST /api/customers/different)
 	SayCustomersDiffer(ctx context.Context, request SayCustomersDifferRequestObject) (SayCustomersDifferResponseObject, error)
+	// WithdrawDifferentCustomers Withdraw answers that two files are of two people, so that the two are asked about again
+	// (POST /api/customers/different/withdraw)
+	WithdrawDifferentCustomers(ctx context.Context, request WithdrawDifferentCustomersRequestObject) (WithdrawDifferentCustomersResponseObject, error)
 	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
 	// (POST /api/customers/from-till)
 	AddCustomersFromTill(ctx context.Context, request AddCustomersFromTillRequestObject) (AddCustomersFromTillResponseObject, error)
@@ -1278,6 +1446,9 @@ type StrictServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(ctx context.Context, request ChangeCustomerRequestObject) (ChangeCustomerResponseObject, error)
+	// ListCustomerDifferences Of which files somebody said that they are of other people than this one. Only answers that hold now
+	// (GET /api/customers/{key}/different)
+	ListCustomerDifferences(ctx context.Context, request ListCustomerDifferencesRequestObject) (ListCustomerDifferencesResponseObject, error)
 	// OpenCustomerHealth The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
 	// (GET /api/customers/{key}/health)
 	OpenCustomerHealth(ctx context.Context, request OpenCustomerHealthRequestObject) (OpenCustomerHealthResponseObject, error)
@@ -1407,6 +1578,45 @@ func (sh *strictHandler) SayCustomersDiffer(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(SayCustomersDifferResponseObject); ok {
 		if err := validResponse.VisitSayCustomersDifferResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// WithdrawDifferentCustomers operation middleware
+func (sh *strictHandler) WithdrawDifferentCustomers(ctx fiber.Ctx) error {
+	var request WithdrawDifferentCustomersRequestObject
+
+	var body WithdrawDifferentCustomersJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.WithdrawDifferentCustomers(ctx.Context(), request.(WithdrawDifferentCustomersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WithdrawDifferentCustomers")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(WithdrawDifferentCustomersResponseObject); ok {
+		if err := validResponse.VisitWithdrawDifferentCustomersResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
@@ -1553,6 +1763,33 @@ func (sh *strictHandler) ChangeCustomer(ctx fiber.Ctx, key openapi_types.UUID) e
 		return err
 	} else if validResponse, ok := response.(ChangeCustomerResponseObject); ok {
 		if err := validResponse.VisitChangeCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListCustomerDifferences operation middleware
+func (sh *strictHandler) ListCustomerDifferences(ctx fiber.Ctx, key openapi_types.UUID) error {
+	var request ListCustomerDifferencesRequestObject
+
+	request.Key = key
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListCustomerDifferences(ctx.Context(), request.(ListCustomerDifferencesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCustomerDifferences")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListCustomerDifferencesResponseObject); ok {
+		if err := validResponse.VisitListCustomerDifferencesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

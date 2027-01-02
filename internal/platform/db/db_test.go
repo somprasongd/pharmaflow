@@ -294,6 +294,7 @@ var (
 			insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, is_late) select shop_id, bill_event_id, device_id, false, 'x', true from sale.sale_prescription;`,
 		142: `insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, lines, seal_salt, is_late) select shop_id, bill_event_id, device_id, true, 'y', '{1}', repeat('0a', 32), true from sale.sale_prescription where is_readable;`,
 		143: `insert into customer.customer_different (legal_entity_id, customer_id, version, other_id, other_version, said_by, said_at_shop_id, device_id) select 1, min(c.id), 1, max(c.id), 1, 1, 1, (select min(id) from org.device where shop_id = 1) from customer.customer c where legal_entity_id = 1;`,
+		145: `insert into customer.customer_different (legal_entity_id, customer_id, version, other_id, other_version, nth, said_by, said_at_shop_id, device_id) select 1, customer_id, 1, other_id, 1, 2, 1, 1, device_id from customer.customer_different;`,
 	}
 )
 

@@ -137,7 +137,7 @@ func TestCustomersThroughHTTP(t *testing.T) {
 		{"CUS-03/S54", "POST", different, say(second, "1"), 409, `"code":"changed"`},
 		{"CUS-03/S57", "POST", different, say(none, "1"), 404, "customer_not_found"},
 		{"CUS-03/S57", "POST", different, `{"customers":[]}`, 422, `"field":"customers"`},
-		{"CUS-03/S53", "POST", different, say(second, "2"), 204, ""},
+		{"CUS-03/S53 CUS-03/S70", "POST", different, say(second, "2"), 200, `{"answers":[1]}`},
 		{"CUS-03/S53", "GET", alike, "", 200, `{"groups":[]}`},
 	} {
 		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) || strings.Contains(body, "0800000000") || status >= 400 && strings.Contains(body, madeUp[1]) {

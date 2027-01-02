@@ -48,6 +48,12 @@ func (s *Service) list(t *testing.T, who db.Actor) string {
 
 // differs says that these are different people: of each its number and the version that was seen.
 func (s *Service) differs(ctx context.Context, who db.Actor, seen ...int32) error {
+	_, err := s.adds(ctx, who, seen...)
+	return err
+}
+
+// adds is differs with the numbers of the answers that were not there before.
+func (s *Service) adds(ctx context.Context, who db.Actor, seen ...int32) ([]int64, error) {
 	in := []customerapi.DifferentCustomer{}
 	for one := range slices.Chunk(seen, 2) {
 		in = append(in, customerapi.DifferentCustomer{Key: key(int(one[0])), Version: one[1]})
