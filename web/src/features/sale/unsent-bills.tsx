@@ -6,7 +6,7 @@ import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
-import { ifSame, inBrowser, lostNote } from './till-words'
+import { ifSame, inBrowser, lostCustomersNote, lostNote } from './till-words'
 
 /** Those of the shifts stay here, and are not told any more. */
 function seeLeft() {
@@ -18,6 +18,8 @@ const readLost = (what: string) => { try { return Number(localStorage.getItem(wh
 const seeLost = (what: string) => { try { localStorage.removeItem(what) } catch { /* It was never kept then. */ } }
 /** Of how many bills labels went before the server had them, and what says that somebody knows. */
 export const useLostLabels = () => useLost(lostLabels)
+/** The same of the customers that were added here. */
+export const useLostCustomers = () => useLost(lostCustomers)
 function useLost(what: string): [number, () => void] {
   const [lost, setLost] = useState(() => readLost(what))
   useEffect(() => {
@@ -30,18 +32,13 @@ function useLost(what: string): [number, () => void] {
   return [lost, () => { seeLost(what); setLost(0) }]
 }
 
-/** How many customers that were added here went before the server had them. Never who. */
-export function LostCustomers({ quiet = false }: { quiet?: boolean }) {
-  const [lost, see] = useLost(lostCustomers)
-  return lost > 0 && <Notice kind="warn" quiet={quiet} title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${lost.toLocaleString('en-US')} รายหายไปก่อนถึงเซิร์ฟเวอร์`} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>เบราว์เซอร์นี้ลบข้อมูลของร้านแล้ว ชื่อที่ยังไม่ได้ส่งจึงถูกลบด้วย บิลไม่ถูกลบ ถ้าลูกค้ามาอีกให้เพิ่มใหม่</Notice>
-}
-
 /** For the sign-in screen, which is also what a device shows once it was revoked. */
 export function UnsentBills() {
   const [[count, left], setCounts] = useState([0, 0])
   const [events, setEvents] = useState<{ all: number; left: number; returns?: number }>({ all: 0, left: 0 })
   const [lost, see] = useLostLabels()
-  const { title, text } = lostNote(lost)
+  const [gone, seeGone] = useLostCustomers()
+  const [{ title, text }, people] = [lostNote(lost), lostCustomersNote(gone)]
   useEffect(() => {
     const opened = openStore()
     const stop = watchQueue(opened, (its) => setCounts([its.unsent, its.left.unsent]))
@@ -52,7 +49,7 @@ export function UnsentBills() {
   }, [])
   return <>{count > 0 && <Notice kind="warn" title={`มีบิล ${count.toLocaleString('en-US')} ใบที่ยังไม่ถึงเซิร์ฟเวอร์`}>บิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{left > 0 && ` · ${left.toLocaleString('en-US')} ใบเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับบิลเหล่านี้`}{count > left && ` · ${ifSame}`}</Notice>}
     {lost > 0 && <Notice kind="warn" title={title} actions={<Button variant="outline" onClick={see}>รับทราบ</Button>}>{text}</Notice>}
-    <LostCustomers />
+    {gone > 0 && <Notice kind="warn" title={people.title} actions={<Button variant="outline" onClick={seeGone}>รับทราบ</Button>}>{people.text}</Notice>}
     {events.all > 0 && <Notice kind="warn" actions={events.left > 0 && <Button variant="outline" onClick={seeLeft}>รับทราบ</Button>} title={`มีรายการของรอบขาย ${events.all.toLocaleString('en-US')} รายการที่ยังไม่ถึงเซิร์ฟเวอร์`}>{!!events.returns && <p className="font-semibold">ในนี้เป็นใบคืนสินค้า {events.returns.toLocaleString('en-US')} ใบที่ยังไม่รู้ผล ห้ามจ่ายเงินคืนจนกว่าจะรู้ผล</p>}เช่น เปิดรอบ นับเงิน หรือเงินเข้า–ออก ยังอยู่ในเบราว์เซอร์นี้ {inBrowser}{events.left > 0 && ` · ${events.left.toLocaleString('en-US')} รายการเป็นของระบบที่ติดตั้งไว้เดิม เซิร์ฟเวอร์นี้ไม่รับ กดรับทราบแล้วไม่เตือนอีก และยังเก็บไว้`}</Notice>}</>
 }
 
@@ -78,12 +75,13 @@ export function LeavingBills() {
 }
 /** In the same box: unlike the bills, these go with the shop account. Never who. */
 export function LeavingCustomers() {
-  const [n, setN] = useState(0)
+  const [n, setN] = useState<number | null>(0)
   useEffect(() => {
     const opened = openStore()
     const store = newCustomerStore(opened)
-    const stop = store.watchEvents(() => void store.unsent().then((now) => { if (typeof now === 'number') setN(now) }))
+    const stop = store.watchEvents(() => void store.unsent().then(setN))
     return () => { stop(); opened.db.close() }
   }, [])
+  if (n === null) return <Notice kind="unknown" title="ไม่ทราบว่ามีลูกค้าที่เพิ่มที่เครื่องนี้และยังไม่ถึงเซิร์ฟเวอร์กี่ราย">อ่านข้อมูลในเบราว์เซอร์นี้ไม่ได้ ถ้ามี ชื่อจะหายไปเมื่อออกจากบัญชี</Notice>
   return n > 0 && <Notice kind="warn" title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${n.toLocaleString('en-US')} รายยังไม่ถึงเซิร์ฟเวอร์`}><p className="font-semibold">ถ้าออกจากบัญชีก่อนส่งถึง ชื่อจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอให้ส่งถึง หรือดูในหน้างานค้าง</p></Notice>
 }

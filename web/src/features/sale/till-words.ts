@@ -12,7 +12,7 @@ import { UNKNOWN } from '@/ui/unknown'
 // What the page to sell on says of the data that it sells from, and of the time (test/scenarios/OFF-01.md, from S57 on).
 
 /** can: what somebody may press. ask: ask the server now. load: load the page again. seen, left, sent: say that they know. */
-export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' | 'left' | 'sent' | 'labels' | 'lost' }
+export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' | 'left' | 'sent' | 'labels' | 'lost' | 'lostCustomers' }
 
 export const timeOf = (at: number) => formatDateTime(new Date(at).toISOString())
 
@@ -185,6 +185,9 @@ const told = (n: number, title: string, text: string, can?: 'seen' | 'left' | 's
 
 /** n: of how many bills labels went with the data of the shop. */
 export const lostNote = (n: number): Told => ({ kind: 'warn', title: `ฉลากที่พิมพ์แล้วของบิล ${count(n)} ใบไม่ได้ไปอยู่กับบิลในระบบ`, text: 'เบราว์เซอร์นี้ลบข้อมูลของร้านแล้ว ก่อนเซิร์ฟเวอร์ได้รับฉลากเหล่านี้ บิลไม่ถูกลบ แจ้งเจ้าของร้าน', can: 'lost' })
+
+/** n: how many customers that were added here went before the server had them. Never who. */
+export const lostCustomersNote = (n: number): Told => ({ kind: 'warn', title: `ลูกค้าที่เพิ่มที่เครื่องนี้ ${count(n)} รายหายไปก่อนถึงเซิร์ฟเวอร์`, text: 'เบราว์เซอร์นี้ลบข้อมูลของร้านแล้ว ชื่อที่ยังไม่ได้ส่งจึงถูกลบด้วย บิลไม่ถูกลบ ถ้าลูกค้ามาอีกให้ค้นชื่อก่อน ไม่พบจึงเพิ่มใหม่', can: 'lostCustomers' })
 
 /** bills: the numbers of those with a label that the server does not take or never gets. Never for whom it was. */
 export const labelNotes = (bills: readonly string[]): Told[] => (bills.length ? [{ kind: 'warn', title: `มีฉลากของบิล ${count(bills.length)} ใบที่ไม่ได้ไปอยู่กับบิลในระบบ`, text: `บิลและฉลากที่พิมพ์ไปไม่เปลี่ยน แต่เซิร์ฟเวอร์ไม่มีฉลากนี้ (${bills.slice(0, 3).map((no) => no || 'ไม่ทราบเลขบิล').join(', ')}${bills.length > 3 ? ' และบิลอื่น' : ''}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, can: 'labels' }] : [])
