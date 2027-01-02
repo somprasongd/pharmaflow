@@ -31,7 +31,7 @@ type EditFormProps<Name extends string, Seen> = {
   doubt?: (draft: Draft<Name>, seen: Seen) => Promise<Doubt | undefined>
   send: (draft: Draft<Name>, seen: Seen) => Promise<Answer>
   /** What the server has now, or undefined when it cannot be loaded. Without it the same thing may simply be sent again. */
-  look?: () => Promise<Seen | undefined>
+  look?: (draft: Draft<Name>) => Promise<Seen | undefined>
   /** What was typed, as the server keeps it. Only to compare, and never asked of what the server sent. */
   asKept?: (name: Name, typed: string) => string
   /** The server already has what was typed. Without it: when every field is as there. */
@@ -123,7 +123,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
 
   /** Puts what the server has now in every field but those that somebody typed here, and says what somebody else changed. */
   async function compare(isRefused: boolean) {
-    const now = await look?.()
+    const now = await look?.(draft)
     const refused = 'มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้บันทึก'
     if (!now) {
       setMustLook(true)
