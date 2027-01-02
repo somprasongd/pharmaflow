@@ -238,6 +238,7 @@ export async function sendBillsOnce(stopped: AbortSignal, within = 5_000, opened
       if ((await events.before(bill)) || signal.aborted) return
       const isNext = await store.isNext(bill)
       if (isNext === false) continue
+      if (signal.aborted) return // in the meantime, and who called this went on already
       const its = isNext === true && await send(bill, signal)
       if (!its || its.is === 'trouble') return
       await keep(store, bill, its, queue.at)

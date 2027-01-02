@@ -344,6 +344,7 @@ insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, conten
 select $1, $2, $3::integer[] is not null, $4, $3::integer[], $5, $6, $7, $8,
   $9, $10, $11, $12, $13,
   not $14::boolean and exists (select from sale.sale s where s.shop_id = $15::bigint and s.event_id = $1)
+    or exists (select from sale.sale_prescription p where p.shop_id = $15::bigint and p.bill_event_id = $1 and p.is_readable)
 on conflict do nothing
 `
 
@@ -365,7 +366,7 @@ type AddPrescriptionParams struct {
 	Shop                 int64
 }
 
-// is_new: as in AddReason.
+// is_new: as in AddReason. Late is also what comes after another one that could be read, when the bill still waits.
 func (q *Queries) AddPrescription(ctx context.Context, arg AddPrescriptionParams) error {
 	_, err := q.db.Exec(ctx, addPrescription,
 		arg.Bill,
@@ -1938,20 +1939,22 @@ func (q *Queries) HeardOfShifts(ctx context.Context, shop int64) ([]HeardOfShift
 }
 
 const isFullOfPrescriptions = `-- name: IsFullOfPrescriptions :one
-select (count(*) >= $1::integer and not coalesce(bool_or(p.content_hash = $2), false))::boolean from sale.sale_prescription p
-where p.shop_id = $3::bigint and p.bill_event_id = $4
+select (count(*) filter (where p.device_id = $1::bigint) >= $2::integer and not coalesce(bool_or(p.content_hash = $3), false))::boolean from sale.sale_prescription p
+where p.shop_id = $4::bigint and p.bill_event_id = $5
 `
 
 type IsFullOfPrescriptionsParams struct {
+	Device      int64
 	Most        int32
 	ContentHash []byte
 	Shop        int64
 	Bill        pgtype.UUID
 }
 
-// Nobody can fill the disk with those of one bill. Not when this one is there.
+// No device can fill the disk with those of one bill, or leave no place for that of another device. Not when this one is there.
 func (q *Queries) IsFullOfPrescriptions(ctx context.Context, arg IsFullOfPrescriptionsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isFullOfPrescriptions,
+		arg.Device,
 		arg.Most,
 		arg.ContentHash,
 		arg.Shop,
