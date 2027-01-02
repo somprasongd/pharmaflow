@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -77,6 +79,28 @@ func TestWhoFillsInAPrescription(t *testing.T) {
 	waits("POS-07/S158 filled in", pharmacist, "1 ["+second+"]")
 	fills("POS-07/S158", pharmacist, 1, 1, "null", 204)
 	waits("POS-07/S158 cleared", pharmacist, "2 ["+second+" "+strings.Replace(first, "7", "1", 1)+"]")
+
+	// These came, and no reason of the bill is about them. f: lacks the number. g: is not the one of the bill. h: has all of it.
+	var file struct {
+		Cases []struct {
+			Seal         string
+			Prescription json.RawMessage
+		}
+	}
+	cases, err := os.ReadFile("../../test/cases/prescription-seal.json")
+	if err := errors.Join(err, json.Unmarshal(cases, &file)); err != nil {
+		t.Fatal(err)
+	}
+	for _, came := range []struct {
+		no, event, seal string
+		hours, its      int
+	}{{"f", "000000000001", file.Cases[0].Seal, 12, 0}, {"g", "000000000002", file.Cases[0].Seal, 11, 0}, {"h", "00000000000b", file.Cases[2].Seal, 10, 2}} {
+		exec(fmt.Sprintf(`insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id, sold_at) values (1, 1, '00000000-0000-4000-8000-%s', 1, '{"lines":[{}],"prescribed":{"lines":[1],"seal":"%s"}}', '%s', 1, now() - interval '%d hours')`, came.event, came.seal, came.no, came.hours))
+		exec(fmt.Sprintf(`insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, seal_salt, is_late)
+			select 1, s.event_id, 1, true, 'x', '{1}', p ->> 'patientName', (p ->> 'patientYears')::integer, (p ->> 'patientMonths')::integer, p ->> 'patientAddress', p ->> 'prescriberName', p ->> 'prescriberProfession', p ->> 'prescriberPlace', p ->> 'prescriptionNo', p ->> 'salt', false from sale.sale s, (select '%s'::json) j (p) where s.bill_no = '%s'`, file.Cases[came.its].Prescription, came.no))
+	}
+	waits("POS-07/S158 those that came", pharmacist, "4 ["+second+" "+strings.Replace(first, "7", "1", 1)+
+		" {บิล f ใบสั่งยา ขาด 1 ช่อง /sale/bills?bill=6} {บิล g ใบสั่งยาที่มาไม่ตรงกับบิล เติมจากใบกระดาษ ขาด 7 ช่อง /sale/bills?bill=7}]")
 
 	exec(`create function public.fail_fill() returns trigger language plpgsql as $$ begin raise exception '% % %', new.patient_name, new.patient_address, new.prescriber_name; end $$; create trigger fail before insert on sale.sale_prescription_fill for each row execute function public.fail_fill()`)
 	fills("POS-07/S159 the database refuses", pharmacist, 2, 0, name, 500)

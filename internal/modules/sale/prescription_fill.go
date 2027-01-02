@@ -23,7 +23,7 @@ const paperFilled = "bill.paper_filled"
 
 var (
 	errFilled   = problem.New(problem.Conflict, "prescription_filled", "มีคนเติมใบสั่งยานี้หลังจากที่คุณเปิดดู จึงยังไม่ได้บันทึก โหลดใหม่แล้วดูอีกครั้ง")
-	errHasField = problem.New(problem.Conflict, "prescription_has_it", "ใบสั่งยาที่มากับบิลมีช่องที่คุณเติมอยู่แล้ว เปลี่ยนไม่ได้ จึงยังไม่ได้บันทึก โหลดใหม่แล้วเติมเฉพาะช่องที่ขาด")
+	errHasField = problem.New(problem.Conflict, "prescription_has_it", "ใบสั่งยาที่มากับบิลมีช่องที่คุณเติมอยู่แล้ว เปลี่ยนไม่ได้ จึงยังไม่ได้บันทึก โหลดใหม่ แล้วส่งช่องที่ยังขาดพร้อมช่องอื่นที่เคยเติมไว้ตามเดิม")
 )
 
 type paperFields = saleapi.PrescriptionFields // what can be filled in

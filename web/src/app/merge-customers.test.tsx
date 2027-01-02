@@ -70,6 +70,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (path === '/api/me') return !who ? json(401, { code: 'locked', message: 'จอล็อก' }) : json(200, { id: who, name: 'สมมติ หนึ่ง', roles: [], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (!path.startsWith('/api/customers')) return json(503, { code: 'busy', message: 'ไม่ว่าง' })
+    if (path.endsWith('/different')) return json(200, { answers: [], isMore: false }) // alike-customers.test.tsx
     const body = (typeof init.body === 'string' ? JSON.parse(init.body) : {}) as Body
     asked.push({ path, body })
     await held
