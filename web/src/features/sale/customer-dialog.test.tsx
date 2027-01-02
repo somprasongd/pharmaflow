@@ -108,6 +108,17 @@ test('POS-04/S50 POS-04/S51 POS-04/S52 two that the server knows as one become o
   expect([sale.cart.customer, sale.cart.receiver, sale.result.bill.customer]).toEqual([{ key: two.key, name: two.name }, two.name, two.key])
 })
 
+test.each([false, true])('POS-05/S29 whoever was chosen after somebody else was asked stays when the questions begin anew, and so does who buys: %s', async (isForAnother) => {
+  await page()
+  await act(async () => { sale.run('made up', (cart, around) => setNames(cart, around, { receiver: 'ชื่ออื่นสมมติ', buyer: isForAnother ? 'ผู้ซื้อสมมติ' : null, isForAnother })) })
+  await act(async () => { sale.run('made up', (cart, around) => setAnswer(cart, around, 'g6pd', { is: 'yes' })) })
+  await pick(one)
+  await press('a', { alt: true, code: 'KeyA' })
+  expect(dialog()).toContain('คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก')
+  await click(button('เริ่มถามคนใหม่')!)
+  expect([sale.cart.customer, sale.cart.receiver, sale.cart.buyer, sale.cart.isForAnother, sale.cart.answers.g6pd.is, dialog().includes('คำตอบที่ถามไว้')]).toEqual([{ key: one.key, name: one.name }, one.name, isForAnother ? 'ผู้ซื้อสมมติ' : null, isForAnother, 'not_asked', false])
+})
+
 test('POS-04/S3 POS-04/S4 it says what to type, and not found only of who was looked for, and where', async () => {
   await page()
   await press('F8')
