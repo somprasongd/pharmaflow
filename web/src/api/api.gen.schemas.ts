@@ -1159,6 +1159,27 @@ export interface BillQueueReason {
   why: string;
 }
 
+/**
+ * came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
+ */
+export type PrescriptionState = typeof PrescriptionState[keyof typeof PrescriptionState];
+
+
+export const PrescriptionState = {
+  PrescriptionCame: 'came',
+  PrescriptionNotArrived: 'not_arrived',
+  PrescriptionOther: 'other',
+} as const;
+
+/**
+ * All that who may not open getBillPrescription learns of it. Not there: the bill has none
+ */
+export interface PrescriptionGlance {
+  state: PrescriptionState;
+  /** How many of PrescriptionField are not known. 0 only when all seven are */
+  missing: number;
+}
+
 export interface BillDetails {
   bill: BillInList;
   /**
@@ -1180,6 +1201,65 @@ export interface BillDetails {
   asked?: BillDetailsAsked;
   /** Whether the server has why somebody went past a gate about the health of the patient. What it says and which gate is only in getGateReasons, so tell nobody else more than this. false: somebody did, and the device sent no reason. Not there: the bill does not say that somebody did */
   hasGateReasons?: boolean;
+  prescription?: PrescriptionGlance;
+}
+
+/**
+ * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths
+ */
+export type PrescriptionField = typeof PrescriptionField[keyof typeof PrescriptionField];
+
+
+export const PrescriptionField = {
+  patientName: 'patientName',
+  patientAge: 'patientAge',
+  patientAddress: 'patientAddress',
+  prescriberName: 'prescriberName',
+  prescriberProfession: 'prescriberProfession',
+  prescriberPlace: 'prescriberPlace',
+  prescriptionNo: 'prescriptionNo',
+} as const;
+
+/**
+ * Null: not known
+ */
+export interface PrescriptionFields {
+  /** @nullable */
+  patientName: string | null;
+  /** @nullable */
+  patientYears: number | null;
+  /**
+     * 0 to 11
+     * @nullable
+     */
+  patientMonths: number | null;
+  /** @nullable */
+  patientAddress: string | null;
+  /** @nullable */
+  prescriberName: string | null;
+  /**
+     * physician, dentist or veterinarian
+     * @nullable
+     */
+  prescriberProfession: string | null;
+  /**
+     * The address of the prescriber, or where they work
+     * @nullable
+     */
+  prescriberPlace: string | null;
+  /** @nullable */
+  prescriptionNo: string | null;
+}
+
+export interface BillPrescription {
+  state: PrescriptionState;
+  /** Those that it is for, as the bill says, from 1. Empty: the bill does not say */
+  lines: number[];
+  /** All of the bill was voided. false: also when everything came back without that */
+  isVoid: boolean;
+  fields: PrescriptionFields;
+  /** Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else */
+  missing: PrescriptionField[];
 }
 
 export interface GateReason {
