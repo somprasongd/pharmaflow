@@ -3,10 +3,12 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { KeptBill } from '@/local/bill'
 import { setAnswer, setCustomer, setNames, setQuantity, setUnit } from '@/local/cart'
 import { openBills, type OpenBill } from '@/local/open-bill'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, rightPin, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { SoldDialog } from './pay-dialog'
 import { SalePage } from './sale-page'
 import type { Sale } from './use-sale'
 
@@ -316,4 +318,54 @@ test('POS-07/S132 taken out it stops gate 5 again and nobody says that it was lo
   await click(named('แก้ใบสั่ง')!)
   await click(named('เอาใบสั่งออก')!)
   expect([stops(), sale.cart.prescription, text()!.includes('หายแล้ว')]).toEqual([1, null, false])
+})
+
+test('POS-07/S106 what goes on as another bill is without its prescription, and the page says so', async () => {
+  const { bills } = await open({ onPay: async (bill) => { bill.renew(); return 'back' } })
+  await scan(codeOf(31))
+  await fill()
+  await save()
+  await gates()
+  await click(named(/^รับทราบและรับเงิน/)!)
+  await until(() => expect(cartIn(bills).id).not.toBe('bill-1'))
+  expect([sale.cart.lines.length, sale.cart.prescription, text()!.includes('ใบสั่งยาที่กรอกไว้หายแล้ว')]).toEqual([1, null, true])
+})
+
+test('POS-07/S133 a bill that was kept before says which prescription it has, when somebody changed it since', async () => {
+  const { bills } = await open()
+  for (const id of [31, 32]) await scan(codeOf(id))
+  await fill()
+  await save()
+  const { seal } = sale.cart.prescription!
+  const names = ['Demo Special 31 (สมมติ)', 'Demo Special 32 (สมมติ)']
+  /** What the box says after the same bill was found. */
+  const told = async (prescribed?: { lines: number[]; seal: string }, how: 'again' | 'sold' = 'again') => {
+    const bill = { id: 'bill-1', content: { no: 'RX-1', total: 9_000, payments: [], lines: names.map((name, i) => ({ name, unitName: 'แผง', product: 31 + i, unit: 310 + i * 10, factor: 1, qty: 1, total: 4_500 })), ...(prescribed && { prescribed }) } } as unknown as KeptBill
+    await act(async () => bills.tellSold(bill, how))
+    const show = await mount(<SoldDialog sold={bills.justSold()!} set={null} now={() => 0} by={3} isRefused={false} staffName={staffName} onSeen={() => {}} focusAfter={() => null} />)
+    const shown = text()!
+    await show(null)
+    return [shown.includes('บิลนี้เก็บใบสั่งยาที่ใส่ตอนรับเงินครั้งก่อน'), shown.includes('บิลนี้ไม่มีใบสั่งยา'), /ครั้งก่อนครอบ (.*?) · ที่แก้/.exec(shown)?.[1]]
+  }
+  const quiet = [false, false, undefined]
+  const both = names.join(' · ')
+  expect([await told({ lines: [1, 2], seal }), await told({ lines: [1], seal }), await told(), await told(undefined, 'sold')], 'the same, for less, and none').toEqual([quiet, [true, false, names[0]], [false, true, undefined], quiet])
+  await fill({ เลขใบสั่ง: '12/3456' })
+  await save()
+  expect(await told({ lines: [1, 2], seal })).toEqual([true, false, both])
+  await click(named('มีใบสั่ง')!)
+  await click(named('เอาใบสั่งออก')!)
+  expect([await told({ lines: [1, 2], seal }), await told()]).toEqual([[true, false, both], quiet])
+})
+
+test('POS-07/S134 when the server takes none any more before the payment, the page says that it does not go with the bill', async () => {
+  const { show } = await open()
+  await scan(codeOf(10))
+  await fill()
+  await tick(0)
+  await save()
+  const words = 'ใบสั่งยาที่กรอกไว้จะไม่ไปกับบิลนี้'
+  expect(text()).not.toContain(words)
+  await show({ set: setWith(false) })
+  expect([text()!.includes(words), named('แก้ใบสั่ง'), !!sale.result.bill.prescription, sale.result.stops.filter((f) => f.gate === 5)]).toEqual([true, undefined, false, []])
 })
