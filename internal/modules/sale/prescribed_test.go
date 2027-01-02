@@ -160,13 +160,16 @@ func TestGate5WithAPrescription(t *testing.T) {
 	unsaid := func(n int) Bill { return with(special(n, 4), looked(6, 7, 8, 25, 26)) }
 	equal(t, "POS-07/S61 nobody is sure of the class", s.finds(t, SoldWith{}, n+4, unsaid(n+4), ""), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
 	equal(t, "POS-07/S60 and it has one", s.finds(t, SoldWith{}, n+5, madeUp(1, 2).in(unsaid(n+5), n+5), body(madeUp(1, 2))), "")
+	equal(t, "POS-07/S91 it has one for the soap alone, and the terminal says that it looked", s.finds(t, SoldWith{}, n+8, madeUp(3).in(special(n+8, 4), n+8), body(madeUp(3))), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
+	equal(t, "POS-07/S91 for the first line alone", s.finds(t, SoldWith{}, n+9, madeUp(1).in(special(n+9, 4), n+9), body(madeUp(1))), "2:drug_rules_unchecked 2:prescription_unchecked")
+	equal(t, "POS-07/S91 none at all is as before", s.finds(t, SoldWith{}, n+10, special(n+10, 4), ""), rules)
 	bare := madeUp(1, 2)
 	bare.Profession = nil
 	equal(t, "POS-07/S61 nor of who prescribed, whatever the terminal looked at", s.finds(t, SoldWith{}, n+6, bare.in(special(n+6, 4), n+6), body(bare)), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
 	s.run(t, "update catalog.product set needs_pharmacist = false, legal_class = 'dangerous' where id = 1")
 	equal(t, "POS-07/S64 of a dangerous drug", s.finds(t, SoldWith{}, n+7, madeUp(1, 2).in(special(n+7, 4), n+7), body(madeUp(1, 2))), "")
 	equal(t, "POS-07/S66 a bill of before says nothing of it", s.rows(t, fmt.Sprintf("select (content->'prescribed' is null)::text from sale.sale where event_id = '%s'", event(5))), "true")
-	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+7))
+	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+10))
 	s.tellsNobody(t, "POS-07/S72")
 }
 
@@ -218,7 +221,7 @@ func TestWhoSawThePrescription(t *testing.T) {
 		t.Errorf("POS-07/S69 the device learns what became of the PIN: %v", heard)
 	}
 	p := madeUp(1, 2)
-	equal(t, "POS-07/S67 nobody approved it, and who sold may not", s.finds(t, SoldWith{}, 20, p.in(special(20, 3), 20), body(p)), "1:drug_rules_unchecked 1:needs_pharmacist 2:drug_rules_unchecked 2:needs_pharmacist")
+	equal(t, "POS-07/S67 POS-07/S90 nobody approved it, and who sold may not", s.finds(t, SoldWith{}, 20, p.in(special(20, 3), 20), body(p)), "1:drug_rules_unchecked 1:needs_pharmacist 2:drug_rules_unchecked 2:needs_pharmacist")
 
 	b := p.in(special(1, 3), 1)
 	of := asSeen(event(1), b, 4, ofControlled)

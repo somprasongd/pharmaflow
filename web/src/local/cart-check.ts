@@ -1,6 +1,7 @@
 import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
 import { better, did, isNotKept, isSeller, isWhole, isWorse, lookAt, lotsFor, numbersOf, overrideOf, productFields, refuse, sawOf, sayInDate, takenBy, toPrice, unitOf, withoutOld, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 import { lotsOf } from './named-lots'
+import { forRules } from './prescription'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -107,6 +108,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
 }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
+  const prescribed = cart.lines.filter(({ key }) => cart.prescription?.billId === cart.id && cart.prescription.keys.includes(key))
   const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)
@@ -120,10 +122,11 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
       productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
       baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, normal[i]!, line.quantity), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
+      ...(prescribed.includes(line) && { isPrescribed: true }),
     }
   })
   const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, inDate } = cart
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, ...(customer && { customer: customer.key }), ...(buyerCustomer && { buyerCustomer: buyerCustomer.key }), answers, inDate, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, ...(customer && { customer: customer.key }), ...(buyerCustomer && { buyerCustomer: buyerCustomer.key }), answers, inDate, ...(cart.prescription && prescribed.length && { prescription: forRules(cart.prescription) }), isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

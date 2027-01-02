@@ -78,7 +78,6 @@ type paper struct {
 	why    string      // of the whole bill: PrescriptionMissing, PrescriptionOther or nothing
 	of     *Prescribed // the lines of which NoPrescription would be wrong or said twice: there is a prescription, or why says what became of it
 	isGood bool        // the lines have one that came, is of this bill and says who prescribed
-	isBare bool        // one came, and does not say who prescribed: whatever the terminal says that it looked at
 	isSeen bool        // and a pharmacist saw that one: see seenBy
 }
 
@@ -98,7 +97,7 @@ func ofPaper(b Bill, event pgtype.UUID, p *prescription) (of paper) {
 	case p == nil || len(lines) == 0 || !slices.Equal(lines, p.Lines) || int(lines[len(lines)-1]) > len(b.Lines) || p.Salt == nil || p.seal(event) != b.Prescribed.Seal:
 		of.why = PrescriptionOther
 	case p.PrescriberName == nil || p.Profession == nil: // then it is none (docs/design/02-flows-rules.md section 1)
-		of.of, of.isBare = nil, true
+		of.of = nil
 	default:
 		of.isGood = true
 	}

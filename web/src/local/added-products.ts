@@ -1,5 +1,5 @@
 import type { ProductToSell } from '@pharmaflow/rules'
-import { isObject, isQuantity, type Cart, type CartLine } from './cart'
+import { isObject, isQuantity, notFor, type Cart, type CartLine } from './cart'
 import type { Drugs } from './drug-data'
 import { isAdded, isNew, uuidOf, type Added, type InShop, type NewProduct } from './new-product'
 import { keyOf, nameKeys } from './products'
@@ -125,7 +125,8 @@ function turned(cart: Cart, products: Known, from: number, to: InShop, was: numb
   // More than a line can have stays as it was, and the page says so (turnReal in use-sale.ts).
   const countOf = ({ unitId, quantity }: CartLine) => { const n = quantity * (products.get(from)?.units.find(({ id }) => id === unitId)?.factor ?? 1); return isQuantity(n) ? n : quantity }
   return {
-    ...cart, lines: cart.lines.map((l) => (l.productId === from ? { ...l, productId: to.product, unitId: to.unit, quantity: countOf(l), was } : l)),
+    ...cart, prescription: notFor(cart, ...cart.lines.filter((l) => l.productId === from)),
+    lines: cart.lines.map((l) => (l.productId === from ? { ...l, productId: to.product, unitId: to.unit, quantity: countOf(l), was } : l)),
     seen: cart.seen.flatMap((s) => (s.productId !== from ? [s] : cart.seen.some((its) => its.productId === to.product) ? [] : [{ ...s, productId: to.product, units: s.units.slice(0, 1).map((u) => ({ ...u, id: to.unit })) }])),
   }
 }

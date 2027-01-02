@@ -49,6 +49,7 @@ export const refusals: Record<Refusal, string> = {
   lots_wrong: 'Lot ที่เลือกไม่ตรงกับจำนวน',
   day_wrong: 'วันบนกล่องใช้ไม่ได้',
   answer_wrong: 'ชื่อหรือคำตอบนี้ใช้ไม่ได้',
+  prescription_wrong: 'ใบสั่งยานี้ใช้กับบิลนี้ไม่ได้',
   changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
 }
 

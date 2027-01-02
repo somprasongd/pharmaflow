@@ -193,12 +193,12 @@ test('OFF-01/S184 somebody else has to take the bill over, and another device or
   expect(await carts.count()).toBe(0)
 })
 
-test('OFF-01/S185 POS-07/S36 nothing of who takes the drug, of what they answered or of who confirmed it is on the disk, and nobody was asked when the cart is back', async () => {
+test('OFF-01/S185 POS-07/S36 POS-02/S192 nothing of who takes the drug, of what they answered or of who confirmed it is on the disk, and nobody was asked when the cart is back', async () => {
   const { bills } = await open()
   await scan(codeOf(1))
   const its = bills.of(till) as OpenBill
   const secret = 'ข้อความสุขภาพสมมติ'
-  const cart = { ...its.cart, receiver: secret, buyer: secret, isForAnother: true, answers: { ...nothingAsked, warfarin: { bleeding: 'yes', headInjury: secret, inr: { is: 'yes', hundredths: 500 } }, allergy: { is: 'told', items: [{ text: secret }] } }, inDate: { by: 1, on: secret, items: [] }, note: secret, discount: { how: { satang: 5, reason: secret }, by: 1, okBy: 1, reason: secret }, seen: its.cart.seen.map((s) => ({ ...s, note: secret, topics: { ...s.topics, note: secret }, product: { ...s.product, note: secret }, units: s.units.map((u) => ({ ...u, note: secret, prices: u.prices.map((x) => ({ ...x, note: secret })) })), lots: s.lots.map((x) => ({ ...x, note: secret })) })), lines: its.cart.lines.map((l) => ({ ...l, given: { how: { off: 1, reason: secret }, by: 1, okBy: 1, reason: secret }, picked: [{ lotId: 1, quantity: 1, note: secret }], newLotExpiresOn: secret, reason: secret })) } as unknown as Cart
+  const cart = { ...its.cart, receiver: secret, buyer: secret, isForAnother: true, answers: { ...nothingAsked, warfarin: { bleeding: 'yes', headInjury: secret, inr: { is: 'yes', hundredths: 500 } }, allergy: { is: 'told', items: [{ text: secret }] } }, inDate: { by: 1, on: secret, items: [] }, prescription: { patientName: secret, prescriberName: secret, seal: secret, keys: [1] }, note: secret, discount: { how: { satang: 5, reason: secret }, by: 1, okBy: 1, reason: secret }, seen: its.cart.seen.map((s) => ({ ...s, note: secret, topics: { ...s.topics, note: secret }, product: { ...s.product, note: secret }, units: s.units.map((u) => ({ ...u, note: secret, prices: u.prices.map((x) => ({ ...x, note: secret })) })), lots: s.lots.map((x) => ({ ...x, note: secret })) })), lines: its.cart.lines.map((l) => ({ ...l, given: { how: { off: 1, reason: secret }, by: 1, okBy: 1, reason: secret }, picked: [{ lotId: 1, quantity: 1, note: secret }], newLotExpiresOn: secret, reason: secret })) } as unknown as Cart
   bills.keep(till, { cart, names: new Map([...its.names, [99, secret]]) })
   await until(() => expect(bills.wouldGo()).toBe(false))
   const { carts } = database()
@@ -207,7 +207,7 @@ test('OFF-01/S185 POS-07/S36 nothing of who takes the drug, of what they answere
   expect([Object.keys(row!.cart).toSorted(), Object.keys(row!.cart.lines[0]!).toSorted()]).toEqual([['discount', 'id', 'lines', 'seen', 'sellerId', 'version'], ['given', 'newLotExpiresOn', 'picked', 'productId', 'quantity', 'unitId']])
   const next = openBills()
   await next.bringBack(set(), broughtBack)
-  expect((next.of(till) as OpenBill).cart).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, inDate: null, lines: [{ quantity: 1 }] })
+  expect((next.of(till) as OpenBill).cart).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, inDate: null, prescription: null, lines: [{ quantity: 1 }] })
 })
 
 test('OFF-01/S186 two damaged lines and a product that is gone are named, and the rest of the cart is sold on', async () => {

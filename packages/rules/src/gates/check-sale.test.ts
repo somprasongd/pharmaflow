@@ -449,9 +449,9 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
 
   test('POS-02/S108 a field that nobody knows is never passed over', () => {
     const strange = { ...drug!.product, note: 'x' }
-    const [onBill, onDrug, onSoap] = [{ ...bill, prescription: 'x' } as SaleBill, line({ dose: 'x' }), line({ gift: 'x' }, 1)]
+    const [onBill, onDrug, onSoap] = [{ ...bill, voucher: 'x' } as SaleBill, line({ dose: 'x' }), line({ gift: 'x' }, 1)]
     for (const b of [onBill, onDrug, onSoap, line({ product: strange })]) expect(after(b, b), 'as it was').toEqual([])
-    const changed: [SaleBill, SaleBill][] = [[bill, { ...bill, prescription: undefined } as SaleBill], [onBill, { ...bill, prescription: 'y' } as SaleBill], [onBill, bill], [bill, onDrug], [onDrug, line({ dose: 'y' })], [onDrug, bill], [bill, onSoap], [onSoap, line({ gift: 'y' }, 1)], [onSoap, bill], [bill, line({ product: strange })], [bill, line({ product: { ...soap.product, note: NaN } }, 1)]]
+    const changed: [SaleBill, SaleBill][] = [[bill, { ...bill, voucher: undefined } as SaleBill], [onBill, { ...bill, voucher: 'y' } as SaleBill], [onBill, bill], [bill, onDrug], [onDrug, line({ dose: 'y' })], [onDrug, bill], [bill, onSoap], [onSoap, line({ gift: 'y' }, 1)], [onSoap, bill], [bill, line({ product: strange })], [bill, line({ product: { ...soap.product, note: NaN } }, 1)]]
     for (const [was, b] of changed) expect(after(was, b), JSON.stringify(b).slice(-80)).toContain(4)
     expect(after(of({ ...five!, dose: 'x' }, { ...five!, dose: 'y' }), of({ ...ten!, dose: 'x' })), 'all of it as one of the two').toContain(4)
   })
