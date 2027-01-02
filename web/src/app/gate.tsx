@@ -4,7 +4,7 @@ import { getAddCustomersFromTillUrl } from '@/api/customer'
 import { getSendBillUrl } from '@/api/files'
 import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getListPharmacistPostsUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
 import { getGetLabelSetUrl } from '@/api/label'
-import { getGetBillSeriesUrl, getGetCustomerSetUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
+import { getGetBillSeriesUrl, getGetCustomerSetUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendLabelPrintsUrl, getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { HoldSignIn } from '@/features/org/devices'
 import { UnlessNoShop } from '@/features/org/no-shop'
 import { SignIn } from '@/features/org/sign-in'
@@ -62,9 +62,9 @@ const changesPosts = (url: unknown, init?: RequestInit) => typeof url === 'strin
 /** So long after somebody sent that they leave the shop account, the server may still be about to do it. */
 const mayLeave = 15_000
 /** All that may go while the server does not know who is here: what is of the device, whoever has its screen. Everything else in /api would be done in the name of
- *  whoever unlocked it last. */
+ *  whoever unlocked it last. What this device sends by itself and is not here fails LBL-04/S61. */
 const ofDevice = new Set([
-  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()], ['POST', getSendOfflineReturnsUrl()], ['POST', getAddCustomersFromTillUrl()],
+  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()], ['POST', getSendOfflineReturnsUrl()], ['POST', getAddCustomersFromTillUrl()], ['POST', getSendLabelPrintsUrl()],
   ['POST', getGetBillSeriesUrl()], ['GET', getGetSaleSetUrl()], ['POST', getGetSaleSetChangesUrl()], ['GET', getGetDrugSetUrl()], ['GET', getGetLabelSetUrl()], ['GET', getGetCustomerSetUrl()],
 ].map(([method, url = '']) => `${method} ${url.split('?')[0]}`))
 const isOfPerson = (its: RequestInfo | URL, { method = its instanceof Request ? its.method : 'GET' }: RequestInit = {}) => {

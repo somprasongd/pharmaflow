@@ -7,6 +7,7 @@ import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
+import { byFile } from './edit-customer'
 
 /** The customers that somebody added on this device and that the server never takes as they are (test/scenarios/CUS-02.md, S50 and S51). */
 export function useStuckCustomers(maySee: boolean): Stuck {
@@ -88,13 +89,13 @@ function Fix({ one, onClose, focusAfter }: BoxProps) {
     else setWrong('wrong' in done ? done.wrong : { all: done.is === 'gone' ? wasFirst : notKept })
   }
   if (isNotCompared) return (
-    <ConfirmDialog key="kept" title="บันทึกแล้ว เครื่องจะส่งเอง" cancel="ปิด" onConfirm={() => {}} onCancel={() => onClose(true)} focusAfter={focusAfter} description="ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น เพราะเครื่องนี้ไม่มีรายชื่อ" />
+    <ConfirmDialog key="kept" title="บันทึกแล้ว เครื่องจะส่งเอง" cancel="ปิด" onConfirm={() => {}} onCancel={() => onClose(true)} focusAfter={focusAfter} description="ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น เพราะเครื่องนี้ไม่มีรายชื่อหรืออ่านไม่ได้" />
   )
   return (
     <ConfirmDialog title="แก้ชื่อหรือเบอร์แล้วส่งใหม่" confirm="บันทึกแล้วส่งใหม่" onConfirm={save} onCancel={() => onClose()} focusAfter={focusAfter}>
       <TextField label="ชื่อ" hint="ใส่แค่ชื่อ อย่าใส่เรื่องแพ้ยาหรือโรค" autoComplete="off" value={name} onChange={setName} error={wrong.name} />
       <TextField label="เบอร์" hint="เว้นว่างได้ถ้าไม่ทราบ" inputMode="tel" autoComplete="off" value={phone} onChange={(text) => { setPhone(text); setSame(undefined) }} error={wrong.phone} />
-      {same && <Notice kind="warn" title={`มีคนใช้เบอร์นี้แล้ว ${same.isMore ? 'มากกว่า ' : ''}${same.customers.length} ราย`}>{same.customers.map((each) => each.name).join(' · ')} · ถ้าเป็นคนเดียวกัน กด “ไม่ทำ” แล้วทิ้งรายการนี้ ถ้าเป็นคนละคน กดบันทึกอีกครั้ง</Notice>}
+      {same && <Notice kind="warn" title={`มีคนใช้เบอร์นี้แล้ว ${same.isMore ? 'มากกว่า ' : ''}${same.customers.length} ราย`}>{same.customers.map((each) => byFile(each)).join(' · ')} · ถ้าเป็นคนเดียวกัน กด “ไม่ทำ” แล้วทิ้งรายการนี้ ถ้าเป็นคนละคน กดบันทึกอีกครั้ง</Notice>}
       {wrong.all && <Notice kind="block" title={wrong.all} />}
     </ConfirmDialog>
   )

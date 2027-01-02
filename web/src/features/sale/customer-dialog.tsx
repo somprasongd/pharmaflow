@@ -62,7 +62,12 @@ function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Prom
 /** theirs: of the server, which may know that two of those here are one by now. That one stands where the first of them did. */
 function eachOnce(rows: FoundCustomer[], theirs: FoundCustomer[]) {
   const all = rows.map((each) => theirs.find(({ key, mergedKeys }) => key === each.key || mergedKeys?.includes(each.key)) ?? each)
-  return all.filter(({ key }, i) => all.findIndex((each) => each.key === key) === i)
+  // Of a file that the server does not say the same of it is not sure: somebody may have split them since.
+  const sure = ({ key }: FoundCustomer) => {
+    const its = theirs.find((each) => each.key === key)
+    return rows.find((each) => each.key === key && each.filesHere)?.filesHere?.filter((file) => (!its || its.mergedKeys?.includes(file)) && !theirs.some((each) => each.key === file)) ?? []
+  }
+  return all.filter(({ key }, i) => all.findIndex((each) => each.key === key) === i).map((each) => ({ ...each, filesHere: sure(each) }))
 }
 
 function useFound(customers: Customers, typed: string) {
@@ -99,7 +104,7 @@ const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onPick }: { c
 )
 
 /** key null: a name without a file. isNotCompared: as of AddedCustomer. */
-export interface Chosen { key: string | null; name: string; isNotCompared?: boolean }
+export interface Chosen { key: string | null; name: string; isNotCompared?: boolean; /** As of FoundCustomer. */ filesHere?: string[] }
 interface CustomerDialogProps { sale: Sale; customers: Customers; children?: ReactNode; onChoose: (customer: Chosen | null, isBuyer: boolean) => void; focusAfter: () => HTMLElement | null; onClose: () => void }
 
 /** Finds the customer of this bill, or adds one. children: what was scanned over this. */
@@ -117,7 +122,17 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
   const [adding, setAdding] = useState<{ name: string; phone: string }>()
   /** Somebody comes back from adding one. */
   const [isBack, setBack] = useState(false)
-  const { rows, words, again } = useFound(customers, adding ? '' : typed)
+  const found = useFound(customers, adding ? '' : typed)
+  /** What is shown while somebody presses on it, so that no row moves, goes or grows under the hand when the server answers. */
+  const [held, setHeld] = useState<typeof found>()
+  const { rows, words, again } = held ?? found
+  function hold() {
+    const [mine, over] = [{ ...found, rows, words }, new AbortController()]
+    setHeld(mine)
+    // The click comes after it, on a touch screen a little later. Another press may hold them anew by then.
+    const release = () => { over.abort(); setTimeout(() => setHeld((now) => (now === mine ? undefined : now)), 300) }
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, release, { signal: over.signal })
+  }
   function onKeyDown(event: KeyboardEvent) {
     // That of a scanner was stopped before it came here (useScanGuard).
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.isDefaultPrevented()) return
@@ -148,7 +163,7 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
               )}
               <TextField autoFocus={isBack} label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? `${notScanned}${isPhone(text) ? ofAbroad : ''}` : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
               {/* As high with and without them, so that none moves under a hand when the server answers. */}
-              <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0">
+              <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0" onPointerDown={hold}>
                 <p role="status" className="text-sm text-muted-foreground">{words}</p>
                 <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onPick={() => onChoose(each)} /></li>)}</ul>
                 {/* Below them, so that none moves. It goes with the press, and the focus with it. */}

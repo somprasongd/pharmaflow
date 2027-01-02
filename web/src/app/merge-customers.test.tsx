@@ -130,7 +130,7 @@ test('CUS-03/S18 CUS-03/S19 CUS-03/S29 what nobody knows is no difference, and a
   await click(top()!.querySelector<HTMLElement>('tbody button')!)
   await settle()
   expect(both().slice(2)).toEqual(['ลูกค้าสมมติ ก | คนสมมติ ค', 'เบอร์', '0800000001 | ไม่ทราบ', 'บิลที่คุณดูได้', '1,204 ใบ | ไม่ทราบ', 'แฟ้มที่รวมอยู่แล้ว', 'ไม่มี | 1 แฟ้ม'])
-  expect([box().includes('สลับไม่ได้ เพราะ “คนสมมติ ค” มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก'), button('สลับแฟ้มหลัก')?.hasAttribute('data-disabled')]).toEqual([true, true])
+  expect([box().includes('สลับไม่ได้ เพราะแฟ้มที่เลือก “คนสมมติ ค” มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก'), button('สลับแฟ้มหลัก')?.hasAttribute('data-disabled')]).toEqual([true, true])
 })
 
 test('CUS-03/S20 CUS-03/S28 no Enter and no scan merges, and the keyboard alone does when somebody means it', async () => {

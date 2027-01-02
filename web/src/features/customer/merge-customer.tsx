@@ -26,14 +26,15 @@ const topics: [topic: string, its: (one: ComparedCustomer) => string, isOfPerson
   ['บิลที่คุณดูได้', ({ bills }) => count(bills, 'ใบ')],
   ['แฟ้มที่รวมอยู่แล้ว', ({ files }) => (files ? count(files, 'แฟ้ม') : 'ไม่มี')],
 ]
-/** What is not as somebody saw it. Two files of one customer often have the same name, so it says which one. own: the one that is open. */
+/** Two files of one customer often have the same name, so it says which one. own: the one that is open. */
+const called = (key: string, name: string | undefined, own: string) => `${key === own ? 'แฟ้มที่เปิดอยู่' : 'แฟ้มที่เลือก'} “${name}”`
+/** What is not as somebody saw it. */
 function changesIn(before: Seen, now: Seen, own: string) {
-  const called = (key: string, name: string | undefined) => `${key === own ? 'แฟ้มที่เปิดอยู่' : 'แฟ้มที่เลือก'} “${name}”`
   const lines = Object.entries(before.of).flatMap(([key, was]) => topics.flatMap(([topic, its]) => {
     const is = now.of[key]
-    return is && its(was) !== its(is) ? [`${topic}ของ${called(key, was.name)}: เดิม ${its(was)} ตอนนี้ ${its(is)}`] : []
+    return is && its(was) !== its(is) ? [`${topic}ของ${called(key, was.name, own)}: เดิม ${its(was)} ตอนนี้ ${its(is)}`] : []
   }))
-  if (before.mainKey !== now.mainKey) lines.push(`แฟ้มหลักเปลี่ยนเป็น${called(now.mainKey, now.of[now.mainKey]?.name)} เพราะมีแฟ้มอื่นรวมอยู่`)
+  if (before.mainKey !== now.mainKey) lines.push(`แฟ้มหลักเปลี่ยนเป็น${called(now.mainKey, now.of[now.mainKey]?.name, own)} เพราะมีแฟ้มอื่นรวมอยู่`)
   return lines.length > 0 ? lines : ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']
 }
 
@@ -116,7 +117,7 @@ export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred 
     switch (code) {
       case 'merged': case 'main_merged': return (code === 'merged') === (mainKey !== of.key) // the open one is what was to be merged, or the main one
         ? { kind, title: 'แฟ้มที่เปิดอยู่รวมกับแฟ้มอื่นไปแล้ว', lines: ['ครั้งนี้จึงยังไม่ได้รวม ไปดูแฟ้มหลักของแฟ้มนี้ก่อน แล้วรวมจากที่นั่น'], action: <Button variant="outline" onClick={() => onCancel(false, false)}>ไปแฟ้มหลัก</Button> }
-        : { kind, title: `“${one.name}” รวมกับแฟ้มอื่นไปแล้ว`, lines: ['ครั้งนี้จึงยังไม่ได้รวม กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม จะพบแฟ้มหลักที่ใช้อยู่ตอนนี้'] }
+        : { kind, title: `${called(one.key, one.name, of.key)} รวมกับแฟ้มอื่นไปแล้ว`, lines: ['ครั้งนี้จึงยังไม่ได้รวม กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม จะพบแฟ้มหลักที่ใช้อยู่ตอนนี้'] }
       case 'is_main': return { kind, title: 'สองแฟ้มนี้มีแฟ้มอื่นรวมอยู่ทั้งคู่ จึงยังรวมไม่ได้', lines: ['เลือกว่าจะใช้แฟ้มใดเป็นแฟ้มหลัก แล้วแยกทุกแฟ้มออกจากอีกแฟ้มก่อน จากนั้นรวมเข้าแฟ้มหลักทีละแฟ้ม'] }
       case 'same_customer': return { kind, title: 'เป็นแฟ้มเดียวกัน', lines: ['กด “เลือกแฟ้มอื่น” แล้วเลือกอีกแฟ้มของลูกค้าคนนี้'] }
       case 'customer_not_found': return { kind, title: 'ไม่พบแฟ้มใดแฟ้มหนึ่งแล้ว', lines: ['จึงยังไม่ได้รวม กด “เลือกแฟ้มอื่น” แล้วค้นใหม่ ถ้ายังไม่พบ ให้ปิดแล้วค้นแฟ้มที่เปิดอยู่ใหม่'] }
@@ -155,7 +156,7 @@ export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred 
           )}
           {other && !isUnsure && (
             <div className="flex flex-wrap items-center gap-2">
-              {main && restKey && <Button variant="outline" size="sm" busy={busy} disabledReason={main.files > 0 ? `สลับไม่ได้ เพราะ “${main.name}” มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก` : undefined} onClick={() => void run(() => ask(other, restKey))}>สลับแฟ้มหลัก</Button>}
+              {main && restKey && <Button variant="outline" size="sm" busy={busy} disabledReason={main.files > 0 ? `สลับไม่ได้ เพราะ${called(seen.mainKey, main.name, of.key)} มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก` : undefined} onClick={() => void run(() => ask(other, restKey))}>สลับแฟ้มหลัก</Button>}
               <Button variant="outline" size="sm" busy={busy} onClick={() => pick()}>เลือกแฟ้มอื่น</Button>
             </div>
           )}

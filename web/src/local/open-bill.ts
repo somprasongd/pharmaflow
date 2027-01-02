@@ -66,7 +66,7 @@ function isSamePerson(name: string | undefined, was: Cart, now: Cart, answersHou
   if (was === now) return true
   // Whoever changes the bill clears them first, and what they answer then is new.
   if (withoutOldAnswers(was, { at: now.changedAt ?? NaN, answersHours }) !== was) return false
-  if (was.customer && was.customer.key !== now.customer?.key) return false
+  if (was.customer && was.customer.key !== now.customer?.key && !now.customer?.files?.includes(was.customer.key)) return false
   const typed = name?.trim()
   if (was.receiver !== now.receiver && (was.receiver || (typed && typed !== now.receiver))) return false
   // Nobody said yet: the dialog shows it as whoever buys.

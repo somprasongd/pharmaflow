@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { Customer } from '@/api/api.gen.schemas'
+import type { Customer, CustomerInList } from '@/api/api.gen.schemas'
 import { changeCustomer, findCustomers } from '@/api/customer'
 import { useGone } from '@/ui/after-press'
 import { inTime, plainText, resultOf } from '@/ui/answers'
@@ -13,6 +13,9 @@ import type { Left } from './customer-dialog'
 const names = { name: 'ชื่อ', phone: 'เบอร์' }
 export type Typed = Record<keyof typeof names, string>
 export const wordsOf = ({ name, phone }: Typed) => `ที่พิมพ์ไว้: ชื่อ “${name}” เบอร์ ${phone || UNKNOWN}`
+
+/** Who has a phone. Without the name of the merged file that has it, it looks like somebody else. */
+export const byFile = ({ name, foundAs }: CustomerInList, said = name) => (foundAs === undefined ? said : `${said} (พบจากแฟ้ม “${foundAs}” ที่รวมอยู่กับแฟ้มนี้)`)
 
 /** What was typed, as the server keeps it (clean in internal/modules/customer/customer.go). Only to compare: the server decides. */
 export const asKept = (field: keyof Typed, typed: string) => (field === 'name' ? plainText(typed) : phoneOf(typed))
@@ -36,7 +39,7 @@ async function doubt({ phone }: Typed, seen: Customer, onBarred: () => void): Pr
   if (others.length === 0) return undefined
   return {
     kind: 'warn', title: `มีแฟ้มอื่นที่ใช้เบอร์นี้แล้ว ${isMore ? 'มากกว่า ' : ''}${others.length} ราย`, confirm: 'บันทึกทั้งที่เบอร์ซ้ำ',
-    lines: [others.map(({ name }) => `“${name}”`).join(', '), 'ถ้าเป็นคนละคน เช่น คนในบ้านใช้เบอร์เดียวกัน กด “บันทึกทั้งที่เบอร์ซ้ำ” ได้'],
+    lines: [others.map((each) => byFile(each, `“${each.name}”`)).join(', '), 'ถ้าเป็นคนละคน เช่น คนในบ้านใช้เบอร์เดียวกัน กด “บันทึกทั้งที่เบอร์ซ้ำ” ได้'],
   }
 }
 

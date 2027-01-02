@@ -218,7 +218,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   // Nothing here says yet whether a shift is open.
   const shop = useMemo((): SaleInput['shop'] => ({ isShiftOpen: null, staff, onDuty: on && on.map(({ staffId }) => staffId), posts }), [staff, on, posts])
   const customers: Customers | undefined = set && rights.includes('view-customers') ? {
-    find: (typed) => ofCustomers.current!.find(set, rights, typed),
+    find: (typed) => ofCustomers.current!.find(set, rights, typed, true),
     ask: askCustomers,
     add: (its) => ofCustomers.current!.add(set, rights, { ...its, by: sale.person.id, at: clock.now().at }),
   } : undefined

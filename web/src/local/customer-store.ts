@@ -24,7 +24,8 @@ const all = fields<{ shopId: number; deviceId: number; version: string; serverTi
 /** Apart from the customers, as it changes each time that the server says that they are the same. mark: another one each time that something is kept. asOf: by the clock of the server.
  *  got, seen: when the server last said so, and the latest time since, both by the clock of this device: how long it is alone is counted by one clock. */
 interface HeadRow extends Here { key: 'head'; mark: number; version: string; asOf: number; got: number; seen: number }
-interface ListRow extends Here { key: 'list'; version: string; customers: CustomerInSet[] }
+/** hasFiles: kept by a page that reads the files that were merged. An older one left them out, and kept the version of the server all the same. */
+interface ListRow extends Here { key: 'list'; version: string; customers: CustomerInSet[]; hasFiles?: true }
 
 /** So long a device that hears nothing of the server may show them. Whoever takes it away cannot go on with them. */
 export const keptFor = 30 * 86_400_000
@@ -54,10 +55,11 @@ const keyOf = (name: string) => name.normalize('NFKC').toLowerCase().replaceAll(
 export interface AskedCustomers { mark: number | null | 'unread'; version: string | null }
 /** As SavedDrugs (drug-store.ts). */
 export type SavedCustomers = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
-export type FoundCustomer = CustomerInList
+/** filesHere: of the files that were merged into this one, as the list on this device says. Only this tells that two files are of one customer while something is sold. */
+export type FoundCustomer = CustomerInList & { filesHere?: string[] }
 /** searched: asOf is when the server last said that these are the customers, by its clock. Nobody in it: not on this device, and another shop may have a file. no_list: nothing was
  *  searched, so nobody knows, but of who was added on this device. isMore: there are more of those. not_come: there are none yet, or not any more (keptFor). unread: they cannot be read. not_enough: as the server refuses it. no_right: say nothing of anybody. */
-export type CustomersHere = { is: 'searched'; customers: CustomerInList[]; isMore: boolean; asOf: number } | { is: 'no_list'; because: 'not_come' | 'unread'; added?: CustomerInList[]; isMore?: boolean } | { is: 'not_enough' | 'no_right' }
+export type CustomersHere = { is: 'searched'; customers: FoundCustomer[]; isMore: boolean; asOf: number } | { is: 'no_list'; because: 'not_come' | 'unread'; added?: CustomerInList[]; isMore?: boolean } | { is: 'not_enough' | 'no_right' }
 /** same_phone: nothing is kept yet. Somebody has to say that it is another person, as in a family. */
 export type SamePhone = { is: 'same_phone'; customers: CustomerInList[]; isMore: boolean }
 /** isNotCompared: it has a phone, and this device has no list to look for it in. */
@@ -67,7 +69,7 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 
 /** Each file that counts as one of these. */
 const keysOf = (some: readonly CustomerInSet[]) => new Set(some.flatMap(({ key, files = [] }) => [key, ...files.map((each) => each.key)]))
-const inShort = (some: readonly (FileInSet & Pick<CustomerInList, 'foundAs'>)[]): CustomerInList[] => some.toSorted((a, b) => a.name.localeCompare(b.name, 'th')).slice(0, most).map(({ key, name, phone, foundAs }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null, ...(foundAs !== undefined && { foundAs }) }))
+const inShort = (some: readonly (FileInSet & Pick<FoundCustomer, 'foundAs' | 'filesHere'>)[]): FoundCustomer[] => some.toSorted((a, b) => a.name.localeCompare(b.name, 'th')).slice(0, most).map(({ key, name, phone, foundAs, filesHere }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null, ...(foundAs !== undefined && { foundAs }), ...(filesHere && { filesHere }) }))
 
 export function customerStore(store: Store) {
   const { db, inOne } = store
@@ -103,8 +105,8 @@ export function customerStore(store: Store) {
     return isGone ? done : null
   }
 
-  /** set: what is sold from now. rights: of whoever is at this device now. */
-  async function find(set: Here, rights: readonly string[], typed: string): Promise<CustomersHere> {
+  /** set: what is sold from now. rights: of whoever is at this device now. isWithFiles: with filesHere. */
+  async function find(set: Here, rights: readonly string[], typed: string, isWithFiles = false): Promise<CustomersHere> {
     if (!rights.includes('view-customers')) return { is: 'no_right' }
     if (!isEnough(typed) || isTooLong(typed)) return { is: 'not_enough' }
     await tidyList()
@@ -126,7 +128,7 @@ export function customerStore(store: Store) {
     if (!isWhole(head, its)) return noList('unread')
     const listed = keysOf(its.customers)
     // By any file of theirs, and then it says by which.
-    const found = [...its.customers.flatMap(({ files = [], ...main }) => { const by = isIt(main) ? main : files.find(isIt); return by ? [by === main ? main : { ...main, foundAs: by.name }] : [] }), ...mine.filter(({ key }) => !listed.has(key))]
+    const found = [...its.customers.flatMap(({ files = [], ...main }) => { const by = isIt(main) ? main : files.find(isIt); return by ? [{ ...main, ...(by !== main && { foundAs: by.name }), ...(isWithFiles && files.length && { filesHere: files.map(({ key }) => key) }) }] : [] }), ...mine.filter(({ key }) => !listed.has(key))]
     if (!found.length && 'is' in own) return noList('unread')
     return { is: 'searched', customers: inShort(found), isMore: found.length > most, asOf: head.asOf }
   }
@@ -161,7 +163,8 @@ export function customerStore(store: Store) {
       const now = its.typed ? await added.whose() : null
       const there = its.typed && now && !isFailed(now) && now.is ? await withPhone(now.is, rights, its.typed, key) : null
       if (there?.same && !isSure) return there.same
-      return (await added.fix(key, name, phone)) ?? (there?.isNotCompared ? { is: 'not_compared' as const } : null)
+      // Whose browser this is cannot be read either, so nobody looked.
+      return (await added.fix(key, name, phone)) ?? (its.typed && (there?.isNotCompared ?? true) ? { is: 'not_compared' as const } : null)
     },
 
     /** Before the server is asked. Null: nothing is due. */
@@ -169,7 +172,7 @@ export function customerStore(store: Store) {
       const kept = await inOne('r', [customers], async () => ({ is: 'read' as const, both: await both() }), false)
       if (kept.is === 'failed') return kept.because === 'storage' ? { mark: 'unread', version: null } : kept
       const [[head, its], now] = [kept.both, Date.now()]
-      if (!head || !isWhole(head, its) || isOver(head, now)) return { mark: head?.mark ?? null, version: null }
+      if (!head || !isWhole(head, its) || !its.hasFiles || isOver(head, now)) return { mark: head?.mark ?? null, version: null }
       return now - head.got < spacing ? null : { mark: head.mark, version: head.version }
     },
 
@@ -189,7 +192,7 @@ export function customerStore(store: Store) {
       const saved = await inOne('rw', [customers], async (): Promise<SavedCustomers> => {
         if (asked.mark !== 'unread' && (((await customers.get('head')) as HeadRow | undefined)?.mark ?? null) !== asked.mark) return refused('unclear')
         if (found) await customers.clear()
-        if (found) await customers.put({ ...here, key: 'list', version, customers: found })
+        if (found) await customers.put({ ...here, key: 'list', version, customers: found, hasFiles: true })
         await customers.put({ ...here, key: 'head', mark, version, asOf: serverTime, got: now, seen: now })
         return { is: 'saved' }
       })

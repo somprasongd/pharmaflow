@@ -1,7 +1,7 @@
 import { asksOfWarfarin, topics, warfarinIn, type Answer, type OfWarfarin, type Topic } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { areOfAnother, askAgain, askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
+import { areOfAnother, askAgain, askAnew, putAside, setAnswer, setNames, setWarfarin, stillAside, withoutOldAnswers, type Aside, type Cart } from '@/local/cart'
 import type { Drugs } from '@/local/drug-data'
 import { countOf, withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -49,9 +49,10 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   const [toChoose, setToChoose] = useState<string>()
   /** Somebody said that there is one, and not yet which. */
   const [unnamed, setUnnamed] = useState<readonly Topic[]>([])
-  /** What stood in a list before somebody chose another answer, which one press of an arrow does. It goes with the answers. */
-  const [left, setLeft] = useState<Partial<Record<ListTopic, readonly Part[]>>>({})
-  if (cart.areAnswersCleared && Object.keys(left).length) setLeft({})
+  /** What stood in a list before somebody chose another answer, which one press of an arrow does, and whose it is: the cart says whether that one still takes the drug, whatever was pressed since. */
+  const [left, setLeft] = useState<Aside<Partial<Record<ListTopic, readonly Part[]>>> | null>(null)
+  const stillLeft = stillAside(left, cart)
+  if (stillLeft !== left) setLeft(stillLeft)
   const isMoved = areOfAnother(cart)
   const fields = useRef<HTMLDivElement>(null)
   const type = (its: Typed) => setTyped((now) => ({ ...now, ...its }))
@@ -59,16 +60,17 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   const shownOf = (topic: Topic) => (answers[topic].is === 'unknown' && unnamed.includes(topic) ? 'yes' : answers[topic].is)
   const answer = (topic: Topic, to: { is: string }) => run(what, (its, now) => setAnswer(its, now, topic, to as Answer<Topic>))
   /** With nothing in the list nobody knows what it is, which is not the same as none. */
-  function change(topic: ListTopic, to: (parts: readonly Part[]) => readonly Part[]) {
+  function change(topic: ListTopic, to: (parts: readonly Part[], of: Cart) => readonly Part[]) {
     run(what, (its, now) => {
-      const these = to(partsOf(withoutOldAnswers(its, now).answers, topic))
+      const of = withoutOldAnswers(its, now)
+      const these = to(partsOf(of.answers, topic), of)
       return setAnswer(its, now, topic, (these.length ? { is: 'yes', these } : { is: 'unknown' }) as Answer<ListTopic>)
     })
     setUnnamed((all) => [...all, topic])
   }
   function choose(topic: Topic, to: string) {
-    if (isList(topic) && to === 'yes') return change(topic, (parts) => withParts(parts, left[topic] ?? []))
-    if (isList(topic) && shownOf(topic) === 'yes') setLeft((all) => ({ ...all, [topic]: partsOf(answers, topic) }))
+    if (isList(topic) && to === 'yes') return change(topic, (parts, of) => withParts(parts, stillAside(left, of)?.its[topic] ?? []))
+    if (isList(topic) && shownOf(topic) === 'yes') setLeft(putAside(cart, { ...stillLeft?.its, [topic]: partsOf(answers, topic) }))
     type({ [topic]: undefined })
     setUnnamed((all) => all.filter((each) => each !== topic))
     answer(topic, { is: to })
@@ -112,13 +114,11 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     const name = typed[of]?.trim() || null
     if (typed[of] === undefined || hasCode(typed[of])) return
     if (name !== cart[of]) run(of === 'buyer' ? 'ชื่อผู้ซื้อ' : 'ชื่อผู้รับยา', (now, around) => setNames(now, around, { ...now, [of]: name }))
-    if (of === 'receiver' && cart.receiver && name !== cart.receiver) setLeft({})
     type({ [of]: undefined })
   }
   function chooseWho(to: boolean) {
     // What whoever buys said of themselves comes back with them, and nothing of the other one may (setNames).
     if (!to && (cart.buyer || cart.ownAnswers)) { setTyped({}); setUnnamed([]) }
-    setLeft({})
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   /** Whoever was just chosen from the files stays. A name that was only typed goes (LBL-01/S27). */
@@ -127,7 +127,6 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     run(what, (now, around) => (isMoved && cart.customer ? askAgain(now, around) : askAnew(now, around, isMoved || cart.buyer ? isForAnother : null)))
     setTyped({})
     setUnnamed([])
-    setLeft({})
     fields.current?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus()
   }
   /** Whoever closes it means what they typed. A lock takes the dialog away without this. */
