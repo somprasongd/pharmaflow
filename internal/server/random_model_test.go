@@ -49,12 +49,12 @@ type receipt struct {
 }
 
 type bill struct {
-	event, no             string
-	id, device            int
-	at                    time.Time
-	lines                 []*line
-	total, paid, refunded int // paid: total, less what was rounded off
-	cash                  int // of paid
+	event, no       string
+	id, device      int
+	at              time.Time
+	lines           []*line
+	total, refunded int
+	paid, cash      int // paid: total, less what was rounded off. cash: of that
 }
 
 type line struct {
@@ -121,8 +121,8 @@ func (l *line) cameBack() int {
 	return n
 }
 
-// cost is what the line cost the shop. What came back before it had a lot cost nothing.
-func (l *line) cost() string {
+// cost is what the line cost the shop, or nil. What came back before it had a lot cost nothing.
+func (l *line) cost() any {
 	known, satang := 0, 0
 	for _, w := range l.waits {
 		known += w.back
@@ -133,7 +133,7 @@ func (l *line) cost() string {
 		}
 	}
 	if known != l.qty {
-		return "?"
+		return nil
 	}
 	return fmt.Sprint(satang)
 }
@@ -368,7 +368,7 @@ type shift struct {
 
 // String is what the program has to say of it. Nobody knows what has to be there when nobody knows what was in it at first.
 func (s *shift) String() string {
-	expected, off := "?", "?"
+	expected, off := "null", "null"
 	if s.float != unknown {
 		if expected = fmt.Sprint(s.float + s.in - s.out); s.closed != unknown {
 			off = fmt.Sprint(s.closed - s.float - s.in + s.out)

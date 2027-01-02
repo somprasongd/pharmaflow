@@ -224,10 +224,10 @@ func (t *till) number(in, out int) int {
 // pay is in cash, by transfer, or half of each, and the cash is as round gives it. A return does not read all of it.
 func (w *world) pay(satang int, name string, round func(cash int) int) (ways []obj, cash, rounded int) {
 	cash, ways = one(w, []int{satang, 0, satang / 2}), []obj{}
-	satang -= cash
+	transfer := satang - cash
 	rounded = round(cash) - cash
 	cash += rounded
-	for i, some := range []int{cash, satang} {
+	for i, some := range []int{cash, transfer} {
 		if some > 0 {
 			ways = append(ways, obj{"method": []string{"cash", "transfer"}[i], "channel": nil, name: some, "reference": nil, "confirmedBy": nil, "tendered": nil, "change": nil})
 		}
@@ -306,10 +306,6 @@ func (w *world) giveBack(t *till) bool {
 	kind := w.pick("return", "return", "whole return", "void bill", "return too much", "return to sell what is over")
 	if kind == "return to sell what is over" {
 		bills = only(bills, func(s *bill) bool { return slices.ContainsFunc(s.rest(), part.isOver) })
-	} else if kind == "void bill" {
-		bills = only(bills, func(s *bill) bool {
-			return !slices.ContainsFunc(s.lines, func(l *line) bool { return l.cameBack() > 0 })
-		})
 	}
 	if len(bills) == 0 {
 		return false
@@ -476,25 +472,25 @@ var parts = []string{"sellable", "quarantined", "to_destroy"}
 // move is between the parts of a lot: kept apart, released, or to be destroyed.
 func (w *world) move(t *till) bool {
 	kind := w.pick("move to sellable", "move to quarantined", "move to to_destroy", "move too much", "release what is over")
-	to, from, refused := max(0, slices.Index(parts, strings.TrimPrefix(kind, "move to "))), one(w, []int{sellable, held, toDestroy}), ""
+	to, from, refused := slices.Index(parts, strings.TrimPrefix(kind, "move to ")), w.IntN(3), ""
 	if kind == "move too much" {
-		to, refused = one(w, []int{sellable, held, toDestroy}), "not_enough"
+		to, refused = w.IntN(3), "not_enough"
+	} else if kind == "release what is over" {
+		to, refused = sellable, "lot_expired"
 	}
 	if to == sellable {
 		from = held
 	}
 	lots := only(t.branch.lots, func(x *lot) bool {
-		return x.has[from] > 0 && (to != sellable || isOver(x.expires) == (kind == "release what is over"))
+		return x.has[from] > 0 && (to != sellable || isOver(x.expires) == (refused == "lot_expired"))
 	})
 	if from == to || len(lots) == 0 {
 		return false
 	}
 	x := one(w, lots)
 	qty := 1 + w.IntN(x.has[from])
-	if kind == "move too much" {
+	if refused == "not_enough" {
 		qty = x.has[from] + 1
-	} else if kind == "release what is over" {
-		refused = "lot_expired"
 	}
 	w.does(t, kind, "%d of %s from %s to %s", qty, x.no, parts[from], parts[to])
 	w.post(t, fmt.Sprintf("lots/%d/move", x.id), text(obj{"staffId": 1, "reason": "สมมติ", "from": parts[from], "to": parts[to], "qty": qty}), refused)
@@ -506,32 +502,28 @@ func (w *world) move(t *till) bool {
 
 // backorder is what people do with one: say what lot it was, or that it was not that one, or that none will come, and take that back.
 func (w *world) backorder(t *till) bool {
-	waits, fills, ends, can := []*wait{}, []*fill{}, []*end{}, []string{}
-	for _, b := range only(t.branch.waits(), func(b *wait) bool { return b.open > 0 }) {
-		if can = append(can, "end"); len(w.toFill(t, b)) > 0 {
-			waits, can = append(waits, b), append(can, "fill")
-		}
-	}
-	for _, b := range t.branch.waits() {
-		ends = append(ends, only(b.ends, func(e *end) bool { return e.left > 0 })...)
-	}
+	open, fills, can := only(t.branch.waits(), func(b *wait) bool { return b.open > 0 }), []*fill{}, []string{}
+	waits := only(open, func(b *wait) bool { return len(w.toFill(t, b)) > 0 })
+	merged := only(waits, func(b *wait) bool { return b.line.goods == fromTill })
+	ended := only(t.branch.waits(), func(b *wait) bool { return b.ended() > 0 })
 	for _, x := range t.branch.lots { // not two of one backorder, as only the numbers of the database tell which came back first
 		fills = append(fills, only(x.fills, func(f *fill) bool {
 			return f.canUndo() > 0 && len(only(x.fills, func(o *fill) bool { return o.wait == f.wait && o.qty > 0 })) == 1
 		})...)
 	}
-	can = slices.Compact(slices.Sorted(slices.Values(can)))
-	if len(ends) > 0 {
-		can = append(can, "undo end")
-	}
-	if len(fills) > 0 {
-		can = append(can, "undo fill")
+	for i, n := range []int{len(open), len(ended), len(waits), len(fills), len(merged)} {
+		if n > 0 {
+			can = append(can, []string{"end", "undo end", "fill", "undo fill", "random/S17 fill of what was merged"}[i])
+		}
 	}
 	if len(can) == 0 {
 		return false
 	}
-	switch w.pick(can...) {
-	case "fill":
+	switch kind := w.pick(can...); kind {
+	case "fill", "random/S17 fill of what was merged":
+		if kind != "fill" {
+			waits = merged
+		}
 		b := one(w, waits)
 		x := one(w, w.toFill(t, b))
 		_, factor := t.branch.lotsOf(b.line)
@@ -539,14 +531,14 @@ func (w *world) backorder(t *till) bool {
 	case "undo fill":
 		w.undo(t, one(w, fills))
 	case "end":
-		b := one(w, only(t.branch.waits(), func(b *wait) bool { return b.open > 0 }))
+		b := one(w, open)
 		qty := 1 + w.IntN(b.open)
 		w.does(t, "end", "%d of backorder %d", qty, b.id)
 		b.ends = append(b.ends, &end{w.post(t, fmt.Sprintf("backorders/%d/end", b.id), text(obj{"staffId": 1, "qty": qty, "reason": "สมมติ"}), "").said.EndID, qty})
 		b.open -= qty
 	case "undo end":
-		e := one(w, ends)
-		b := only(t.branch.waits(), func(b *wait) bool { return slices.Contains(b.ends, e) })[0]
+		b := one(w, ended)
+		e := one(w, only(b.ends, func(e *end) bool { return e.left > 0 }))
 		w.does(t, "undo end", "%d of backorder %d", e.left, b.id)
 		w.post(t, fmt.Sprintf("backorder-ends/%d/undo", e.id), text(obj{"staffId": 1, "reason": "สมมติ"}), "")
 		b.open, e.left = b.open+e.left, 0
@@ -565,7 +557,7 @@ func (w *world) fill(t *till, b *wait, x *lot, qty int) {
 	w.post(t, fmt.Sprintf("backorders/%d/fill", b.id), text(obj{"staffId": 1, "lotId": x.id, "qty": qty, "unfit": b.unfit(x)}), "")
 	_, factor := t.branch.lotsOf(b.line)
 	if b.fill(x, qty, factor); factor > 1 {
-		w.done["fill of what was merged"]++
+		w.done["random/S17 fill of what was merged"]++
 	}
 }
 
@@ -585,30 +577,28 @@ func (w *world) elsewhere(t *till) bool {
 		return false
 	}
 	s, r, b := one(w, other.bills), one(w, other.receipts), one(w, other.waits())
-	x, staff := one(w, r.lots), obj{"staffId": 1, "reason": "สมมติ", "qty": 1, "from": "sellable", "to": "quarantined"}
-	way := one(w, []struct {
-		path, body string
-		id         int
-	}{{"bills/%d", "", s.id}, {"goods-receipts/%d", "", r.id}, {"goods-receipts/%d/void", text(obj{"reason": "สมมติ"}), r.id}, {"lots/%d/move", text(staff), x.id}, {"backorders/%d/end", text(obj{"staffId": 1, "qty": 1, "reason": "สมมติ"}), b.id},
-		{"backorders/%d/fill", text(obj{"staffId": 1, "lotId": x.id, "qty": 1, "unfit": []string{}}), b.id},
-		{"bills/%d/returns", text(obj{"reason": "สมมติ", "amountSatang": 100, "isVoid": false, "lines": []obj{{"line": 1, "lotId": x.id, "qty": 1, "condition": "unchecked"}}, "payments": []obj{{"method": "cash", "channel": nil, "amountSatang": 100}}, "staffId": 1, "series": t.series, "seq": t.seq + 1}), s.id}})
-	w.does(t, "ask of the other branch", way.path, way.id)
+	x, i, why := one(w, r.lots), w.IntN(7), text(obj{"reason": "สมมติ"})
+	path := []string{"bills/%d", "goods-receipts/%d", "goods-receipts/%d/void", "lots/%d/move", "backorders/%d/end", "backorders/%d/fill", "bills/%d/returns"}[i]
+	id := []int{s.id, r.id, r.id, x.id, b.id, b.id, s.id}[i]
+	body := []string{"", "", why, text(obj{"staffId": 1, "reason": "สมมติ", "qty": 1, "from": "sellable", "to": "quarantined"}), text(obj{"staffId": 1, "qty": 1, "reason": "สมมติ"}), text(obj{"staffId": 1, "lotId": x.id, "qty": 1, "unfit": []string{}}),
+		text(obj{"reason": "สมมติ", "amountSatang": 100, "isVoid": false, "lines": []obj{{"line": 1, "lotId": x.id, "qty": 1, "condition": "unchecked"}}, "payments": []obj{{"method": "cash", "channel": nil, "amountSatang": 100}}, "staffId": 1, "series": t.series, "seq": t.seq + 1})}[i]
+	w.does(t, "ask of the other branch", path, id)
 	said := []string{}
-	for _, id := range []int{way.id, 1_000_000_000} {
-		a, all := w.ask(t, fmt.Sprintf(way.path, id), w.uuid(), way.body), obj{}
+	for _, id := range []int{id, 1_000_000_000} {
+		a, all := w.ask(t, fmt.Sprintf(path, id), w.uuid(), body), obj{}
 		if err := json.Unmarshal([]byte(a.text), &all); err != nil || a.status != http.StatusNotFound {
-			w.fail("random/S14 %s %d: %v", way.path, id, a)
+			w.fail("random/S14 %s %d: %v", path, id, a)
 		}
 		delete(all, "requestId")
 		said = append(said, text(all))
 	}
 	if said[0] != said[1] {
-		w.fail("random/S14 %s: %s", way.path, said)
+		w.fail("random/S14 %s: %s", path, said)
 	}
 	return true
 }
 
-// merge (random/S17) says that what only tills know is ten of other goods, in both branches, or that it is not. What was sold before waits for those lots then, and what came meanwhile stays of them.
+// merge says that what only tills know is ten of other goods, in both branches, or that it is not. What was sold before waits for those lots then, and what came meanwhile stays of them.
 func (w *world) merge(t *till) bool {
 	if t.branch.isMerged {
 		id := w.ids(1, "select id::text from catalog.product_merge where undone_at is null")[0]
@@ -620,31 +610,27 @@ func (w *world) merge(t *till) bool {
 		w.post(t, "products/4/merge", text(obj{"version": v[1], "intoId": 1, "intoVersion": v[0], "unitId": 2}), "")
 	}
 	now := !t.branch.isMerged
-	for _, o := range w.tills {
-		o.branch.isMerged = now
-	}
+	w.tills[0].branch.isMerged, w.tills[2].branch.isMerged = now, now
 	return true
 }
 
 // twice fills two backorders of one line from a lot, and some of that comes back. It is of the first one only, so people can undo all of the other.
 func (w *world) twice(t *till) bool {
-	for _, s := range t.branch.bills {
-		for _, l := range s.lines {
-			waits := only(l.waits, func(b *wait) bool { return b.open > 0 })
-			if len(waits) < 2 {
+	for _, b := range t.branch.waits() {
+		waits := only(b.line.waits, func(b *wait) bool { return b.open > 0 })
+		if len(waits) < 2 {
+			continue
+		}
+		for _, x := range w.toFill(t, b) {
+			if x.has[sellable] < 2 || slices.ContainsFunc(b.line.lots, func(p *part) bool { return p.lot == x }) {
 				continue
 			}
-			for _, x := range w.toFill(t, waits[0]) {
-				if x.has[sellable] < 2*ofMain || slices.ContainsFunc(l.lots, func(p *part) bool { return p.lot == x }) {
-					continue
-				}
-				w.fill(t, waits[0], x, 1)
-				w.fill(t, waits[1], x, 1)
-				w.takeBack(t, s, "return", []part{{line: l, lot: x, qty: 1}})
-				w.undo(t, x.fills[len(x.fills)-1])
-				w.done["random/S12 two fills of a line from one lot"]++
-				return true
-			}
+			w.fill(t, waits[0], x, 1)
+			w.fill(t, waits[1], x, 1)
+			w.takeBack(t, b.line.bill, "return", []part{{line: b.line, lot: x, qty: 1}})
+			w.undo(t, x.fills[len(x.fills)-1])
+			w.done["random/S12 two fills of a line from one lot"]++
+			return true
 		}
 	}
 	return false
@@ -654,9 +640,12 @@ func (w *world) twice(t *till) bool {
 func (w *world) drawer(t *till) bool {
 	kind, s, satang, in, out := "open", t.shift, 100*(1+w.IntN(50)), 0, 0
 	about := obj{"eventId": w.uuid(), "series": t.series, "at": w.at.Format(time.RFC3339), "amountSatang": satang, "staffId": 1}
-	if s == nil {
-		t.shiftID, t.shift = w.uuid(), &shift{began: w.at, float: satang, closed: unknown}
+	begin := func(float int) {
+		t.shiftID, t.shift = w.uuid(), &shift{began: w.at, float: float, closed: unknown}
 		t.shifts = append(t.shifts, t.shift)
+	}
+	if s == nil {
+		begin(satang)
 	} else {
 		kind = w.pick("cash_in", "cash_out", "count", "close", "cut")
 	}
@@ -671,19 +660,14 @@ func (w *world) drawer(t *till) bool {
 			s.float = satang - s.in + s.out
 		}
 	case "close":
-		s.closed, about["removedSatang"] = satang, satang
+		s.closed, about["removedSatang"], t.shift = satang, satang, nil
 	case "cut":
+		begin(unknown)
 		delete(about, "amountSatang")
 		delete(about, "staffId")
-		about["nextShiftId"], about["cutAt"], about["isByProgram"] = w.uuid(), about["at"], true
+		about["nextShiftId"], about["cutAt"], about["isByProgram"] = t.shiftID, about["at"], true
 	}
 	about["seq"] = t.number(in, out)
-	if kind == "close" {
-		t.shift = nil
-	} else if kind == "cut" {
-		t.shiftID, t.shift = about["nextShiftId"].(string), &shift{began: w.at, float: unknown, closed: unknown}
-		t.shifts = append(t.shifts, t.shift)
-	}
 	body := text(obj{"events": []string{text(about)}})
 	w.does(t, kind, "%d satang", satang)
 	return w.later(t, func() {
@@ -757,15 +741,12 @@ func (w *world) costs() {
 		if len(bills) == 0 {
 			continue
 		}
-		s, got, is, want := one(w, bills), struct{ Costs []*string }{}, []string{}, []string{}
+		s, got, want := one(w, bills), struct{ Costs json.RawMessage }{}, []any{}
 		w.read(t, fmt.Sprintf("bills/%d", s.id), &got)
-		for i, l := range s.lines {
-			want = append(want, fmt.Sprintf("line %d: %s", i+1, l.cost()))
+		for _, l := range s.lines {
+			want = append(want, l.cost())
 		}
-		for i, satang := range got.Costs {
-			is = append(is, fmt.Sprintf("line %d: %s", i+1, *cmp.Or(satang, new("?"))))
-		}
-		w.same("random/S9 the cost of "+s.no, is, want)
+		w.same("random/S9 the costs of "+s.no, []string{string(got.Costs)}, []string{text(want)})
 	}
 }
 
@@ -775,13 +756,8 @@ func (w *world) drawers(t *till) {
 			BeganAt time.Time
 			Cash    struct {
 				BillsSatang, InSatang, OutSatang int
-				ExpectedSatang, DifferenceSatang *int
-				Returns                          struct {
-					Paid []struct {
-						Method       string
-						AmountSatang int
-					}
-				}
+				ExpectedSatang, DifferenceSatang json.RawMessage
+				Returns                          struct{ Paid []obj }
 			}
 		}
 	}
@@ -789,22 +765,31 @@ func (w *world) drawers(t *till) {
 	is, want := []string{}, []string{}
 	for _, s := range got.Shifts {
 		for _, paid := range s.Cash.Returns.Paid {
-			if paid.Method == "cash" {
-				s.Cash.OutSatang += paid.AmountSatang
+			if paid["method"] == "cash" {
+				s.Cash.OutSatang += int(paid["amountSatang"].(float64))
 			}
 		}
-		say := func(satang *int) string {
-			if satang == nil {
-				return "?"
-			}
-			return fmt.Sprint(*satang)
-		}
-		is = append(is, fmt.Sprintf("%s: in %d, out %d, expected %s, off by %s", s.BeganAt.In(bangkok).Format(time.DateTime), s.Cash.BillsSatang+s.Cash.InSatang, s.Cash.OutSatang, say(s.Cash.ExpectedSatang), say(s.Cash.DifferenceSatang)))
+		is = append(is, fmt.Sprintf("%s: in %d, out %d, expected %s, off by %s", s.BeganAt.In(bangkok).Format(time.DateTime), s.Cash.BillsSatang+s.Cash.InSatang, s.Cash.OutSatang, s.Cash.ExpectedSatang, s.Cash.DifferenceSatang))
 	}
 	for _, s := range t.shifts {
 		want = append(want, s.String())
 	}
 	w.same(fmt.Sprintf("random/S7 the shifts of till %d", t.id), is, want)
+}
+
+// happening is what may happen: how often of all, and the kinds of it that each run has to have.
+type happening struct {
+	times int
+	do    func(*till) bool
+	kinds string
+}
+
+// never is the kinds that did not happen yet.
+func (w *world) never(of []happening) (all []string) {
+	for _, h := range of {
+		all = append(all, only(strings.Split(h.kinds, ","), func(kind string) bool { return kind != "" && w.done[kind] == 0 })...)
+	}
+	return all
 }
 
 func TestRandomSales(t *testing.T) {
@@ -830,13 +815,9 @@ func TestRandomSales(t *testing.T) {
 	}
 	day := time.Now().In(time.FixedZone("", 7*60*60)).AddDate(0, 0, -9)
 	w.at = time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location()) // so that midnight comes at the same event again
-	all, never := []func(*till) bool{}, []string{}
-	happens := []struct {
-		times int
-		do    func(*till) bool
-		kinds string
-	}{{5, w.sale, "sale,rounded sale,unreadable bill,broke off,two at once,sent again,late"}, {2, w.giveBack, "return,whole return,void bill,return too much,return to sell what is over"}, {1, w.receive, "receipt,filled by a receipt"},
-		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end,fill of what was merged"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
+	all := []func(*till) bool{}
+	happens := []happening{{5, w.sale, "sale,rounded sale,unreadable bill,broke off,two at once,sent again,late"}, {2, w.giveBack, "return,whole return,void bill,return too much,return to sell what is over"}, {1, w.receive, "receipt,filled by a receipt"},
+		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end,random/S17 fill of what was merged"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
 		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.merge, "merge,split"}, {1, w.elsewhere, "ask of the other branch"}, {1, w.connect, ""}}
 	for _, h := range happens {
 		all = append(all, slices.Repeat([]func(*till) bool{h.do}, h.times)...)
@@ -844,11 +825,13 @@ func TestRandomSales(t *testing.T) {
 	for w.n = 1; w.n <= 1000; w.n++ {
 		w.at = w.at.Add(time.Duration(1+w.IntN(12)) * time.Minute)
 		isOver := false
-		if w.n > 500 { // random/S13 what never happened comes first now
-			for _, h := range happens {
-				for _, kind := range only(strings.Split(h.kinds, ","), func(kind string) bool { return kind != "" && w.done[kind] == 0 }) {
-					w.want = kind
-					isOver = isOver || h.do(one(w, w.tills))
+		if w.n > 500 && w.n%2 == 0 { // random/S13 what never happened comes first now. Every other time, as it may need what others do
+			never := w.never(happens)
+			for _, i := range w.Perm(len(never)) {
+				w.want = never[i]
+				h := happens[slices.IndexFunc(happens, func(h happening) bool { return slices.Contains(strings.Split(h.kinds, ","), w.want) })]
+				if isOver = h.do(one(w, w.tills)); isOver {
+					break
 				}
 			}
 			w.want = ""
@@ -865,10 +848,7 @@ func TestRandomSales(t *testing.T) {
 	}
 	w.check()
 	t.Log(w.done)
-	for _, h := range happens {
-		never = append(never, only(strings.Split(h.kinds, ","), func(kind string) bool { return kind != "" && w.done[kind] == 0 })...)
-	}
-	if len(never) > 0 {
+	if never := w.never(happens); len(never) > 0 {
 		t.Errorf("random/S5 random/S13 seed %d: never %s", w.seed, strings.Join(never, ", "))
 	}
 }
