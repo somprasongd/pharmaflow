@@ -296,6 +296,8 @@ func TestMergedFileAndItsBills(t *testing.T) {
 	equal(t, "CUS-03/S10 by the number of the merge before", s.splits(t, pharmacist, 1, 2)+" "+rows(t, owner, "select count(*) from customer.customer_merge where customer_id = 1 and undone_at is null"), "changed 1")
 }
 
+const waiting = "select count(distinct l.pid) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()"
+
 // bothWait runs the two while another connection holds the files, and lets go when PostgreSQL makes both wait.
 func bothWait(t *testing.T, owner *pgxpool.Pool, calls ...func() string) []string {
 	t.Helper()
@@ -311,7 +313,6 @@ func bothWait(t *testing.T, owner *pgxpool.Pool, calls ...func() string) []strin
 	for _, call := range calls {
 		go func() { answers <- call() }()
 	}
-	const waiting = "select count(distinct l.pid) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()"
 	for end := time.Now().Add(20 * time.Second); rows(t, owner, waiting) != fmt.Sprint(len(calls)); time.Sleep(10 * time.Millisecond) {
 		if len(answers) > 0 || time.Now().After(end) {
 			t.Error("CUS-03/S11 one of them does not wait")

@@ -44,7 +44,7 @@ type Said struct {
 type Answer struct {
 	Is         Is
 	Said       *Said // the last time that somebody said this. Nil: nobody was asked, or it came from another program
-	IsConflict bool  // somebody also said the opposite, and no pharmacist has decided. Yes counts until then
+	IsConflict bool  // somebody also said the opposite, and Yes counts until a pharmacist has decided
 }
 
 // Drug is one thing on a list: an ingredient, a group of them (a topic of the central data), or only the words that were said.
@@ -73,45 +73,69 @@ func HealthOf(ctx context.Context, tx *db.Tx, key pgtype.UUID, about ...org.Righ
 	return healthOf(ctx, tx, key, hasConsent, about)
 }
 
-// hasConsent says whether the customer agreed that the shop keeps and uses this. Nobody can say so yet: issue 55 changes it here and nowhere else.
+// hasConsent says whether the customer agreed that the shop keeps and uses this. Nobody can say so yet. Issue 55 has to answer for each of the two things and
+// for each file: an allergy from another program may warn before there is a consent, and files that were merged may not agree (docs/design/04 section 5).
 func hasConsent(context.Context, db.Reader, Files) (bool, error) { return false, nil }
 
 type consent func(context.Context, db.Reader, Files) (bool, error)
 
-func healthOf(ctx context.Context, tx *db.Tx, key pgtype.UUID, mayUse consent, about []org.Right) (out Health, err error) {
-	if slices.Contains(about, org.ViewAllergies) {
-		out.AllergiesUse, err = look(ctx, tx, key, mayUse, org.ViewAllergies, "allergies", out.readAllergies)
+func healthOf(ctx context.Context, tx *db.Tx, key pgtype.UUID, mayUse consent, about []org.Right) (Health, error) {
+	var out Health
+	all := []struct {
+		right org.Right
+		name  string // in the log of who looked
+		use   *Use
+		read  func(context.Context, *customerdb.Queries, []int64) error
+	}{{org.ViewAllergies, "allergies", &out.AllergiesUse, out.readAllergies}, {org.ViewHealth, "health", &out.HealthUse, out.readHealth}}
+	for _, one := range all { // the rights before the files, as merge and split do
+		if !slices.Contains(about, one.right) {
+			continue
+		}
+		*one.use = NoConsent
+		if err := org.LockRights(ctx, tx, one.right); errors.Is(err, org.ErrForbidden) {
+			*one.use = NoRight // also when there is no such file
+		} else if err != nil {
+			return Health{}, err
+		}
 	}
-	if err == nil && slices.Contains(about, org.ViewHealth) {
-		out.HealthUse, err = look(ctx, tx, key, mayUse, org.ViewHealth, "health", out.readHealth)
+	if out.AllergiesUse != NoConsent && out.HealthUse != NoConsent {
+		return out, nil
 	}
+	files, err := lockFiles(ctx, tx, key)
 	if err != nil {
 		return Health{}, err
+	}
+	for _, one := range all {
+		if *one.use != NoConsent {
+			continue
+		}
+		isUsable, err := mayUse(ctx, tx, files)
+		if err == nil && isUsable {
+			*one.use = Usable
+			if err = customerdb.New(tx).LogHealthOpened(ctx, customerdb.LogHealthOpenedParams{Ids: files.IDs, About: one.name}); err == nil {
+				err = one.read(ctx, customerdb.New(tx), files.IDs)
+			}
+		}
+		if err != nil {
+			return Health{}, err
+		}
 	}
 	return out, nil
 }
 
-// look reads only when they may, and after the log has who looks. name: what the log calls it.
-func look(ctx context.Context, tx *db.Tx, key pgtype.UUID, mayUse consent, right org.Right, name string, read func(context.Context, *customerdb.Queries, []int64) error) (Use, error) {
-	if err := org.LockRights(ctx, tx, right); errors.Is(err, org.ErrForbidden) {
-		return NoRight, nil // also when there is no such file
-	} else if err != nil {
-		return "", err
-	}
+// lockFiles is FilesOf for who reads more of them: nobody merges or splits them before tx ends. They are locked as merge and split do.
+func lockFiles(ctx context.Context, tx *db.Tx, key pgtype.UUID) (Files, error) {
 	files, err := FilesOf(ctx, tx, key)
-	if err != nil {
-		return "", err
-	} else if len(files.IDs) == 0 {
-		return "", errNoCustomer
+	for was := []pgtype.UUID(nil); err == nil && !slices.Equal(files.Keys, was); { // again when somebody did while this waited
+		was = files.Keys
+		if err = customerdb.New(tx).LockCustomers(ctx, was); err == nil {
+			files, err = FilesOf(ctx, tx, key)
+		}
 	}
-	if isUsable, err := mayUse(ctx, tx, files); err != nil || !isUsable {
-		return NoConsent, err
+	if err == nil && len(files.IDs) == 0 {
+		err = errNoCustomer
 	}
-	q := customerdb.New(tx)
-	if err := q.LogHealthOpened(ctx, customerdb.LogHealthOpenedParams{Ids: files.IDs, About: name}); err != nil {
-		return "", err
-	}
-	return Usable, read(ctx, q, files.IDs)
+	return files, err
 }
 
 type answered = customerdb.ListAskedRow
@@ -122,26 +146,36 @@ func (h *Health) readAllergies(ctx context.Context, q *customerdb.Queries, files
 		return err
 	}
 	rows, err := q.ListAllergies(ctx, files)
-	counts := map[int64]bool{} // for each answer with a list: whether something of it still counts
 	for _, row := range rows {
-		var when *Said
+		if !row.IsEnded {
+			h.Allergies = append(h.Allergies, Drug{row.IngredientID, row.DrugGroup, row.RawText, saidIn(all, row.AskedID)})
+		}
+	}
+	h.Allergy = allergyOf(all, rows)
+	return err
+}
+
+// allergyOf is yes as long as something on a list has not ended, or somebody said yes without a list and a pharmacist did not confirm a later no. It is none only
+// when the last answer is, of all files together. When a pharmacist ended all that the last one was about, somebody has to ask again.
+func allergyOf(all []answered, rows []customerdb.ListAllergiesRow) Answer {
+	isLeft, counts := false, map[int64]bool{} // for each answer with a list: whether something of it still counts
+	for _, row := range rows {
+		isLeft = isLeft || !row.IsEnded
 		if row.AskedID != nil {
-			when = saidIn(all, *row.AskedID)
 			counts[*row.AskedID] = counts[*row.AskedID] || !row.IsEnded
 		}
-		if !row.IsEnded {
-			h.Allergies = append(h.Allergies, Drug{row.IngredientID, row.DrugGroup, row.RawText, when})
-		}
 	}
-	// A pharmacist ended all that this answer was about. That is no "none": somebody has to ask again.
-	h.Allergy = answerOf(slices.DeleteFunc(standing(all, true), func(a answered) bool {
-		isLeft, hasList := counts[a.ID]
-		return hasList && !isLeft
-	}))
-	if len(h.Allergies) > 0 && h.Allergy.Is != Yes { // whatever somebody said later
-		h.Allergy = Answer{Yes, h.Allergies[0].Said, h.Allergy.Is == None}
+	yes := slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
+		isOn, hasList := counts[a.ID]
+		return !a.IsYes || hasList && !isOn || !hasList && slices.ContainsFunc(all, func(b answered) bool { return !b.IsYes && b.IsConfirmed && isLater(b, a) })
+	})
+	switch {
+	case isLeft || len(yes) > 0:
+		return Answer{Yes, newest(yes), slices.ContainsFunc(all, func(a answered) bool { return !a.IsYes })}
+	case len(all) > 0 && !slices.MaxFunc(all, byTime).IsYes:
+		return Answer{Is: None, Said: newest(all)}
 	}
-	return err
+	return Answer{Is: NotAsked}
 }
 
 func (h *Health) readHealth(ctx context.Context, q *customerdb.Queries, files []int64) error {
@@ -153,11 +187,11 @@ func (h *Health) readHealth(ctx context.Context, q *customerdb.Queries, files []
 	for _, a := range all {
 		byTopic[a.About] = append(byTopic[a.About], a)
 	}
-	medicine := standing(byTopic["medicine"], false)
+	medicine := medicinesOf(byTopic["medicine"])
 	delete(byTopic, "medicine")
 	h.Conditions = map[string]Answer{}
 	for topic, its := range byTopic {
-		h.Conditions[topic] = answerOf(standing(its, true))
+		h.Conditions[topic] = conditionOf(its)
 	}
 	h.Medicine = answerOf(medicine)
 	ids := make([]int64, len(medicine))
@@ -166,46 +200,70 @@ func (h *Health) readHealth(ctx context.Context, q *customerdb.Queries, files []
 	}
 	rows, err := q.ListMedicines(ctx, ids)
 	for _, row := range rows {
-		h.Medicines = append(h.Medicines, Drug{Ingredient: row.IngredientID, Text: row.RawText, Said: saidIn(medicine, row.AskedID)})
+		h.Medicines = append(h.Medicines, Drug{Ingredient: row.IngredientID, Text: row.RawText, Said: saidIn(medicine, &row.AskedID)})
 	}
 	return err
 }
 
-// standing are the answers about one thing that no later one took the place of, of all files together. all has the last one first. In one file the last one
-// counts. That of another file counts too, until somebody asked again after the two were merged, and with mustConfirm a pharmacist confirmed that.
-func standing(all []answered, mustConfirm bool) []answered {
-	var out []answered
-	for i, a := range all {
-		if !slices.ContainsFunc(all[:i], func(later answered) bool {
-			isAfter := func(merged pgtype.Timestamptz) bool { return !merged.Valid || later.AskedAt.Time.After(merged.Time) }
-			return later.CustomerID == a.CustomerID || isAfter(later.MergedAt) && isAfter(a.MergedAt) && (later.IsConfirmed || !mustConfirm)
-		}) {
-			out = append(out, a)
+// medicinesOf are the last answer of each file, until somebody asks again after the merge, whichever file that is in.
+func medicinesOf(all []answered) []answered {
+	return slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
+		return slices.ContainsFunc(all, func(b answered) bool {
+			return byTime(b, a) > 0 && (b.CustomerID == a.CustomerID || isSinceMerge(b, a))
+		})
+	})
+}
+
+// conditionOf starts from the last answer of each file before the merge, and adds every later one. Of those only a later one that says the opposite takes one
+// away, and only when it was asked after the merge and a pharmacist confirmed it. A file that is alone has its last answer.
+func conditionOf(all []answered) Answer {
+	return answerOf(slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
+		return slices.ContainsFunc(all, func(b answered) bool {
+			return b.CustomerID == a.CustomerID && byTime(b, a) > 0 && !isSinceMerge(b, b) ||
+				b.IsYes != a.IsYes && b.IsConfirmed && isLater(b, a) && isSinceMerge(b, a)
+		})
+	}))
+}
+
+func isLater(b, a answered) bool { return b.AskedAt.Time.After(a.AskedAt.Time) }
+
+// isSinceMerge: b was asked when the files of both already counted as one. Never of a file that is alone.
+func isSinceMerge(b, a answered) bool {
+	return a.MergedAt.Valid && b.MergedAt.Valid && b.AskedAt.Time.After(a.MergedAt.Time) && b.AskedAt.Time.After(b.MergedAt.Time)
+}
+
+// byTime has the later one as the greater. At the same time a yes is, as it does more harm to miss one.
+func byTime(a, b answered) int {
+	order := a.AskedAt.Time.Compare(b.AskedAt.Time)
+	if order == 0 && a.IsYes != b.IsYes {
+		if order = -1; a.IsYes {
+			order = 1
 		}
 	}
-	return out
+	return order
 }
 
-// answerOf is yes when one of them is.
+// answerOf is yes when one of these is.
 func answerOf(stand []answered) Answer {
-	if len(stand) == 0 {
+	yes := slices.DeleteFunc(slices.Clone(stand), func(a answered) bool { return !a.IsYes })
+	switch {
+	case len(stand) == 0:
 		return Answer{Is: NotAsked}
+	case len(yes) == 0:
+		return Answer{Is: None, Said: newest(stand)}
 	}
-	yes := slices.IndexFunc(stand, func(a answered) bool { return a.IsYes })
-	if yes < 0 {
-		return Answer{Is: None, Said: saidBy(stand[0])}
-	}
-	return Answer{Yes, saidBy(stand[yes]), slices.ContainsFunc(stand, func(a answered) bool { return !a.IsYes })}
+	return Answer{Yes, newest(yes), len(yes) < len(stand)}
 }
 
-func saidBy(a answered) *Said {
+func newest(all []answered) *Said {
+	if len(all) == 0 {
+		return nil
+	}
+	a := slices.MaxFunc(all, byTime)
 	return &Said{a.AskedAt.Time, a.AskedBy, a.AskedAtShopID, a.IsConfirmed}
 }
 
-// saidIn is that answer. Nil when it came a moment after all was read.
-func saidIn(all []answered, id int64) *Said {
-	if i := slices.IndexFunc(all, func(a answered) bool { return a.ID == id }); i >= 0 {
-		return saidBy(all[i])
-	}
-	return nil
+// saidIn is that answer. Nil when there is no id, or it came a moment after all was read.
+func saidIn(all []answered, id *int64) *Said {
+	return newest(slices.DeleteFunc(slices.Clone(all), func(a answered) bool { return id == nil || a.ID != *id }))
 }

@@ -220,9 +220,9 @@ func (q *Queries) ListAllergies(ctx context.Context, ids []int64) ([]ListAllergi
 }
 
 const listAsked = `-- name: ListAsked :many
-select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed, m.created_at as merged_at
-from customer.customer_asked a left join customer.customer_merge m on m.customer_id = a.customer_id and m.undone_at is null
-where a.customer_id = any ($1::bigint[]) and (a.about = 'allergy') = $2::boolean order by a.asked_at desc, a.id desc
+select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed,
+  (select min(m.created_at) from customer.customer_merge m where a.customer_id in (m.customer_id, m.into_id) and m.undone_at is null)::timestamptz as merged_at
+from customer.customer_asked a where a.customer_id = any ($1::bigint[]) and (a.about = 'allergy') = $2::boolean order by a.id
 `
 
 type ListAskedParams struct {
@@ -242,7 +242,7 @@ type ListAskedRow struct {
 	MergedAt      pgtype.Timestamptz
 }
 
-// What was asked of these files about allergies, or about everything else, the last one first. merged_at: since when the file counts as another one.
+// What was asked of these files about allergies, or about everything else. merged_at: since when the file counts as another one, or, of the main one, another counts as it.
 func (q *Queries) ListAsked(ctx context.Context, arg ListAskedParams) ([]ListAskedRow, error) {
 	rows, err := q.db.Query(ctx, listAsked, arg.Ids, arg.IsAllergy)
 	if err != nil {

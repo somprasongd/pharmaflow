@@ -17,25 +17,29 @@ end $$;
 
 -- One answer about one thing.
 create table customer.customer_asked (
-  id               bigint generated always as identity primary key,
-  legal_entity_id  bigint not null default org.legal_entity() references org.legal_entity,
-  customer_id      bigint not null, -- who takes the drug, not who buys it
-  about            text not null check (about not like 'allergy\_%'), -- allergy, medicine, or a topic of the central data. An allergy to a group is a row of customer_allergy
-  topic            text generated always as (case when about not in ('allergy', 'medicine') then about end) stored references drugref.warning_topic,
-  is_yes           boolean not null, -- false: asked, and there is none
-  asked_at         timestamptz not null, -- not when it came to the server. The last one counts, so none may be from a clock that is ahead
-  asked_by         bigint not null references org.staff,
-  asked_at_shop_id bigint not null default org.shop(),
-  device_id        bigint, -- null: not known
-  created_at       timestamptz not null default now(),
-  confirmed_at     timestamptz, -- by a pharmacist. Null: that waits
-  confirmed_by     bigint references org.staff,
+  id                  bigint generated always as identity primary key,
+  legal_entity_id     bigint not null default org.legal_entity() references org.legal_entity,
+  customer_id         bigint not null, -- who takes the drug, not who buys it
+  about               text not null check (about not like 'allergy\_%'), -- allergy, medicine, or a topic of the central data. An allergy to a group is a row of customer_allergy
+  topic               text generated always as (case when about not in ('allergy', 'medicine') then about end) stored references drugref.warning_topic,
+  is_yes              boolean not null, -- false: asked, and there is none
+  asked_at            timestamptz not null, -- not when it came to the server. The last one counts, so none may be from a clock that is ahead
+  asked_by            bigint not null references org.staff,
+  asked_at_shop_id    bigint not null default org.shop(),
+  device_id           bigint, -- null: not known
+  created_at          timestamptz not null default now(),
+  confirmed_at        timestamptz, -- by a pharmacist. Null: that waits
+  confirmed_by        bigint references org.staff,
+  confirmed_shop_id   bigint,
+  confirmed_device_id bigint, -- null: not known
   unique (legal_entity_id, customer_id, id, about, is_yes),
   foreign key (legal_entity_id, customer_id) references customer.customer (legal_entity_id, id),
   foreign key (legal_entity_id, asked_at_shop_id) references org.shop (legal_entity_id, id),
   foreign key (asked_at_shop_id, device_id) references org.device (shop_id, id),
+  foreign key (legal_entity_id, confirmed_shop_id) references org.shop (legal_entity_id, id),
+  foreign key (confirmed_shop_id, confirmed_device_id) references org.device (shop_id, id),
   constraint customer_asked_not_ahead check (asked_at <= created_at),
-  constraint customer_asked_confirmed_by_one check (num_nonnulls(confirmed_at, confirmed_by) in (0, 2))
+  constraint customer_asked_confirmed_by_one check (num_nonnulls(confirmed_at, confirmed_by, confirmed_shop_id) in (0, 3) and (confirmed_device_id is null or confirmed_at is not null))
 );
 
 -- What somebody may not take. It counts until a pharmacist ends it: no later answer does that.
@@ -69,7 +73,7 @@ create table customer.customer_allergy (
 );
 create index on customer.customer_allergy (customer_id);
 
--- What somebody takes, as they said that time. Who wrote it down, when and where is in customer_asked.
+-- What somebody takes, as they said that time. When and where that was is in customer_asked.
 create table customer.customer_medicine (
   id              bigint generated always as identity primary key,
   legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,
@@ -79,6 +83,8 @@ create table customer.customer_medicine (
   is_yes          boolean not null default true check (is_yes),
   ingredient_id   bigint references drugref.ingredient,
   raw_text        text check (org.is_detail(raw_text, 200)), -- as it was said
+  created_at      timestamptz not null default now(),
+  created_by      bigint not null default nullif(current_setting('pf.staff_id', true), '')::bigint references org.staff, -- who works here. Nobody else may be written down
   foreign key (legal_entity_id, customer_id, asked_id, about, is_yes) references customer.customer_asked (legal_entity_id, customer_id, id, about, is_yes),
   constraint customer_medicine_of_something check (num_nonnulls(ingredient_id, raw_text) > 0)
 );
@@ -99,7 +105,7 @@ create table customer.health_access_log (
   foreign key (opened_at_shop_id, device_id) references org.device (shop_id, id)
 );
 
-create trigger only_once before update on customer.customer_asked for each row execute function customer.only_once('confirmed_at', 'confirmed_by', 'topic'); -- PostgreSQL makes the topic, after this
+create trigger only_once before update on customer.customer_asked for each row execute function customer.only_once('confirmed_at', 'confirmed_by', 'confirmed_shop_id', 'confirmed_device_id', 'topic'); -- PostgreSQL makes the topic, after this
 create trigger only_once before update on customer.customer_allergy for each row execute function customer.only_once('ended_at', 'ended_by', 'ended_shop_id', 'ended_device_id', 'ended_reason');
 create trigger only_once before update on customer.customer_medicine for each row execute function customer.only_once();
 create trigger only_once before update on customer.health_access_log for each row execute function customer.only_once();

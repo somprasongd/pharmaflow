@@ -84,10 +84,10 @@ order by f.main_id, f.merge_id nulls first;
 insert into customer.health_access_log (customer_id, about) select unnest(sqlc.arg(ids)::bigint[]), sqlc.arg(about)::text;
 
 -- name: ListAsked :many
--- What was asked of these files about allergies, or about everything else, the last one first. merged_at: since when the file counts as another one.
-select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed, m.created_at as merged_at
-from customer.customer_asked a left join customer.customer_merge m on m.customer_id = a.customer_id and m.undone_at is null
-where a.customer_id = any (sqlc.arg(ids)::bigint[]) and (a.about = 'allergy') = sqlc.arg(is_allergy)::boolean order by a.asked_at desc, a.id desc;
+-- What was asked of these files about allergies, or about everything else. merged_at: since when the file counts as another one, or, of the main one, another counts as it.
+select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed,
+  (select min(m.created_at) from customer.customer_merge m where a.customer_id in (m.customer_id, m.into_id) and m.undone_at is null)::timestamptz as merged_at
+from customer.customer_asked a where a.customer_id = any (sqlc.arg(ids)::bigint[]) and (a.about = 'allergy') = sqlc.arg(is_allergy)::boolean order by a.id;
 
 -- name: ListAllergies :many
 -- Also those that a pharmacist ended.

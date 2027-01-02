@@ -38,17 +38,17 @@ const (
 
 // The rights that Go code names. The others are used by their text in openapi.yaml.
 const (
-	Sell          Right = "sell"
-	Dispense      Right = "dispense-controlled"
-	ViewCost      Right = "view-cost"
-	ManageShop    Right = "manage-shop"
-	ViewHealth    Right = "view-health"
-	OpenHealth    Right = "open-health-when-needed"
-	ViewAllergies Right = "view-allergies"
-	Classify      Right = "classify-drugs"
-	EditGoods     Right = "edit-products"
-	EditPrices    Right = "edit-prices"
+	Sell       Right = "sell"
+	Dispense   Right = "dispense-controlled"
+	ViewCost   Right = "view-cost"
+	ManageShop Right = "manage-shop"
+	ViewHealth Right = "view-health"
+	OpenHealth Right = "open-health-when-needed"
+	Classify   Right = "classify-drugs"
+	EditGoods  Right = "edit-products"
+	EditPrices Right = "edit-prices"
 
+	ViewAllergies  Right = "view-allergies"
 	PriceOnReceipt Right = "price-on-receipt"
 	ExceedDiscount Right = "exceed-discount-limit" // and set a price for one line
 	OverrideSafety Right = "override-safety-gate"  // allergies and the others for the patient

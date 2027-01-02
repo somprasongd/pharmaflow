@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/customer/internal/customerdb"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -23,7 +25,7 @@ import (
 func ill(t *testing.T) (*Service, *pgxpool.Pool) {
 	t.Helper()
 	s, owner := merging(t)
-	change(t, owner, `insert into drugref.warning_topic (code, name_th, kind) values ('made_up', 'โรคสมมติ ก', 'disease'), ('made_up_too', 'โรคสมมติ ข', 'disease'), ('allergy_made_up', 'แพ้กลุ่มยาสมมติ', 'allergy');
+	change(t, owner, `insert into drugref.warning_topic (code, name_th, kind) values ('made_up', 'โรคสมมติ ก', 'disease'), ('allergy_made_up', 'แพ้กลุ่มยาสมมติ', 'allergy');
 		insert into drugref.ingredient (code, name_en) values ('ING-99999', 'made up')`)
 	return s, owner
 }
@@ -35,7 +37,7 @@ func says(t *testing.T, owner *pgxpool.Pool, file int, about string, isYes bool,
 	t.Helper()
 	change(t, owner, fmt.Sprintf(`insert into customer.customer_asked (legal_entity_id, customer_id, about, is_yes, asked_at, asked_by, asked_at_shop_id, device_id) values (1, %d, '%s', %t, '2026-%s 12:00+07', 4, 1, 1)`, file, about, isYes, day))
 	for _, one := range these {
-		more, values := "", ""
+		more, values := ", created_by", ", 4"
 		if about == "allergy" {
 			more, values = ", created_by, created_shop_id", ", 4, 1"
 		}
@@ -45,7 +47,7 @@ func says(t *testing.T, owner *pgxpool.Pool, file int, about string, isYes bool,
 
 func confirm(t *testing.T, owner *pgxpool.Pool) {
 	t.Helper()
-	change(t, owner, "update customer.customer_asked set confirmed_at = now(), confirmed_by = 4"+last)
+	change(t, owner, "update customer.customer_asked set confirmed_at = now(), confirmed_by = 4, confirmed_shop_id = 1"+last)
 }
 
 func agreed(context.Context, db.Reader, Files) (bool, error) { return true, nil }
@@ -58,7 +60,7 @@ func (s *Service) looks(t *testing.T, who db.Actor, key pgtype.UUID, mayUse cons
 		out, err = healthOf(ctx, tx, key, mayUse, about)
 		return err
 	})
-	return out, said(t, err)
+	return out, word(err)
 }
 
 // health is what the pharmacist sees of a file, when the customer agreed.
@@ -68,6 +70,10 @@ func (s *Service) health(t *testing.T, n int) string {
 	if code != "" || h.AllergiesUse != Usable || h.HealthUse != Usable {
 		t.Fatalf("%s %+v", code, h)
 	}
+	return shown(h)
+}
+
+func shown(h Health) string {
 	return list("allergy", h.Allergy, h.Allergies) + conditions(h) + list(", medicine", h.Medicine, h.Medicines)
 }
 
@@ -118,12 +124,7 @@ func TestHealthOnFile(t *testing.T) {
 	says(t, owner, 1, "allergy", true, "03-03", "ยาสมมติ ก", "ยาสมมติ ข")
 	says(t, owner, 1, "medicine", true, "03-03", "ยาสมมติ ค")
 	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up' where raw_text = 'ยาสมมติ ก'`)
-	equal(t, "CUS-01/S31 CUS-01/S32 what still counts, as it was said", s.health(t, 1), "allergy yes 03-03/4/1 +ยาสมมติ ข 03-03/4/1, made_up yes 03-02/4/1, medicine yes 03-03/4/1 +ยาสมมติ ค 03-03/4/1")
-	says(t, owner, 1, "allergy", false, "03-04")
-	equal(t, "CUS-01/S32 none later ends nothing", strings.Split(s.health(t, 1), ",")[0], "allergy yes 03-03/4/1 conflict +ยาสมมติ ข 03-03/4/1")
-	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up' where ended_at is null`)
-	equal(t, "CUS-01/S32 all ended, and then none", strings.Split(s.health(t, 1), ",")[0], "allergy none 03-04/4/1")
-
+	equal(t, "CUS-01/S31 CUS-01/S32 what still counts, as it was said", s.health(t, 1), "allergy yes 03-03/4/1 conflict +ยาสมมติ ข 03-03/4/1, made_up yes 03-02/4/1, medicine yes 03-03/4/1 +ยาสมมติ ค 03-03/4/1")
 	says(t, owner, 2, "allergy", true, "03-01", "ยาสมมติ ก")
 	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up' where ended_at is null`)
 	equal(t, "CUS-01/S32 all ended, and nobody said none", s.health(t, 2), "allergy not_asked, medicine not_asked")
@@ -148,7 +149,7 @@ func TestHealthIsKept(t *testing.T) {
 		{"CUS-01/S31 an allergy as a condition", asks + "'2026-03-01', 4, 1, 'allergy_made_up', true)", "customer_asked_about_check"},
 		{"CUS-01/S31 a group that is none", "insert into customer.customer_allergy (legal_entity_id, created_by, created_shop_id, customer_id, drug_group) values (1, 4, 1, 1, 'made_up')", "customer_allergy_drug_group_check"},
 		{"CUS-01/S31 an allergy to nothing", allergy + "1, 1, null)", "customer_allergy_of_something"},
-		{"CUS-01/S31 a medicine that is none", "insert into customer.customer_medicine (legal_entity_id, customer_id, asked_id) values (1, 1, 3)", "customer_medicine_of_something"},
+		{"CUS-01/S31 a medicine that is none", "insert into customer.customer_medicine (legal_entity_id, customer_id, asked_id, created_by) values (1, 1, 3, 4)", "customer_medicine_of_something"},
 		{"CUS-01/S31 of another file", allergy + "2, 1, 'x')", "customer_allergy_of_a_yes"},
 		{"CUS-01/S31 of a no", allergy + "1, 2, 'x')", "customer_allergy_of_a_yes"},
 		{"CUS-01/S31 of another question", allergy + "1, 3, 'x')", "customer_allergy_of_a_yes"},
@@ -189,9 +190,7 @@ func TestWhoSeesHealth(t *testing.T) {
 	h, _ = s.looks(t, noCustomers, keyOf(1), agreed, both...)
 	equal(t, "CUS-01/S34 only the rest", fmt.Sprint(h.AllergiesUse, h.Allergy, h.Allergies, " ", h.HealthUse)+conditions(h)+list(", medicine", h.Medicine, h.Medicines), "no_right{ <nil> false} [] usable, made_up yes 03-01/4/1, medicine yes 03-01/4/1 +ยาสมมติ ข 03-01/4/1")
 	equal(t, "CUS-01/S36 only what was read", rows(t, owner, looked), "1 allergies 2 2 t, 1 health 7 1 t")
-	withDevice := pharmacist
-	withDevice.Device = 1
-	s.looks(t, withDevice, keyOf(3), agreed, org.ViewHealth)
+	s.looks(t, db.Actor{Shop: 1, Staff: 4, Device: 1}, keyOf(3), agreed, org.ViewHealth)
 	equal(t, "CUS-01/S36 also when there is nothing", rows(t, owner, looked), "1 allergies 2 2 t, 1 health 7 1 t, 3 health 4 1 1 t")
 	_, here4 := s.looks(t, otherPharmacist, keyOf(1), agreed, both...)
 	_, nowhere := s.looks(t, otherPharmacist, keyOf(9), agreed, both...)
@@ -231,9 +230,9 @@ func TestWhoSeesHealth(t *testing.T) {
 		t.Errorf("CUS-01/S36 CUS-01/S37 %v", err)
 	}
 
-	change(t, owner, `select set_config('pf.staff_id', '4', true), set_config('pf.organization_id', '1', true), set_config('pf.action', 'customer.answer_confirmed', true); update customer.customer_asked set confirmed_at = now(), confirmed_by = 4 where id = 1`)
+	change(t, owner, `select set_config('pf.staff_id', '4', true), set_config('pf.organization_id', '1', true), set_config('pf.action', 'customer.answer_confirmed', true); update customer.customer_asked set confirmed_at = now(), confirmed_by = 4, confirmed_shop_id = 1 where id = 1`)
 	equal(t, "CUS-01/S37 what the audit log has", rows(t, owner, `select concat_ws(' ', action, change, entity, entity_id, before, after, other_columns) from platform.audit_log
-		where entity ~ 'asked|allergy|medicine|health'`), "customer.answer_confirmed update customer.customer_asked 1 {confirmed_at,confirmed_by}")
+		where entity ~ 'asked|allergy|medicine|health'`), "customer.answer_confirmed update customer.customer_asked 1 {confirmed_at,confirmed_by,confirmed_shop_id}")
 }
 
 func TestHealthOfMergedFiles(t *testing.T) {
@@ -241,37 +240,134 @@ func TestHealthOfMergedFiles(t *testing.T) {
 	says(t, owner, 1, "allergy", true, "02-01", "ยาสมมติ ก")
 	says(t, owner, 1, "medicine", true, "02-01", "ยาสมมติ ข")
 	says(t, owner, 1, "made_up", true, "02-01")
-	says(t, owner, 1, "made_up_too", false, "02-01")
 	says(t, owner, 2, "allergy", false, "03-01")
 	says(t, owner, 2, "medicine", true, "03-01", "ยาสมมติ ค")
-	says(t, owner, 2, "made_up_too", false, "03-01")
 	says(t, owner, 2, "made_up", false, "03-01")
 	confirm(t, owner) // before the merge, so that decides nothing
-	one, two := s.health(t, 1), s.health(t, 2)
-	merge := func() {
-		s.merges(t, 1, 2)
-		change(t, owner, "update customer.customer_merge set created_at = '2026-06-01 12:00+07' where undone_at is null")
-	}
-	merge()
+	one := s.health(t, 1)
+	s.merges(t, 1, 2)
+	change(t, owner, "update customer.customer_merge set created_at = '2026-06-01 12:00+07'")
 	change(t, owner, "delete from customer.health_access_log")
 	const allergy = "allergy yes 02-01/4/1 conflict +ยาสมมติ ก 02-01/4/1, "
-	merged := allergy + "made_up yes 02-01/4/1 conflict, made_up_too none 03-01/4/1, medicine yes 03-01/4/1 +ยาสมมติ ข 02-01/4/1 +ยาสมมติ ค 03-01/4/1"
+	merged := allergy + "made_up yes 02-01/4/1 conflict, medicine yes 03-01/4/1 +ยาสมมติ ข 02-01/4/1 +ยาสมมติ ค 03-01/4/1"
 	equal(t, "CUS-03/S40 CUS-03/S41 CUS-03/S42 by the main file", s.health(t, 2), merged)
 	equal(t, "CUS-03/S44 every file", rows(t, owner, "select customer_id || about from customer.health_access_log order by id"), "2allergies, 1allergies, 2health, 1health")
 	equal(t, "CUS-03/S40 by the other one", s.health(t, 1), merged)
-	equal(t, "CUS-03/S43 split", s.splits(t, pharmacist, 1, 1)+s.health(t, 1)+s.health(t, 2), one+two)
-
-	merge()
-	says(t, owner, 1, "medicine", true, "05-01", "ยาสมมติ ง") // asked before the merge, and came after it
-	equal(t, "CUS-03/S41 late", s.health(t, 2), strings.Replace(merged, "medicine yes 03-01/4/1 +ยาสมมติ ข 02-01/4/1 +ยาสมมติ ค 03-01/4/1", "medicine yes 05-01/4/1 +ยาสมมติ ค 03-01/4/1 +ยาสมมติ ง 05-01/4/1", 1))
 	says(t, owner, 2, "medicine", false, "07-01")
 	says(t, owner, 2, "allergy", false, "07-01")
 	confirm(t, owner)
 	says(t, owner, 2, "made_up", false, "07-01")
-	equal(t, "CUS-03/S40 CUS-03/S41 CUS-03/S42 asked again", s.health(t, 1), allergy+"made_up yes 02-01/4/1 conflict, made_up_too none 03-01/4/1, medicine none 07-01/4/1")
+	equal(t, "CUS-03/S40 CUS-03/S41 CUS-03/S42 asked again", s.health(t, 1), allergy+"made_up yes 02-01/4/1 conflict, medicine none 07-01/4/1")
 	confirm(t, owner)
 	says(t, owner, 1, "medicine", true, "07-02", "ยาสมมติ จ")
-	equal(t, "CUS-03/S41 CUS-03/S42 in the merged file, and confirmed", s.health(t, 1), allergy+"made_up none 07-01/4/1, made_up_too none 03-01/4/1, medicine yes 07-02/4/1 +ยาสมมติ จ 07-02/4/1")
-	equal(t, "CUS-03/S43 split again", s.splits(t, pharmacist, 1, 2)+s.health(t, 1), strings.Replace(one, "medicine yes 02-01/4/1 +ยาสมมติ ข 02-01/4/1", "medicine yes 07-02/4/1 +ยาสมมติ จ 07-02/4/1", 1))
-	equal(t, "CUS-03/S43 the main one", s.health(t, 2), "allergy none 07-01/4/1, made_up none 07-01/4/1, made_up_too none 03-01/4/1, medicine none 07-01/4/1")
+	equal(t, "CUS-03/S41 CUS-03/S42 in the merged file, and confirmed", s.health(t, 1), allergy+"made_up none 07-01/4/1, medicine yes 07-02/4/1 +ยาสมมติ จ 07-02/4/1")
+	equal(t, "CUS-03/S43 split", s.splits(t, pharmacist, 1, 1)+s.health(t, 1), strings.Replace(one, "medicine yes 02-01/4/1 +ยาสมมติ ข 02-01/4/1", "medicine yes 07-02/4/1 +ยาสมมติ จ 07-02/4/1", 1))
+	equal(t, "CUS-03/S43 the main one", s.health(t, 2), "allergy none 07-01/4/1, made_up none 07-01/4/1, medicine none 07-01/4/1")
+}
+
+// The three that a review found, with the real tables. TestHealthInEveryOrder has all the others.
+func TestNoneTakesNothingAway(t *testing.T) {
+	s, owner := ill(t)
+	says(t, owner, 1, "allergy", true, "03-05", "ยาสมมติ ก")
+	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up'`)
+	says(t, owner, 2, "allergy", false, "03-01")
+	says(t, owner, 1, "made_up", true, "02-01")
+	says(t, owner, 3, "allergy", true, "03-01")
+	says(t, owner, 3, "allergy", false, "03-02")
+	equal(t, "CUS-01/S32 nobody wrote down which", s.health(t, 3), "allergy yes 03-01/4/1 conflict, medicine not_asked")
+	s.merges(t, 1, 2)
+	change(t, owner, "update customer.customer_merge set created_at = '2026-06-01 12:00+07'")
+	says(t, owner, 1, "made_up", false, "07-01")
+	merged := "allergy not_asked, made_up yes 02-01/4/1 conflict, medicine not_asked"
+	equal(t, "CUS-01/S32 CUS-03/S40 CUS-03/S42", s.health(t, 2), merged)
+
+	look := func() string { // after the split. Somebody else, and without a consent: their rights and the log of who looked would also wait
+		for rows(t, owner, waiting) != "1" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		_, code := s.looks(t, branch, keyOf(1), func(ctx context.Context, r db.Reader, files Files) (bool, error) {
+			now, err := FilesOf(ctx, r, keyOf(1))
+			if !slices.Equal(now.IDs, files.IDs) {
+				t.Errorf("CUS-03/S43 half of a split: %v, now %v", files.IDs, now.IDs)
+			}
+			return false, err
+		}, both...)
+		return code
+	}
+	equal(t, "CUS-03/S43 both wait", bothWait(t, owner, func() string { return word(s.split(t.Context(), pharmacist, keyOf(1), 1)) }, look), []string{"", ""})
+}
+
+// one is an answer for TestHealthInEveryOrder. list: on, ended, or empty when nobody wrote down which.
+type one struct {
+	file, day        int
+	yes, isConfirmed bool
+	list             string
+}
+
+// told is what the scenarios say, word for word: the allergies, a condition, and what somebody takes. The merge is on day 3.
+func told(its []one, isMerged bool) string {
+	some := func(is func(one) bool) bool { return slices.ContainsFunc(its, is) }
+	isLast := func(a one, of func(one) bool) bool { // on the same day a yes is the last
+		return of(a) && !some(func(b one) bool { return of(b) && (b.day > a.day || b.day == a.day && b.yes && !a.yes) })
+	}
+	all, isAfter := func(one) bool { return true }, func(a one) bool { return isMerged && a.day > 3 }
+	before := func(file int) func(one) bool { return func(a one) bool { return a.file == file && !isAfter(a) } }
+	isOfFile := func(a one) bool { return isLast(a, before(1)) || isLast(a, before(2)) }
+	stands := func(a one) bool {
+		return (isOfFile(a) || isAfter(a)) && !some(func(b one) bool { return isAfter(b) && b.day > a.day && b.yes != a.yes && b.isConfirmed })
+	}
+	takes := func(a one) bool { return isLast(a, isAfter) || !some(isAfter) && isOfFile(a) }
+	said := func(isYes bool, is func(one) bool) bool {
+		return some(func(a one) bool { return a.yes == isYes && is(a) })
+	}
+	isAllergic := some(func(a one) bool {
+		return a.list == "on" || a.yes && a.list == "" && !some(func(b one) bool { return !b.yes && b.day > a.day && b.isConfirmed })
+	})
+	return outcome(isAllergic, said(false, all), said(false, func(a one) bool { return isLast(a, all) })) +
+		outcome(said(true, stands), said(false, stands), said(false, stands)) + outcome(said(true, takes), said(false, takes), said(false, takes))
+}
+
+func outcome(isYes, isNo, isNone bool) string {
+	if isYes {
+		return fmt.Sprintf("yes %t, ", isNo)
+	}
+	return map[bool]string{true: "none false, ", false: "not_asked false, "}[isNone]
+}
+
+// TestHealthInEveryOrder has up to three answers, each of every kind, in both files, before and after the merge, also on the same day.
+func TestHealthInEveryOrder(t *testing.T) {
+	at := func(day int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Unix(int64(day), 0), Valid: true}
+	}
+	check := func(its []one, isMerged bool) {
+		var all []answered
+		var rows []customerdb.ListAllergiesRow
+		isOn, merged := false, pgtype.Timestamptz{Time: at(3).Time, Valid: isMerged}
+		for i, a := range its {
+			all = append(all, answered{ID: int64(i), CustomerID: int64(a.file), IsYes: a.yes, AskedAt: at(a.day), IsConfirmed: a.isConfirmed, MergedAt: merged})
+			if isOn = isOn || a.list == "on"; a.list != "" {
+				rows = append(rows, customerdb.ListAllergiesRow{AskedID: &all[i].ID, IsEnded: a.list == "ended"})
+			}
+		}
+		text := ""
+		for _, a := range []Answer{allergyOf(all, rows), conditionOf(all), answerOf(medicinesOf(all))} {
+			text += fmt.Sprintf("%s %t, ", a.Is, a.IsConflict)
+		}
+		if want := told(its, isMerged); text != want || isOn && !strings.HasPrefix(text, "yes") {
+			t.Fatalf("CUS-01/S32 CUS-03/S40 CUS-03/S41 CUS-03/S42 merged %t, %+v: %s, want %s", isMerged, its, text, want)
+		}
+	}
+	var add func(its []one, isMerged bool)
+	add = func(its []one, isMerged bool) {
+		if check(its, isMerged); len(its) == 3 {
+			return
+		}
+		for i := range 64 {
+			if a := (one{1 + i%2, []int{1, 2, 4, 5}[i/2%4], i >= 16, i/8%2 == 1, []string{"", "", "on", "ended"}[i/16]}); isMerged || a.file == 1 {
+				add(append(slices.Clone(its), a), isMerged)
+			}
+		}
+	}
+	add(nil, false)
+	add(nil, true)
 }
