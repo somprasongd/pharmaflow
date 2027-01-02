@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import type { Customer, CustomerInList, MergedCustomer } from '@/api/api.gen.schemas'
-import { getOpenCustomerQueryKey, openCustomer } from '@/api/customer'
+import type { Customer, CustomerInList, DifferentAnswer, MergedCustomer } from '@/api/api.gen.schemas'
+import { getListCustomerDifferencesQueryKey, getOpenCustomerQueryKey, openCustomer } from '@/api/customer'
+import { getListPendingQueryKey } from '@/api/report'
 import { inTime, loaded } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -15,6 +16,7 @@ import { asKept, EditCustomer, splitSince, wordsOf, type Typed } from './edit-cu
 import { barring } from './find-customers'
 import { MergeCustomer } from './merge-customer'
 import { SplitCustomer } from './split-customer'
+import { DifferentHere, phoneOf, Withdraw, type Said } from './withdraw-different'
 
 type CustomerDialogProps = { id: string; name: string; /** To compare with it at once. */ mergeWith?: Pick<CustomerInList, 'key' | 'name'>; /** It was added just before this opened. */ isNew: boolean; mayMerge: boolean; focusAfter: () => HTMLElement | null; onChanged: () => void; /** They may not see customers any more. */ onBarred: () => void; /** They may not merge or split any more. */ onRefused?: () => void; onClose: () => void }
 
@@ -35,7 +37,8 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
   const [merging, setMerging] = useState<Customer>()
   const [splitting, setSplitting] = useState<{ one: MergedCustomer; main: Customer }>()
   const [said, setSaid] = useState(isNew && 'เพิ่มลูกค้าแล้ว')
-  const [told, setTold] = useState<{ title: string; text: string }>()
+  const [withdrawing, setWithdrawing] = useState<DifferentAnswer>()
+  const [told, setTold] = useState<{ kind?: 'warn' | 'unknown'; title: string; text: string }>()
   /** What somebody typed for a file that counts as another one since. */
   const [left, setLeft] = useState<Left>()
   /** The server said so before the page knew. */
@@ -55,11 +58,17 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
     setSplitting(undefined)
     setTold({ title: 'คุณรวมหรือแยกแฟ้มไม่ได้แล้ว', text: 'ให้เภสัชกรที่มีเลขใบประกอบทำ ถ้าเพิ่งกดยืนยันไป ให้เปิดแฟ้มนี้ใหม่เพื่อดูผล' })
   }
+  if (withdrawing && !mayDo) {
+    setWithdrawing(undefined)
+    setTold({ title: 'คุณดูหรือถอนคำตอบไม่ได้แล้ว', text: 'ถ้าเพิ่งกดถอนไป ไม่ทราบว่าถอนแล้วหรือยัง ให้เภสัชกรที่มีเลขใบประกอบดูในแฟ้มนี้' })
+  }
+  const client = useQueryClient()
   const status = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(status)
   async function look() {
     onChanged()
     const { isSuccess, data: now } = await refetch()
+    if (now) void client.invalidateQueries({ queryKey: getListCustomerDifferencesQueryKey(now.key) })
     return isSuccess ? now : undefined
   }
   /** Only when something was sent: every look is in the trace. */
@@ -68,6 +77,15 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
     if (isOld && await look()) setSaid('นี่คือค่าตอนนี้ ตรวจดูก่อนแก้อีกครั้ง')
   }
   const begin = (main: Customer) => { at.current = main.key; keepFocus(); setSaid(false); setTold(undefined) }
+  /** The file itself is as it was, and another look at it would be in the trace. */
+  function withdrew(of: Customer, its?: Said) {
+    setWithdrawing(undefined)
+    if (!its) return
+    if (its.kind === 'done') setSaid(`${its.title} · ${its.text}`)
+    else setTold({ ...its, kind: its.kind })
+    for (const queryKey of [getListCustomerDifferencesQueryKey(of.key), getListPendingQueryKey()]) void client.invalidateQueries({ queryKey })
+    onChanged()
+  }
   /** unsure: what nobody knows, and what to look for in the file as it is now. */
   async function closeBox(isOld: boolean, unsure?: 'รวม' | 'แยก') {
     setMerging(undefined)
@@ -92,7 +110,7 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="แฟ้มลูกค้า">
           <p ref={status} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!isFetching ? said : data ? 'กำลังโหลดค่าตอนนี้ ที่เห็นอาจเป็นค่าเก่า' : 'กำลังโหลด…'}</p>
           {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า' : 'เปิดแฟ้มนี้ไม่ได้'}</Notice>}
-          {told && <Notice kind="block" title={told.title}>{told.text}</Notice>}
+          {told && <Notice kind={told.kind ?? 'block'} title={told.title}>{told.text}</Notice>}
           {left && <LeftOver its={left} now={isFetching || error ? undefined : data} />}
           {data && (
             <>
@@ -100,6 +118,7 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
               <List rows={[['เบอร์', data.phone ?? UNKNOWN], ...added(data)]} />
               <Notice kind="unknown" title="แฟ้มนี้ไม่มีข้อมูลแพ้ยา โรค หรือยาที่กินอยู่">โปรแกรมยังไม่เก็บเรื่องเหล่านี้ จึงไม่ทราบว่าลูกค้าแพ้ยาหรือไม่ ให้ถามทุกครั้ง</Notice>
               {!!data.merged?.length && <MergedHere all={data.merged} isBusy={isFetching || !!error} onSplit={mayDo ? (one) => { begin(data); setSplitting({ one, main: data }) } : undefined} />}
+              {mayDo && <DifferentHere of={data.key} isBusy={isFetching || !!error} status={status} onWithdraw={(one) => { begin(data); setWithdrawing(one) }} onBarred={onBarred} onRefused={refused} />}
               {data.changes.length > 0 && <Changes of={data} />}
             </>
           )}
@@ -111,6 +130,7 @@ export function CustomerDialog({ id, name, mergeWith, isNew, mayMerge, focusAfte
         </DialogFooter>
         {editing && <EditCustomer seen={editing} left={left} look={look} onBarred={onBarred} onMerged={(its, isHere) => { setEditing(undefined); setLeft(its); if (!isHere) void look() }} onCancel={(isOld) => void leave(isOld)} onDone={() => void saved(editing)} />}
         {merging && mayDo && <MergeCustomer of={merging} chosen={chosen} look={look} onBarred={onBarred} onRefused={refused} onCancel={(isOld, isUnsure) => void closeBox(isOld || isUnsure, isUnsure ? 'รวม' : undefined)} onDone={(words, isLooked) => { setMerging(undefined); setSaid(words); if (!isLooked) void look() }} />}
+        {withdrawing && data && mayDo && <Withdraw answers={[withdrawing.id]} where="แฟ้มนี้" onDone={(its) => withdrew(data, its)} onBarred={onBarred} onRefused={refused}><p className="wrap-anywhere">“{data.name}” กับ “{withdrawing.name}” {phoneOf(withdrawing)}</p></Withdraw>}
         {splitting && mayDo && <SplitCustomer {...splitting} onBarred={onBarred} onRefused={refused} onDone={() => { if (left?.key === splitting.one.key) setLeft(undefined); setSaid('แยกแล้ว'); void closeBox(true) }} onOld={(its) => { setTold(its); void closeBox(true) }} onCancel={(isUnsure) => void closeBox(isUnsure, isUnsure ? 'แยก' : undefined)} />}
       </DialogContent>
     </Dialog>
