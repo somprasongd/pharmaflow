@@ -473,9 +473,10 @@ var parts = []string{"sellable", "quarantined", "to_destroy"}
 func (w *world) move(t *till) bool {
 	kind := w.pick("move to sellable", "move to quarantined", "move to to_destroy", "move too much", "release what is over")
 	to, from, refused := slices.Index(parts, strings.TrimPrefix(kind, "move to ")), w.IntN(3), ""
-	if kind == "move too much" {
+	switch kind {
+	case "move too much":
 		to, refused = w.IntN(3), "not_enough"
-	} else if kind == "release what is over" {
+	case "release what is over":
 		to, refused = sellable, "lot_expired"
 	}
 	if to == sellable {
