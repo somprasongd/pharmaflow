@@ -1,5 +1,5 @@
 import { isPlain, mainIn, type Mains } from './added-products'
-import { amongOf, isQuantity, lookAt, productFields, sawOf, topicNames, toPrice, unitOf, type Around, type Cart, type CartLine, type Cleared, type Seen } from './cart'
+import { amongOf, isQuantity, lookAt, notFor, productFields, sawOf, topicNames, toPrice, unitOf, type Around, type Cart, type CartLine, type Cleared, type Seen } from './cart'
 import { priceLines, type DrugFacts, type LotInShop } from '@pharmaflow/rules'
 import type { ProductOnDay } from './sale-data'
 
@@ -58,9 +58,7 @@ export function withMain(cart: Cart, around: Around, mains: Mains): { cart: Cart
     const inDate = before.inDate && { ...before.inDate, items: before.inDate.items.filter((i) => i.productId !== from.productId) }
     return { ...before, inDate, lines, seen: before.seen.flatMap((s) => (s.productId === from.productId ? (mine ? [] : [both]) : s === mine ? [both] : [s])) }
   }, cart) : cart
-  // Whoever said what the prescription is for saw the one before, so that is said again.
-  const isTurned = (key: number) => turned.some(({ from, into }) => from.key === key || into === key)
-  const prescription = next.prescription && { ...next.prescription, keys: next.prescription.keys.filter((key) => !isTurned(key)) }
+  const prescription = notFor(next, ...turned.flatMap(({ from, into }) => (into === null ? [from] : [from, { key: into }])))
   return { cart: turned.length ? { ...next, prescription } : next, turned, cleared, tooMany }
 }
 

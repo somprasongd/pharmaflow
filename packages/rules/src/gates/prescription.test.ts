@@ -87,6 +87,7 @@ test('POS-07/S85 POS-07/S86 another prescription, one that came or one that went
   const other = of('A*', { ...whole, seal: sealB })
   for (const gate of [4, 6, 7, 8]) expect([[of('A*'), other], [of('A'), of('A*')], [of('A*'), of('A')], [of('A*C'), of('C')], [of('A*'), of('C*')]].map(([was, now]) => lost(was!, now!, gate))).toEqual([...Array<string>(4).fill('prescription'), 'drug'])
   expect([lost(of('A*C'), of('A*C*')), lost(of('A*C*'), of('A*C'))]).toEqual(['prescription', 'prescription'])
+  expect([lost(of('As*'), of('A')), lost(of('A*s*'), of('A*'))], 'soap was all that it was for').toEqual(['prescription', null])
   const product = { overrideSatang: 50 }
   expect([lost(of('A', null, product), of('A*', whole, product), 15), lost(of('A*', whole, product), of('A*', { ...whole, seal: sealB }, product), 15)]).toEqual([null, null])
   expect(leftOf(of('s'), facts, [{ seal: checkSale(of('A*s'), facts).seal!, staffId: pharmacist, gates: [4] }]).stops, 'only soap is left').toEqual([])

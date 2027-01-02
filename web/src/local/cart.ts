@@ -252,7 +252,8 @@ export function setPrescription(cart: Cart, around: Around, its: SealedPrescript
   })
 }
 const isFor = ({ prescription }: Cart, { key }: CartLine) => !!prescription?.keys.includes(key)
-const notFor = ({ prescription: its }: Cart, { key }: CartLine) => its && { ...its, keys: its.keys.filter((each) => each !== key) }
+/** Also for every line that becomes another product by itself: whoever said what it is for saw the one before, so that has to be said again. */
+export const notFor = ({ prescription: its }: Pick<Cart, 'prescription'>, ...gone: readonly Pick<CartLine, 'key'>[]) => its && { ...its, keys: its.keys.filter((each) => !gone.some(({ key }) => key === each)) }
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
 
@@ -290,7 +291,7 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
     const quantity = same.quantity + line.quantity
     if (!isQuantity(quantity)) return refuse(now, 'quantity_wrong')
     // Together they are on the prescription only when both were.
-    return { ...d, into: same.key, cart: { ...d.cart, prescription: notFor({ ...now, prescription: isFor(now, line) ? now.prescription : notFor(now, same) }, line), lines: d.cart.lines.filter((l) => l.key !== key).map((l) => (l === same ? { ...l, quantity } : l)) } }
+    return { ...d, into: same.key, cart: { ...d.cart, prescription: notFor(now, line, ...(isFor(now, line) ? [] : [same])), lines: d.cart.lines.filter((l) => l.key !== key).map((l) => (l === same ? { ...l, quantity } : l)) } }
   })
 }
 
