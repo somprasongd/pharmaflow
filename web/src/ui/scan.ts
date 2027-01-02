@@ -63,11 +63,11 @@ export function codeIn(keys: string) {
 
 export type Keys = { text: string; at: number }
 export const noKeys: Keys = { text: '', at: -Infinity }
-/** The keys that came so fast after each other that no person typed them, with this one. */
-export function keysWith(last: Keys, { key, timeStamp: at, ctrlKey, metaKey, altKey }: KeyboardEvent): Keys {
+/** The keys that came so fast after each other that no person typed them, with this one. within: for a slower scanner. */
+export function keysWith(last: Keys, { key, timeStamp: at, ctrlKey, metaKey, altKey }: KeyboardEvent, within = quickestPerson): Keys {
   if (key === 'Shift') return last // it belongs to the capital letter after it
   if (key.length > 1 || ctrlKey || metaKey || altKey) return { text: '', at }
-  return { text: (at - last.at < quickestPerson ? last.text : '') + key, at }
+  return { text: (at - last.at < within ? last.text : '') + key, at }
 }
 
 /**

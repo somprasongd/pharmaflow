@@ -67,7 +67,7 @@ export function discountsOf({ cart, checked: { priced } }: CheckedCart, productN
   return [...ofLines, ...(share ? [`ส่วนลดท้ายบิล ${bahtOf(share)}`] : []), `เหลือยอด ${priced.totalSatang === null ? UNKNOWN : bahtOf(priced.totalSatang)}`]
 }
 
-const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
+export const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.find((s) => s.productId === productId && unitOf(s, { unitId }))?.units.find((u) => u.id === unitId)?.name ?? `หน่วย${UNKNOWN}`
 
 /** What one press says of the goods in hand: each product, and all that the bill has of it. */
 export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['productName']) => inHand.map(({ productId }) =>
@@ -83,7 +83,7 @@ const smallestIn = (cart: Cart, productId: number) => cart.seen.find((s) => s.pr
 const isIdle = ({ because, outcome }: Finding, knowsCosts: boolean) => outcome === 'unknown' && (because === 'shift_unknown' || (because === 'cost_unknown' && !knowsCosts))
 
 /** Everything that checkCart found and somebody can do something about, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, bill, facts, checked: { findings: everything, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts }: CheckedCart, { productName, staffName }: Names): Item[] {
+export function itemsOf({ cart, bill, facts, checked: { findings: everything, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts, takesPrescriptions }: CheckedCart, { productName, staffName }: Names): Item[] {
   const findings = everything.filter((f) => !isIdle(f, knowsCosts))
   const unitName = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
   const smallest = (productId: number) => smallestIn(cart, productId)
@@ -105,6 +105,8 @@ export function itemsOf({ cart, bill, facts, checked: { findings: everything, pr
     const { gate, because, lines } = f
     if (because === 'wrong_input') return [{ cause: gate !== null ? 'day_or_lots_unreadable' : cart.lines.length ? 'bill_unreadable' : 'empty', lines }]
     if (isUnbuilt(f) && gate === 13) return [{ cause: 'on_credit', lines }]
+    if (because === 'no_prescription' && !takesPrescriptions) return [{ cause: 'old_server', lines }]
+    if (because === 'no_prescription' && cart.prescription) return [{ cause: 'not_covered', lines }]
     if (hasNoPlace(f)) return [{ cause: 'no_place', lines }]
     if (gate === 12 && f.outcome === 'blocked' && because.startsWith('short_some_')) {
       if (!isSeller) return [{ lines, next: nextOfOther }]

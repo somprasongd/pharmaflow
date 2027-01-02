@@ -19,6 +19,7 @@ import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import type { Saved } from '@/local/sale-store'
 import type { GoesOnDuty } from '@/local/unlock-store'
 import { UNKNOWN } from '@/ui/unknown'
+import { unitNameIn } from './gate-items'
 import { clearedWords, cut, formInShort, nameInSale, notPaying, refusals, soldAs, twinsOf, wasWords, whyNot, type NamedInSale } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
@@ -132,6 +133,12 @@ function turnMain(before: State, around: Now, mains: Mains): State {
   return cleared.length ? tell(next, { kind: 'warn', title: clearedWords(cleared), text: [[...new Set(cleared.flatMap(({ key }) => turned.flatMap(({ from, to }) => (from.key === key ? [nameInSale(around.products.get(to.productId)!)] : []))))].join(' · '), wasWords(cleared)].filter(Boolean).join(' · ') }) : next
 }
 
+/** What the prescription was for and is not any more, although nobody took it out. Whoever sells has to say it again (notFor in cart.ts), also of what is sold without one. */
+function tellUncovered(before: State, now: State): State {
+  const gone = before.cart.prescription?.keys.filter((key) => !now.cart.prescription?.keys.includes(key)) ?? []
+  const names = before.cart.lines.flatMap(({ key, productId }) => (gone.includes(key) ? [before.names.get(productId) ?? `สินค้าเลข ${productId}`] : []))
+  return names.length ? tell(now, { kind: 'warn', title: 'ใบสั่งยาไม่ครอบสินค้าที่เปลี่ยนไป', text: `${[...new Set(names)].join(' · ')} · ถ้าอยู่ในใบสั่ง ให้เปิดใบสั่งยาแล้วเลือกใหม่` }) : now
+}
 /** With what the server made of the new products in it. Whoever sells is told of another name, as that is on the receipt. */
 function turnReal(now: State, { products }: Now): State {
   const cart = withReal(now.cart, products)
@@ -190,7 +197,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const mayBeSold = useSyncExternalStore(bills.watch, () => bills.mayBeSold(cart.id))
   const mayTurnReal = !payment && !mayBeSold
   const around = useMemo((): Now => (mayTurnReal ? fresh : standIns(cart, names, fresh, mains)), [fresh, mayTurnReal, cart, names, mains])
-  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? turnReal(turnMain(now, around, mains), around) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mains, mayTurnReal])
+  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? tellUncovered(now, turnReal(turnMain(now, around, mains), around)) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mains, mayTurnReal])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
@@ -225,7 +232,8 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
       if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
       const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
       const after = did.cleared.length ? tell(next, { kind: 'warn', title: clearedWords(did.cleared), text: [whatWent, wasWords(did.cleared)].filter(Boolean).join(' · ') }) : next
-      return note ? tell(after, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : after
+      const told = did.into !== null && !did.cart.prescription?.keys.includes(did.into) ? tellUncovered(before, after) : after
+      return note ? tell(told, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : told
     })
   }
 
@@ -233,6 +241,8 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** With the form where the name and the strength alone could be another product. */
   const called = (product: NamedInSale) => (twins.has(product.id) ? `${nameInSale(product)} · ${formInShort(product)}` : nameInSale(product))
   const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? called(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
+
+  const unitNameOf = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
 
   function add(product: NamedInSale, unit: { id: number; name: string }, quantity: number, note?: string) {
     const what = `${called(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
@@ -393,6 +403,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, quickOffer, productOf, unitOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, quickOffer, productOf, unitOf, unitNameOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

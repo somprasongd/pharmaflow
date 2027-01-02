@@ -136,5 +136,5 @@ test('POS-07/S106 one that went by itself is told until somebody knows or there 
   const emptied = [1, 2, 3].reduce((now, key) => removeLine(now, around, key).cart, cart)
   expect([emptied, renumbered(cart, 'another')].map((now) => [now.prescription, now.isPrescriptionGone, now.areAnswersCleared])).toEqual([[null, true, false], [null, true, false]])
   expect([setPrescription(gone, around, null), setPrescription(gone, around, its, [2]), setPrescription(cart, around, null)].map((did) => did.cart.isPrescriptionGone)).toEqual([false, false, false])
-  expect([renumbered(empty, 'another').isPrescriptionGone, askAnew(gone, around).cart.isPrescriptionGone]).toEqual([false, false])
+  expect([renumbered(empty, 'another'), askAnew(empty, around).cart, askAnew(gone, around).cart, askAnew(cart, around).cart].map((now) => now.isPrescriptionGone), 'POS-07/S130').toEqual([false, false, true, true])
 })
