@@ -155,7 +155,7 @@ test('CUS-03/S20 CUS-03/S28 no Enter and no scan merges, and the keyboard alone 
   expect(confirms()).toEqual([])
   await settle(600)
   await press('Enter', { after: 900 })
-  await settle()
+  await settle(600)
   expect([confirms(), box().includes('รวมแล้ว')]).toEqual([['2 into 1'], true])
 })
 
@@ -170,12 +170,47 @@ test.each([
   await push(confirm, confirm) // the second of two quick presses
   expect([confirms().length, files[0]!.into, files[1]!.into, document.activeElement === button(confirm)]).toEqual([1, undefined, undefined, true])
   has('ครั้งนี้จึงยังไม่ได้รวม', ...lines)
-  await settle(650)
+  await press('Enter', { after: 900 }) // before somebody could read that
+  await settle(700)
+  expect(confirms().length).toBe(1)
   await push(confirm)
   expect([confirms().length, box().includes('รวมแล้ว')]).toEqual([2, true])
 })
 
+test.each(['merge', 'split'].flatMap((what) => [5, 90, 400].map((after) => [what, after] as const)))('CUS-03/S20 CUS-03/S24 on the button to %s no key of a code does it, %i ms apart, and one key that somebody means does', async (what, after) => {
+  join(3, 1)
+  if (what === 'merge') await pick()
+  else await open('แยก คนสมมติ ค')
+  const [name, done] = what === 'merge' ? [confirm, confirms] : ['แยกแฟ้ม', () => sent('split')]
+  button(name)!.focus()
+  for (const code of [[...' AB 1234 ', 'Enter'], ['Enter', ...'AB 1234', 'Enter']]) {
+    for (const [i, sign] of code.entries()) await press(sign, { after: i ? after : 900, before: 5 })
+    await settle(600)
+  }
+  expect([done().length, document.activeElement === button(name)]).toEqual([0, true])
+  has(`เลื่อนไปที่ปุ่ม “${name}” กด Enter หนึ่งครั้ง แล้วรอครู่เดียว`)
+  await press(after === 90 ? ' ' : 'Enter', { after: 900 })
+  await settle(600)
+  expect(done().length).toBe(1)
+})
+
 const gone = 'รวมกับแฟ้มอื่นไปแล้ว'
+test.each([
+  ['the open one into the other', false, [[1, 2]], 'แฟ้มที่เลือก “ลูกค้าสมมติ ข”'],
+  ['the other into the open one, after a turn', true, [[2, 1]], 'แฟ้มที่เปิดไว้ “ลูกค้าสมมติ ก”'],
+  ['both into a third', false, [[1, 3], [2, 3]], 'แฟ้มอื่น “คนสมมติ ค”'],
+] as const)('CUS-03/S22 somebody merged the same two first, %s: it says so and opens the main one', async (_, isTurned, joins, main) => {
+  await pick()
+  if (isTurned) { await push('สลับแฟ้มหลัก'); await settle(650) }
+  for (const [one, into] of joins) join(one, into)
+  replies[key(1)] = ['no answer']
+  await push(confirm)
+  has('ยังไม่ทราบว่ารวมกับแฟ้มใด')
+  await push('ลองใหม่')
+  has(`มีคนรวมสองแฟ้มนี้ไปก่อนแล้ว แฟ้มหลักคือ${main}`)
+  expect([document.querySelectorAll('[role=dialog]').length, main.includes(find('[role=dialog] h2').textContent), confirms().length]).toEqual([1, true, 1])
+})
+
 test.each<[string, () => void, string[]]>([
   ['the other one is merged', () => join(2, 3), [`“ลูกค้าสมมติ ข” ${gone}`, 'กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม']],
   ['the open one is merged', () => join(1, 3), [`แฟ้มที่เปิดอยู่${gone}`, 'ไปดูแฟ้มหลักของแฟ้มนี้ก่อน']],
@@ -288,4 +323,39 @@ test.each<[string, Reply | undefined, string]>([
   expect([field('ชื่อ').value, box().includes(typed)]).toEqual(['ลูกค้าสมมติ ข', true])
   await change('คนใหม่สมมติ')
   expect([files[1]!.name, box().includes('ที่พิมพ์ไว้'), sent('change').at(-1)!.path]).toEqual(['คนใหม่สมมติ', false, `/api/customers/${key(2)}/change`])
+})
+
+test('CUS-03/S27 the file that was opened is split from the one in the form: nobody lands in the file of somebody else', async () => {
+  await pick()
+  await push('สลับแฟ้มหลัก')
+  await settle(650)
+  await push(confirm, 'แก้ชื่อหรือเบอร์')
+  delete files[0]!.into
+  replies.change = ['no answer']
+  await change('คนใหม่สมมติ')
+  await push('โหลดค่าตอนนี้')
+  has('“ลูกค้าสมมติ ก” ถูกแยกออกจากแฟ้มนี้แล้ว', 'ฟอร์มนี้แก้แฟ้มของ “ลูกค้าสมมติ ข” เบอร์ 0800000002')
+  expect([find('[role=dialog] h2').textContent, field('ชื่อ').value, document.body.textContent.includes('รวมกับแฟ้มอื่นแล้ว')]).toEqual(['ลูกค้าสมมติ ข', 'คนใหม่สมมติ', false])
+  await settle(650)
+  await push('บันทึก')
+  has('บันทึกแล้ว · “ลูกค้าสมมติ ก” ถูกแยกออกจากแฟ้มนี้แล้ว')
+  expect([find('[role=dialog] h2').textContent, files[0]!.name, files[1]!.name]).toEqual(['คนใหม่สมมติ', 'ลูกค้าสมมติ ก', 'คนใหม่สมมติ'])
+})
+
+test.each(['here', 'by somebody else'])('CUS-03/S27 what was typed for a file that is split %s is not said to be of a merged one', async (where) => {
+  await open('แก้ชื่อหรือเบอร์')
+  join(1, 2)
+  await change('คนใหม่สมมติ')
+  if (where !== 'here') { delete files[0]!.into; replies.split = [{ status: 404, code: 'merge_not_found' }] }
+  await push('แยก ลูกค้าสมมติ ก', 'แยกแฟ้ม')
+  expect([find('[role=dialog] h2').textContent, box().includes('รวมกับแฟ้มอื่นแล้ว'), box().includes(typed), box().includes('แฟ้มที่แก้อยู่ถูกแยกออกไปแล้ว')]).toEqual(['ลูกค้าสมมติ ข', false, where !== 'here', where !== 'here'])
+})
+
+test.each(['change', 'add'])('CUS-03/S26 they may not see customers any more, and the look for the same phone before a %s is the first to know', async (what) => {
+  await open(...(what === 'change' ? ['แก้ชื่อหรือเบอร์'] : ['ปิด', 'เพิ่มลูกค้า']))
+  await choose(field('ชื่อ'), 'ลูกค้าสมมติ ค')
+  await choose(field('เบอร์'), '0800000009')
+  replies.search = [{ status: 403, code: 'forbidden' }]
+  await push(what === 'change' ? 'บันทึก' : 'เพิ่มลูกค้า')
+  expect([document.querySelectorAll('[role=dialog]').length, document.body.textContent.includes('คุณไม่มีสิทธิ์ดูลูกค้าแล้ว'), /สมมติ [กขค]|0800000/.test(document.body.textContent)]).toEqual([0, true, false])
 })

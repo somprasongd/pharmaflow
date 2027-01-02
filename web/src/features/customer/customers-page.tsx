@@ -26,7 +26,7 @@ export function CustomersPage({ title, mayMerge }: { title: string; mayMerge: bo
     <Page title={title}>
       <div><Button onClick={() => { from(); setIsAdding(true) }}><Plus className="size-5" />เพิ่มลูกค้า</Button></div>
       <FindCustomers said={said} onBarred={onBarred} onSelect={(customer) => { from(); setOpen({ customer, isNew: false }) }} />
-      {isAdding && <AddCustomer focusAfter={() => (opener.current instanceof HTMLElement ? opener.current : null)} onCancel={() => { setIsAdding(false); lookAgain() }} onOpen={(customer, isNew) => { setIsAdding(false); setOpen({ customer, isNew }); lookAgain() }} />}
+      {isAdding && <AddCustomer onBarred={onBarred} focusAfter={() => (opener.current instanceof HTMLElement ? opener.current : null)} onCancel={() => { setIsAdding(false); lookAgain() }} onOpen={(customer, isNew) => { setIsAdding(false); setOpen({ customer, isNew }); lookAgain() }} />}
       {open && <CustomerDialog key={open.customer.key} id={open.customer.key} name={open.customer.name} isNew={open.isNew} mayMerge={mayMerge} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onChanged={lookAgain} onBarred={onBarred} onClose={() => setOpen(undefined)} />}
     </Page>
   )

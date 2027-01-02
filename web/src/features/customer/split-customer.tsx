@@ -6,6 +6,7 @@ import { inTime, resultOf } from '@/ui/answers'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { HowByKeys, MeantPress } from './meant-press'
 
 /** It is below what a small screen shows. */
 const bringUp = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'nearest' })
@@ -17,6 +18,7 @@ export function SplitCustomer({ one, main, onDone, onOld, onCancel, onRefused, o
   const [isUnsure, setIsUnsure] = useState(false)
   const [why, setWhy] = useState<string>()
   const isGone = useGone()
+  const name = isUnsure ? 'กดแยกอีกครั้ง' : 'แยกแฟ้ม'
   const ofMain = `“${main.name}”`
 
   async function split() {
@@ -33,7 +35,7 @@ export function SplitCustomer({ one, main, onDone, onOld, onCancel, onRefused, o
     setWhy(problem.message)
   }
   return (
-    <ConfirmDialog startAtTop title={`แยก “${one.name}” ออกจาก ${ofMain}`} description={`สองแฟ้มจะเป็นคนละคน “${one.name}” กลับไปใช้ชื่อเดิม และเบอร์ ${one.phone ?? UNKNOWN} บิลที่ขายด้วยแฟ้มนั้นกลับไปด้วย`} confirm={isUnsure ? 'กดแยกอีกครั้ง' : 'แยกแฟ้ม'} cancel={isUnsure ? 'ปิด' : 'ไม่แยก'} onConfirm={split} onCancel={() => onCancel(isUnsure)}>
+    <MeantPress><ConfirmDialog startAtTop title={`แยก “${one.name}” ออกจาก ${ofMain}`} description={`สองแฟ้มจะเป็นคนละคน “${one.name}” กลับไปใช้ชื่อเดิม และเบอร์ ${one.phone ?? UNKNOWN} บิลที่ขายด้วยแฟ้มนั้นกลับไปด้วย`} confirm={name} cancel={isUnsure ? 'ปิด' : 'ไม่แยก'} onConfirm={split} onCancel={() => onCancel(isUnsure)}>
       <section aria-label="ที่จะอยู่กับแฟ้มหลักต่อ">
         <p className="font-semibold wrap-anywhere">ที่จะอยู่กับ {ofMain} ต่อ</p>
         <ul className="list-disc pl-5 wrap-anywhere">
@@ -43,6 +45,7 @@ export function SplitCustomer({ one, main, onDone, onOld, onCancel, onRefused, o
       </section>
       {isUnsure && <div ref={bringUp}><Notice kind="unknown" title="ไม่ทราบว่าแยกแล้วหรือยัง">กดอีกครั้งได้ ไม่แยกซ้ำ หรือปิดแล้วดูที่แฟ้ม</Notice></div>}
       {why && <div ref={bringUp}><Notice kind="block" title="ยังไม่ได้แยก">{why}</Notice></div>}
-    </ConfirmDialog>
+      <HowByKeys name={name} />
+    </ConfirmDialog></MeantPress>
   )
 }

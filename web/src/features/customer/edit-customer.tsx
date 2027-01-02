@@ -1,10 +1,11 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { Customer } from '@/api/api.gen.schemas'
 import { changeCustomer, findCustomers } from '@/api/customer'
 import { useGone } from '@/ui/after-press'
 import { inTime, plainText, resultOf } from '@/ui/answers'
 import { EditForm, type Doubt } from '@/ui/edit-form'
 import { TextField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { isWhole, phoneOf } from '@/local/phone'
 import type { Left } from './customer-dialog'
@@ -16,12 +17,20 @@ export const wordsOf = ({ name, phone }: Typed) => `ที่พิมพ์ไ�
 /** What was typed, as the server keeps it (clean in internal/modules/customer/customer.go). Only to compare: the server decides. */
 export const asKept = (field: keyof Typed, typed: string) => (field === 'name' ? plainText(typed) : phoneOf(typed))
 
+/** Which files were in this one and are not any more, or nothing. */
+export function splitSince(was: Customer, now: Customer | undefined) {
+  const gone = now?.key === was.key ? (was.merged ?? []).filter((each) => !now.merged?.some(({ key }) => key === each.key)) : []
+  return gone.length > 0 ? `${gone.map(({ name }) => `“${name}”`).join(', ')} ถูกแยกออกจากแฟ้มนี้แล้ว` : undefined
+}
+
 /** Whether another file has this phone. That is no error: a family shares one. */
-async function doubt({ phone }: Typed, seen: Customer): Promise<Doubt | undefined> {
+async function doubt({ phone }: Typed, seen: Customer, onBarred: () => void): Promise<Doubt | undefined> {
   const digits = phoneOf(phone)
   if (phone === seen.phone || digits === seen.phone || !isWhole(phone)) return undefined // what is no whole phone the server refuses by itself
   const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
-  if (answer?.status !== 200) return { kind: 'block', title: 'ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้', lines: [resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การแก้แฟ้มต้องต่อกับเซิร์ฟเวอร์'] }
+  const { problem } = resultOf(answer)
+  if (problem.code === 'forbidden') onBarred()
+  if (answer?.status !== 200) return { kind: 'block', title: 'ยังไม่ได้บันทึก เพราะตรวจเบอร์ซ้ำไม่ได้', lines: [problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การแก้แฟ้มต้องต่อกับเซิร์ฟเวอร์'] }
   const { customers, isMore } = answer.data
   const others = customers.filter(({ key }) => key !== seen.key)
   if (others.length === 0) return undefined
@@ -37,6 +46,8 @@ export function EditCustomer({ seen, left, look, onMerged, onBarred, onDone, onC
   const isGone = useGone()
   /** Something was sent that no look showed since. */
   const isUnsure = useRef(false)
+  /** Somebody split a file from this one: what was typed may be for that person. */
+  const [apart, setApart] = useState<{ title: string; now: Customer }>()
   async function send({ name, phone }: Typed, { version }: Customer) {
     const answer = await changeCustomer(seen.key, { version, name, phone: phone.trim() || null }, { signal: inTime() }).catch(() => undefined)
     const { isUnsure: isLost, problem } = resultOf(answer)
@@ -54,13 +65,17 @@ export function EditCustomer({ seen, left, look, onMerged, onBarred, onDone, onC
       onMerged({ key: seen.key, typed, isUnsure: isUnsure.current }, true)
       return undefined
     }
-    if (now) isUnsure.current = false
+    if (!now || isGone.current) return now
+    isUnsure.current = false
+    const title = splitSince(seen, now)
+    setApart(title ? { title, now } : undefined)
     return now
   }
   return (
-    <EditForm title={`แก้ชื่อหรือเบอร์: ${seen.name}`} confirm="บันทึก" names={names} seen={seen} valuesOf={({ name, phone }) => ({ name, phone: phone ?? '' })} asKept={asKept} doubt={doubt} look={lookHere} onDone={onDone} onCancel={onCancel} send={send}>
+    <EditForm title={`แก้ชื่อหรือเบอร์: ${seen.name}`} confirm="บันทึก" names={names} seen={seen} valuesOf={({ name, phone }) => ({ name, phone: phone ?? '' })} asKept={asKept} doubt={(typed, now) => doubt(typed, now, onBarred)} look={lookHere} onDone={onDone} onCancel={onCancel} send={send}>
       {(draft, put, errorOf) => (
         <>
+          {apart && <Notice kind="warn" title={apart.title}><span className="wrap-anywhere">ฟอร์มนี้แก้แฟ้มของ “{apart.now.name}” เบอร์ {apart.now.phone ?? UNKNOWN} ดูก่อนว่าที่พิมพ์ไว้เป็นของคนนี้</span></Notice>}
           {left && <p className="wrap-anywhere">{wordsOf(left.typed)}</p>}
           <TextField label={names.name} hint="ใส่แค่ชื่อ อย่าใส่เรื่องแพ้ยาหรือโรค" autoComplete="off" value={draft.name} onChange={(name) => put({ name })} error={errorOf('name')} />
           <TextField label={names.phone} hint="เว้นว่างได้ถ้าไม่ทราบ" inputMode="tel" autoComplete="off" value={draft.phone} onChange={(phone) => put({ phone })} error={errorOf('phone')} />

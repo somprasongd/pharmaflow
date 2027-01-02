@@ -7,10 +7,10 @@ import { inTime, resultOf } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice, StatusBadge } from '@/ui/notice'
-import { useStray } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { FindCustomers } from './find-customers'
+import { HowByKeys, MeantPress } from './meant-press'
 
 // Two files of one customer (test/scenarios/CUS-03.md, from S18 on). To merge two people is worse than to have one twice, so nothing here does it by itself or with a key that somebody did not mean.
 
@@ -36,9 +36,9 @@ function changesIn(before: Seen, now: Seen) {
   return lines.length > 0 ? lines : ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']
 }
 
-type MergeCustomerProps = { /** The file that is open. */ of: Customer; onDone: (said: string) => void; /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */ onCancel: (isOld: boolean, isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
+type MergeCustomerProps = { /** The file that is open. */ of: Customer; /** What the server has of it now. */ look: () => Promise<Customer | undefined>; /** isLooked: look gave what came of it. */ onDone: (said: string, isLooked: boolean) => void; /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */ onCancel: (isOld: boolean, isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
 
-export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: MergeCustomerProps) {
+export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred }: MergeCustomerProps) {
   const [other, setOther] = useState<One>()
   const [seen, setSeen] = useState<Seen>()
   const [told, setTold] = useState<Told>()
@@ -54,7 +54,6 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
   const found = useRef<HTMLParagraphElement>(null)
   const isGone = useGone()
   const isTooSoon = useTooSoon(seen)
-  const isStray = useStray()
   const keepFocus = useFocusKept(head)
   const { onKeyDownCapture, pressed, answered } = useAnswerFocus(area, notice)
 
@@ -78,7 +77,7 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
     const answer = await mergeCustomer(key, { intoKey: mainKey, ...(isSent && { seen: confirmed.seen }) }, { signal: inTime() }).catch(() => undefined)
     if (isGone.current) return // what comes next would be for who is there now
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
-    if (isDone) return onDone(isSent ? 'รวมแล้ว' : 'มีคนรวมสองแฟ้มนี้ไปก่อนแล้ว')
+    if (isDone && isSent) return onDone('รวมแล้ว', false)
     if (confirmed) isOld.current = true
     if (isLost && isSent) return setIsUnsure(true)
     setIsUnsure(false)
@@ -93,19 +92,29 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
       setSeen(now)
       return confirmed && setTold({ kind: 'block', title: 'ข้อมูลเปลี่ยนระหว่างที่ดู ครั้งนี้จึงยังไม่ได้รวม', lines: [...changesIn(confirmed, now), 'ดูค่าตอนนี้ด้านบนอีกครั้ง ถ้ายังเป็นคนเดียวกันแน่ ให้กดรวมใหม่'] })
     }
+    if (isDone || problem.code === 'merged' || problem.code === 'main_merged') {
+      // The server does not say with which one. The file that is open does, and it may be the other of these two.
+      const now = await look()
+      if (isGone.current) return
+      isOld.current = !now
+      setSeen(undefined)
+      const isOne = now && [now, ...(now.merged ?? [])].some((each) => each.key === one.key)
+      if (isDone || isOne) return onDone(`มีคนรวมสองแฟ้มนี้ไปก่อนแล้ว${isOne ? ` แฟ้มหลักคือ${now.key === of.key ? 'แฟ้มที่เปิดไว้' : now.key === one.key ? 'แฟ้มที่เลือก' : 'แฟ้มอื่น'} “${now.name}” ซึ่งแสดงอยู่นี้` : ''}`, true)
+      return setTold(now ? whyNot(problem, one, mainKey) : { kind: 'unknown', title: 'มีแฟ้มที่รวมไปแล้ว แต่ยังไม่ทราบว่ารวมกับแฟ้มใด', lines: ['ครั้งนี้จึงยังไม่ได้รวม'], action: again(one, mainKey) })
+    }
     if (problem.code === 'is_main' && !isTurned) return ask(one, key, confirmed, true)
     isOld.current = true
     setSeen(undefined)
-    setTold(whyNot(problem, one, mainKey, problem.code === 'merged' ? key : mainKey))
+    setTold(whyNot(problem, one, mainKey))
   }
   const again = (one: One, mainKey: string) => <Button variant="outline" onClick={() => void run(() => ask(one, mainKey))}>ลองใหม่</Button>
 
-  /** What stops it, and what to do then. gone: which of the two counts as another one already. */
-  function whyNot({ code, message }: Partial<Problem>, one: One, mainKey: string, gone: string): Told {
+  /** What stops it, and what to do then. */
+  function whyNot({ code, message }: Partial<Problem>, one: One, mainKey: string): Told {
     const kind = 'block'
     switch (code) {
-      case 'merged': case 'main_merged': return gone === of.key
-        ? { kind, title: 'แฟ้มที่เปิดอยู่รวมกับแฟ้มอื่นไปแล้ว', lines: ['ครั้งนี้จึงยังไม่ได้รวม ไปดูแฟ้มหลักของแฟ้มนี้ก่อน แล้วรวมจากที่นั่น'], action: <Button variant="outline" onClick={() => onCancel(true, false)}>ไปแฟ้มหลัก</Button> }
+      case 'merged': case 'main_merged': return (code === 'merged') === (mainKey !== of.key) // the open one is what was to be merged, or the main one
+        ? { kind, title: 'แฟ้มที่เปิดอยู่รวมกับแฟ้มอื่นไปแล้ว', lines: ['ครั้งนี้จึงยังไม่ได้รวม ไปดูแฟ้มหลักของแฟ้มนี้ก่อน แล้วรวมจากที่นั่น'], action: <Button variant="outline" onClick={() => onCancel(false, false)}>ไปแฟ้มหลัก</Button> }
         : { kind, title: `“${one.name}” รวมกับแฟ้มอื่นไปแล้ว`, lines: ['ครั้งนี้จึงยังไม่ได้รวม กด “เลือกแฟ้มอื่น” แล้วค้นชื่อเดิม จะพบแฟ้มหลักที่ใช้อยู่ตอนนี้'] }
       case 'is_main': return { kind, title: 'สองแฟ้มนี้มีแฟ้มอื่นรวมอยู่ทั้งคู่ จึงยังรวมไม่ได้', lines: ['เลือกว่าจะใช้แฟ้มใดเป็นแฟ้มหลัก แล้วแยกทุกแฟ้มออกจากอีกแฟ้มก่อน จากนั้นรวมเข้าแฟ้มหลักทีละแฟ้ม'] }
       case 'same_customer': return { kind, title: 'เป็นแฟ้มเดียวกัน', lines: ['กด “เลือกแฟ้มอื่น” แล้วเลือกอีกแฟ้มของลูกค้าคนนี้'] }
@@ -123,9 +132,10 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
   }
   const close = () => { if (!running.current) onCancel(isOld.current, isUnsure) }
   const main = seen?.of[seen.mainKey]
+  const mergeName = isUnsure ? 'กดรวมอีกครั้ง' : 'เป็นคนเดียวกัน รวมแฟ้ม'
   const restKey = seen && Object.keys(seen.of).find((key) => key !== seen.mainKey)
   return (
-    <Dialog open onOpenChange={close}>
+    <MeantPress isTooSoon={isTooSoon}><Dialog open onOpenChange={close}>
       <DialogContent className="sm:max-w-[42rem]">
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">รวมกับแฟ้มอื่น: {of.name}</DialogTitle>
@@ -154,13 +164,14 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
           </div>
         </div>
         <DialogFooter>
+          {other && seen && <HowByKeys name={mergeName} />}
           <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำงาน…'}</p>
           <Button variant="outline" busy={busy} onClick={close}>{isUnsure ? 'ปิด' : 'ไม่รวม'}</Button>
-          {/* Not the look of what comes next. A slow scanner sends its Enter like a person. */}
-          {other && seen && <Button variant="outline" busy={busy} onKeyDown={(event) => { if (isStray(event) && event.key === 'Enter') event.preventDefault() }} onClick={() => { if (!isTooSoon()) void run(() => ask(other, seen.mainKey, seen)) }}>{isUnsure ? 'กดรวมอีกครั้ง' : 'เป็นคนเดียวกัน รวมแฟ้ม'}</Button>}
+          {/* Not the look of what comes next. */}
+          {other && seen && <Button type="submit" variant="outline" busy={busy} onClick={() => { if (!isTooSoon()) void run(() => ask(other, seen.mainKey, seen)) }}>{mergeName}</Button>}
         </DialogFooter>
       </DialogContent>
-    </Dialog>
+    </Dialog></MeantPress>
   )
 }
 
