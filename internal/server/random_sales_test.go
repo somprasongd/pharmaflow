@@ -53,8 +53,8 @@ type world struct {
 	want          string // what should happen now, when it can
 }
 
-// What both branches sell, in which units. It is received in the last one: another one than before has to be looked at.
-var goods = [][]struct{ id, factor int }{{{1, 1}, {2, 10}}, {{3, 1}, {4, 12}}, {{5, 1}}}
+// What both branches sell, in which units. All but the last is received in the last one: another one than before has to be looked at.
+var goods = [][]struct{ id, factor int }{{{1, 1}, {2, 10}}, {{3, 1}, {4, 12}}, {{5, 1}}, {{6, 1}}}
 
 func one[T any](w *world, of []T) T { return of[w.IntN(len(of))] }
 
@@ -182,12 +182,12 @@ func (w *world) post(t *till, path, body, refused string) answer {
 		}
 	}
 	slices.Sort(got)
-	hasNone := want[0] == "kept" || slices.Contains([]string{"bill-series", "shift-events", "offline-returns", "void", "undo", "change", "confirm"}, path[strings.LastIndex(path, "/")+1:])
+	hasNone := want[0] == "kept" || slices.Contains([]string{"bill-series", "shift-events", "offline-returns", "void", "undo", "change", "confirm", "merge", "split"}, path[strings.LastIndex(path, "/")+1:])
 	if !slices.Equal(got, want) || a.status == 200 && !hasNone && a.number() == 0 {
 		w.fail("random/S4 %s %s: %v, %q and not %q", path, body, a, got, want)
 	}
-	if status := map[bool]int{true: http.StatusOK, false: http.StatusConflict}[refused == ""]; a.status != status || a.said.Code != refused {
-		w.fail("random/S5 random/S15 %s %s: %v, not %d %s", path, body, a, status, refused)
+	if a.status/100 != 2 && (a.status != http.StatusConflict || refused == "") || a.said.Code != refused {
+		w.fail("random/S5 random/S15 %s %s: %v, not %q", path, body, a, refused)
 	}
 	return a
 }
@@ -238,7 +238,7 @@ func (w *world) pay(satang int, name string, round func(cash int) int) (ways []o
 func (w *world) sale(t *till) bool {
 	s, lines, said := &bill{event: w.uuid(), device: t.id, at: w.at}, []obj{}, ""
 	for range 1 + w.IntN(3) {
-		l := &line{bill: s, goods: w.IntN(len(goods))}
+		l := &line{bill: s, goods: w.IntN(len(goods)), each: 1}
 		u, known, picked := one(w, goods[l.goods]), inOrder(t.branch.lots, l.goods), []obj(nil)
 		count := 1 + w.IntN(12/min(u.factor, 6))
 		l.qty, l.net = count*u.factor, count*u.factor*100
@@ -368,8 +368,8 @@ func (w *world) giveBackOffline(t *till) bool {
 	s := one(w, t.bills[max(0, len(t.bills)-10):])
 	i := w.IntN(len(s.lines))
 	l := s.lines[i]
-	qty, day := 1+w.IntN(l.qty), dayOf(w.at)
-	satang := l.net * qty / l.qty
+	qty, day := 1+w.IntN(l.qty/l.each), dayOf(w.at)
+	satang := l.net * qty * l.each / l.qty
 	ways := []obj{{"method": "cash", "channel": nil, "amountSatang": satang}}
 	body := text(obj{"returns": []string{text(obj{"eventId": w.uuid(), "billEventId": s.event, "billNo": s.no, "series": t.series, "seq": t.number(0, satang), "at": w.at.Format(time.RFC3339), "staffId": 1, "epoch": nil, "setAt": nil, "reason": "สมมติ",
 		"amountSatang": satang, "isVoid": false, "lines": []obj{{"line": i + 1, "lotId": nil, "qty": qty, "condition": "unchecked"}}, "payments": ways})}})
@@ -387,7 +387,7 @@ func (w *world) giveBackOffline(t *till) bool {
 		if s.id > 0 {
 			s.refunded += satang
 			w.returns = append(w.returns, fmt.Sprintf("bill %d device %d %s %[4]d, cash %[4]d, transfer 0", s.id, t.id, day, satang))
-			l.comeBackOffline(qty)
+			l.comeBackOffline(qty * l.each)
 		}
 	}
 	return w.later(t, send)
@@ -411,7 +411,7 @@ func (w *world) details() (*receipt, obj, string) {
 	r, lines, said := &receipt{no: fmt.Sprintf("สมมติ-%d", w.lots)}, []obj{}, ""
 	for range 1 + w.IntN(3) {
 		w.lots++
-		x := &lot{no: fmt.Sprintf("L%d", w.lots), goods: w.IntN(len(goods)), on: dayOf(w.at), cost: 50 + w.IntN(10)}
+		x := &lot{no: fmt.Sprintf("L%d", w.lots), goods: w.IntN(fromTill), on: dayOf(w.at), cost: 50 + w.IntN(10)}
 		u := goods[x.goods][len(goods[x.goods])-1]
 		count, free := (2+w.IntN(3))*max(1, 10/u.factor), w.IntN(2)
 		x.came = (count + free) * u.factor
@@ -534,7 +534,8 @@ func (w *world) backorder(t *till) bool {
 	case "fill":
 		b := one(w, waits)
 		x := one(w, w.toFill(t, b))
-		w.fill(t, b, x, 1+w.IntN(min(b.open, x.has[sellable])))
+		_, factor := t.branch.lotsOf(b.line)
+		w.fill(t, b, x, 1+w.IntN(min(b.open, x.has[sellable]/factor)))
 	case "undo fill":
 		w.undo(t, one(w, fills))
 	case "end":
@@ -555,13 +556,17 @@ func (w *world) backorder(t *till) bool {
 
 // toFill is the lots that somebody could say it was.
 func (w *world) toFill(t *till, b *wait) []*lot {
-	return only(t.branch.lots, func(x *lot) bool { return x.goods == b.line.goods && x.has[sellable] > 0 })
+	its, factor := t.branch.lotsOf(b.line)
+	return only(t.branch.lots, func(x *lot) bool { return x.goods == its && x.has[sellable] >= factor })
 }
 
 func (w *world) fill(t *till, b *wait, x *lot, qty int) {
 	w.does(t, "fill", "%d of backorder %d from %s", qty, b.id, x.no)
 	w.post(t, fmt.Sprintf("backorders/%d/fill", b.id), text(obj{"staffId": 1, "lotId": x.id, "qty": qty, "unfit": b.unfit(x)}), "")
-	b.fill(x, qty)
+	_, factor := t.branch.lotsOf(b.line)
+	if b.fill(x, qty, factor); factor > 1 {
+		w.done["fill of what was merged"]++
+	}
 }
 
 func (w *world) undo(t *till, f *fill) {
@@ -603,6 +608,24 @@ func (w *world) elsewhere(t *till) bool {
 	return true
 }
 
+// merge (random/S17) says that what only tills know is ten of other goods, in both branches, or that it is not. What was sold before waits for those lots then, and what came meanwhile stays of them.
+func (w *world) merge(t *till) bool {
+	if t.branch.isMerged {
+		id := w.ids(1, "select id::text from catalog.product_merge where undone_at is null")[0]
+		w.does(t, "split", "")
+		w.post(t, "products/4/split", text(obj{"mergeId": id}), "")
+	} else {
+		v := w.ids(2, "select version::text from catalog.product where id in (1, 4) order by id")
+		w.does(t, "merge", "")
+		w.post(t, "products/4/merge", text(obj{"version": v[1], "intoId": 1, "intoVersion": v[0], "unitId": 2}), "")
+	}
+	now := !t.branch.isMerged
+	for _, o := range w.tills {
+		o.branch.isMerged = now
+	}
+	return true
+}
+
 // twice fills two backorders of one line from a lot, and some of that comes back. It is of the first one only, so people can undo all of the other.
 func (w *world) twice(t *till) bool {
 	for _, s := range t.branch.bills {
@@ -612,7 +635,7 @@ func (w *world) twice(t *till) bool {
 				continue
 			}
 			for _, x := range w.toFill(t, waits[0]) {
-				if x.has[sellable] < 2 || slices.ContainsFunc(l.lots, func(p *part) bool { return p.lot == x }) {
+				if x.has[sellable] < 2*ofMain || slices.ContainsFunc(l.lots, func(p *part) bool { return p.lot == x }) {
 					continue
 				}
 				w.fill(t, waits[0], x, 1)
@@ -793,8 +816,9 @@ func TestRandomSales(t *testing.T) {
 	if err := dbtest.Exec(t, w.d.Owner, `insert into org.organization (name) values ('สมมติ'); insert into org.legal_entity (organization_id, name) values (1, 'สมมติ'); insert into org.shop (legal_entity_id, name) values (1, 'สมมติ 1'), (1, 'สมมติ 2'); insert into org.staff (organization_id, name) values (1, 'สมมติ เจ้าของ'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 1, 'owner'), (2, 1, 'owner');
 		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'สมมติ 1', 1), (1, 'B', 'สมมติ 2', 1), (2, 'C', 'สมมติ 3', 1);
 		insert into org.device_session (shop_id, device_id, staff_id, token_hash) select shop_id, id, 1, sha256(repeat(code, 43)::bytea) from org.device order by id; insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) select shop_id, device_id, id, 1 from org.device_session; insert into purchase.supplier (organization_id, name) values (1, 'สมมติ');
-		insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, needs_pharmacist) select 1, 'ของสมมติ ' || n, 'household', 1, now(), false from generate_series(1, 3) n;
-		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'หน่วย1', 1, true), (1, 1, 'หน่วย10', 10, false), (1, 2, 'หน่วย1', 1, true), (1, 2, 'หน่วย12', 12, false), (1, 3, 'หน่วย1', 1, true); insert into catalog.shop_product (shop_id, product_id) select s.id, p.id from org.shop s, catalog.product p; insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select s.id, u.id, 'retail', 1, 100 * u.factor, now() - interval '30 days', now() - interval '30 days', 1 from org.shop s, catalog.product_unit u;
+		insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, needs_pharmacist) select 1, 'ของสมมติ ' || n, 'household', 1, now(), false from generate_series(1, 4) n;
+		insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, said_by) values (1, 4, 1, 1, gen_random_uuid(), 'ของสมมติ 4', 'หน่วย1', 100, 1);
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'หน่วย1', 1, true), (1, 1, 'หน่วย10', 10, false), (1, 2, 'หน่วย1', 1, true), (1, 2, 'หน่วย12', 12, false), (1, 3, 'หน่วย1', 1, true), (1, 4, 'หน่วย1', 1, true); insert into catalog.shop_product (shop_id, product_id) select s.id, p.id from org.shop s, catalog.product p; insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select s.id, u.id, 'retail', 1, 100 * u.factor, now() - interval '30 days', now() - interval '30 days', 1 from org.shop s, catalog.product_unit u;
 		insert into org.shop_setting (shop_id, key, value, updated_at) values (1, 'cash_rounding', '100', now() - interval '30 days'), (2, 'cash_rounding', '25', now() - interval '30 days')`); err != nil {
 		t.Fatal(err)
 	}
@@ -812,8 +836,8 @@ func TestRandomSales(t *testing.T) {
 		do    func(*till) bool
 		kinds string
 	}{{5, w.sale, "sale,rounded sale,unreadable bill,broke off,two at once,sent again,late"}, {2, w.giveBack, "return,whole return,void bill,return too much,return to sell what is over"}, {1, w.receive, "receipt,filled by a receipt"},
-		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
-		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.elsewhere, "ask of the other branch"}, {1, w.connect, ""}}
+		{1, w.voids, "void receipt,void receipt without its goods,correct receipt"}, {3, w.backorder, "fill,undo fill,end,undo end,fill of what was merged"}, {0, w.twice, "random/S12 two fills of a line from one lot"},
+		{1, w.move, "move to sellable,move to quarantined,move to to_destroy,move too much,release what is over"}, {1, w.giveBackOffline, "offline return,offline return before its bill"}, {1, w.drawer, "open,cash_in,cash_out,count,close,cut"}, {1, w.merge, "merge,split"}, {1, w.elsewhere, "ask of the other branch"}, {1, w.connect, ""}}
 	for _, h := range happens {
 		all = append(all, slices.Repeat([]func(*till) bool{h.do}, h.times)...)
 	}

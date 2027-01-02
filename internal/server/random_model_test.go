@@ -12,6 +12,9 @@ import (
 
 const sellable, held, toDestroy, unknown = 0, 1, 2, -1
 
+// Goods that nobody ever received. While they are merged, one of them counts as so many of some other goods.
+const fromTill, main, ofMain = 3, 0, 10
+
 var bangkok = time.FixedZone("", 7*60*60)
 
 func dayOf(at time.Time) string { return at.In(bangkok).Format(time.DateOnly) }
@@ -28,6 +31,7 @@ type branch struct {
 	receipts []*receipt // without those that were voided
 	bills    []*bill    // that came, in the order in which they did
 	step     int        // to which cash is rounded down
+	isMerged bool
 }
 
 type lot struct {
@@ -56,6 +60,7 @@ type bill struct {
 type line struct {
 	bill            *bill
 	goods, qty, net int
+	each            int    // so many of qty are one of what the till sold
 	box             string // the last day on it, as the seller typed it
 	picked          []part
 	lots            []*part // that it has now, and what came back of each
@@ -68,6 +73,7 @@ type part struct {
 	lot       *lot
 	qty, back int
 	direct    int // of qty, taken when the bill came
+	factor    int // so many of the lot are one of qty
 }
 
 // wait is what was sold and had no lot then: open + filled + back + ended is always qty.
@@ -87,6 +93,7 @@ type fill struct {
 	wait        *wait
 	lot         *lot
 	qty, undone int // undone: 1 when somebody did
+	factor      int // as of part
 }
 
 func (l *line) of(x *lot) *part {
@@ -95,7 +102,7 @@ func (l *line) of(x *lot) *part {
 			return p
 		}
 	}
-	l.lots = append(l.lots, &part{line: l, lot: x})
+	l.lots = append(l.lots, &part{line: l, lot: x, factor: 1})
 	return l.lots[len(l.lots)-1]
 }
 
@@ -122,7 +129,7 @@ func (l *line) cost() string {
 	}
 	for _, p := range l.lots {
 		if p.lot.cost != unknown {
-			known, satang = known+p.qty, satang+p.qty*p.lot.cost
+			known, satang = known+p.qty, satang+p.qty*p.factor*p.lot.cost
 		}
 	}
 	if known != l.qty {
@@ -136,6 +143,14 @@ func inOrder(lots []*lot, goods int) []*lot {
 	its := only(lots, func(x *lot) bool { return x.goods == goods })
 	slices.SortStableFunc(its, func(a, b *lot) int { return cmp.Compare(cmp.Or(a.expires, "9"), cmp.Or(b.expires, "9")) })
 	return its
+}
+
+// lotsOf is the goods whose lots what was sold can be of now, and how many of those are one of it.
+func (b *branch) lotsOf(l *line) (goods, factor int) {
+	if l.goods == fromTill && b.isMerged {
+		return main, ofMain
+	}
+	return l.goods, 1
 }
 
 // sell takes the goods of a bill that came: first for the lines whose lots the seller named, and nothing that is kept apart. What was over by then only when they named it.
@@ -153,6 +168,8 @@ func (b *branch) sell(s *bill) {
 		}
 	}
 	for _, l := range s.lines {
+		l.goods, l.each = b.lotsOf(l) // and it stays so when they are split
+		l.qty *= l.each
 		for _, p := range l.picked {
 			take(l, p.lot, p.qty)
 		}
@@ -189,10 +206,11 @@ func (w *wait) unfit(x *lot) []string {
 	return all
 }
 
-func (w *wait) fill(x *lot, qty int) {
-	x.has[sellable], w.open = x.has[sellable]-qty, w.open-qty
-	w.line.of(x).qty += qty
-	x.fills = append(x.fills, &fill{wait: w, lot: x, qty: qty})
+func (w *wait) fill(x *lot, qty, factor int) {
+	x.has[sellable], w.open = x.has[sellable]-qty*factor, w.open-qty
+	p := w.line.of(x)
+	p.qty, p.factor = p.qty+qty, factor
+	x.fills = append(x.fills, &fill{wait: w, lot: x, qty: qty, factor: factor})
 }
 
 // canUndo is what of it no customer brought back. What the line took of the lot with the bill came back first, then what was undone before, and then what filled its first backorder.
@@ -218,7 +236,7 @@ func (f *fill) undoesTo() int {
 
 func (f *fill) undo(to int) {
 	n := f.canUndo()
-	f.lot.has[to], f.qty, f.wait.open, f.undone = f.lot.has[to]+n, f.qty-n, f.wait.open+n, 1
+	f.lot.has[to], f.qty, f.wait.open, f.undone = f.lot.has[to]+n*f.factor, f.qty-n, f.wait.open+n, 1
 	f.wait.line.of(f.lot).qty -= n
 }
 
@@ -231,9 +249,10 @@ func (b *branch) receive(r *receipt) (filled int) {
 	all := b.waits()
 	slices.SortFunc(all, func(a, b *wait) int { return cmp.Or(a.line.bill.at.Compare(b.line.bill.at), a.id-b.id) })
 	for _, w := range all {
-		for _, x := range inOrder(r.lots, w.line.goods) {
-			if some := min(w.open, x.has[sellable]); some > 0 && len(w.unfit(x)) == 0 {
-				w.fill(x, some)
+		goods, factor := b.lotsOf(w.line)
+		for _, x := range inOrder(r.lots, goods) {
+			if some := min(w.open, x.has[sellable]/factor); some > 0 && len(w.unfit(x)) == 0 {
+				w.fill(x, some, factor)
 				filled++
 			}
 		}
@@ -246,7 +265,7 @@ func (b *branch) void(r *receipt) bool {
 	for _, x := range r.lots {
 		left := x.has[sellable] + x.has[held] + x.has[toDestroy]
 		for _, f := range x.fills {
-			left += f.canUndo()
+			left += f.canUndo() * f.factor
 		}
 		if left < x.came {
 			return false
@@ -325,8 +344,9 @@ func (p part) comeBack(to int) {
 		}
 		return
 	}
-	p.line.of(p.lot).back += p.qty
-	p.lot.has[to] += p.qty
+	its := p.line.of(p.lot)
+	its.back += p.qty
+	p.lot.has[to] += p.qty * its.factor
 }
 
 // comeBackOffline is for what a till took back on its own and nobody checked, so it is kept apart. What is more than was left goes nowhere.
