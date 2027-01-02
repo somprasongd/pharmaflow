@@ -63,10 +63,12 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   history.replaceState(null, '', '/customers')
+  // As in Chrome. React calls whatever an effect gives back, and the page would be gone.
+  Element.prototype.scrollIntoView = () => Promise.resolve() as never
   files = [['ลูกค้าสมมติ ก', '0800000001', 1204], ['ลูกค้าสมมติ ข', '0800000002', 3], ['คนสมมติ ค', null, null]].map(([name, phone, bills], i) => ({ key: key(i + 1), version: 1, name, phone, bills }) as File)
   ;[rights, who, merges, replies, asked, held, free, since] = [['view-customers', 'classify-drugs'], 1, 0, {}, [], undefined, undefined, { mainChanged: false, mainBills: 0 }]
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
-    if (path === '/api/me') return json(200, { id: who, name: 'สมมติ หนึ่ง', roles: [], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
+    if (path === '/api/me') return !who ? json(401, { code: 'locked', message: 'จอล็อก' }) : json(200, { id: who, name: 'สมมติ หนึ่ง', roles: [], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
     if (!path.startsWith('/api/customers')) return json(503, { code: 'busy', message: 'ไม่ว่าง' })
     const body = (typeof init.body === 'string' ? JSON.parse(init.body) : {}) as Body
     asked.push({ path, body })
@@ -248,7 +250,7 @@ test('CUS-03/S26 who is no pharmacist sees what is merged, and no button', async
   expect([box().includes('แฟ้มที่รวมอยู่กับแฟ้มนี้ 1 แฟ้ม'), box().includes('แยกได้เฉพาะเภสัชกรที่มีเลขใบประกอบ'), button(toMerge), button('แยก ลูกค้าสมมติ ข')]).toEqual([true, true, undefined, undefined])
 })
 
-test.each(['merge', 'split'].flatMap((what) => ['classify-drugs', 'view-customers', 'another person', 'pharmacist_only', 'forbidden'].map((how) => [what, how] as const)))('CUS-03/S26 while the box to %s waits for an answer: %s', async (what, how) => {
+test.each(['merge', 'split'].flatMap((what) => ['classify-drugs', 'view-customers', 'another person', 'the lock', 'pharmacist_only', 'forbidden'].map((how) => [what, how] as const)))('CUS-03/S26 while the box to %s waits for an answer: %s', async (what, how) => {
   join(3, 1)
   if (what === 'merge') await pick()
   else await open('แยก คนสมมติ ค')
@@ -256,7 +258,7 @@ test.each(['merge', 'split'].flatMap((what) => ['classify-drugs', 'view-customer
   if (how.includes('_') || how === 'forbidden') replies[what] = [{ status: 403, code: how }]
   else held = new Promise((done) => { free = done })
   await push(what === 'merge' ? confirm : 'แยกแฟ้ม')
-  if (how === 'another person') who = 2
+  if (how === 'another person' || how === 'the lock') who = how === 'the lock' ? 0 : 2
   else rights = rights.filter((each) => each !== how)
   if (how !== 'pharmacist_only' && how !== 'forbidden') await comeBack()
   const isFileLeft = how === 'classify-drugs' || how === 'pharmacist_only'

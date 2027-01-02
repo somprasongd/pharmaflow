@@ -134,14 +134,19 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
         <div ref={area} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รวมแฟ้มลูกค้า" onKeyDownCapture={onKeyDownCapture}>
           <p ref={head} role="status" tabIndex={-1} className="rounded-sm font-semibold wrap-anywhere">{!other ? 'ค้นอีกแฟ้มของลูกค้าคนเดียวกัน' : seen ? 'เทียบสองแฟ้มให้แน่ก่อนรวม' : busy ? 'กำลังเทียบสองแฟ้ม…' : `แฟ้มที่เลือก: ${other.name}`}</p>
           {!other && <FindCustomers said={found} own={of.key} onBarred={onBarred} onSelect={pick} />}
-          {other && !isUnsure && <div><Button variant="outline" size="sm" busy={busy} onClick={() => pick()}>เลือกแฟ้มอื่น</Button></div>}
-          {other && seen && main && restKey && (
+          {other && seen && main && (
             <>
+              {/* First, as the button to merge is there before somebody scrolls. */}
+              <Notice kind="warn" title="รวมเฉพาะเมื่อเป็นคนเดียวกันจริง">ชื่อหรือเบอร์เหมือนกันยังไม่พอ ไม่แน่ใจให้ถามลูกค้าก่อน รวมผิดคนอันตราย เพราะต่อไปเรื่องแพ้ยาและยาที่กินอยู่ของสองแฟ้มจะใช้ร่วมกัน</Notice>
               <Compared seen={seen} keys={[of.key, other.key]} />
-              {!isUnsure && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" busy={busy} disabledReason={main.files > 0 ? `สลับไม่ได้ เพราะ “${main.name}” มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก` : undefined} onClick={() => void run(() => ask(other, restKey))}>สลับแฟ้มหลัก</Button></div>}
               <p className="wrap-anywhere">รวมแล้วใช้ชื่อ <strong>{main.name}</strong> เบอร์ <strong>{main.phone ?? UNKNOWN}</strong> · บิลของทั้งสองแฟ้มขึ้นที่แฟ้มหลัก · ไม่มีแฟ้มใดถูกลบ แยกกลับได้</p>
-              <Notice kind="warn" title="รวมเฉพาะเมื่อเป็นคนเดียวกันจริง">ชื่อหรือเบอร์เหมือนกันยังไม่พอ คนในบ้านอาจใช้เบอร์เดียวกัน ไม่แน่ใจให้ถามลูกค้าก่อน รวมผิดคนอันตราย เพราะต่อไปเรื่องแพ้ยาและยาที่กินอยู่ของสองแฟ้มจะใช้ร่วมกัน</Notice>
             </>
+          )}
+          {other && !isUnsure && (
+            <div className="flex flex-wrap items-center gap-2">
+              {main && restKey && <Button variant="outline" size="sm" busy={busy} disabledReason={main.files > 0 ? `สลับไม่ได้ เพราะ “${main.name}” มีแฟ้มอื่นรวมอยู่ จึงต้องเป็นแฟ้มหลัก` : undefined} onClick={() => void run(() => ask(other, restKey))}>สลับแฟ้มหลัก</Button>}
+              <Button variant="outline" size="sm" busy={busy} onClick={() => pick()}>เลือกแฟ้มอื่น</Button>
+            </div>
           )}
           <div ref={notice} tabIndex={-1} className="rounded-md empty:hidden">
             {isUnsure && !busy && <Notice kind="unknown" title="ไม่ทราบว่ารวมแล้วหรือยัง">กดรวมอีกครั้งได้ ไม่รวมซ้ำ หรือปิดแล้วดูที่แฟ้ม</Notice>}
