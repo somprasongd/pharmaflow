@@ -52,6 +52,14 @@ test.each(both)('POS-03/S141 a line with the number %s goes on as the main one, 
   expect(turn(its, there).cart).toBe(its)
 })
 
+test('POS-02/S193 a prescription is not for what became the main one until somebody says so again', () => {
+  const [before, there] = [around([main, old, thing(3, 'Demo Gamma (สมมติ)')]), around([merged(), thing(3, 'Demo Gamma (สมมติ)')])]
+  const said = { billId: 'made-up', salt: '0a'.repeat(32), seal: '0b'.repeat(32), patientName: null, patientYears: null, patientMonths: null, patientAddress: null, prescriberName: null, prescriberProfession: null, prescriberPlace: null, prescriptionNo: null }
+  const on = (cart: Cart) => ({ ...cart, prescription: { ...said, keys: cart.lines.map(({ key }) => key) } })
+  const [alone, beside] = [put(before, [20, 200, 1], [3, 30, 1]), put(before, [1, 10, 1], [20, 200, 1], [3, 30, 1])].map((cart) => turn(on(cart!), there).cart)
+  expect([alone!.prescription?.keys, linesOf(beside!).length, beside!.prescription?.keys]).toEqual([[2], 2, [3]])
+})
+
 test.each([
   ['its price is another one', thing(1, 'Demo Alpha (สมมติ)', {}, [price(5_000)]), 'price'], ['it is a drug', { ...main, product: { ...main.product, kind: 'drug', legalClass: 'dangerous' } }, 'product'],
   ['it is not sold now', { ...main, cannotSellBecause: ['suspended'] }, 'product'], ['it is formula for infants', { ...main, product: { ...main.product, kind: 'food', isInfantFormula: true } }, 'product'],

@@ -1,4 +1,4 @@
-import { isToSee, type Ask, type Finding, type FoundForPatient, type FoundInteraction, type Gap, type NoDiscount, type OfWarfarin, type OverLimit, type Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type FoundForPatient, type FoundInteraction, type Gap, type NoDiscount, type OfWarfarin, type OverLimit, type PrescriptionField, type Topic } from '@pharmaflow/rules'
 import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
@@ -122,6 +122,10 @@ export const reasons: Record<string, Words> = {
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
+  not_on_prescription: ['ยาควบคุมพิเศษนี้ไม่อยู่ในใบสั่งยาของบิล', 'ดูใบสั่งตัวจริง ถ้ามียานี้ให้เลือกในใบสั่งของบิล ถ้าไม่มีให้เอายานี้ออกจากบิล'],
+  no_prescriber: ['ใบสั่งยาขาดเรื่องผู้สั่ง จึงยังขายยาควบคุมพิเศษไม่ได้', 'ดูใบสั่งตัวจริงแล้วเติมในใบสั่งของบิล หรือเอายานี้ออกจากบิล'],
+  prescriber_not_allowed: ['ยาควบคุมพิเศษต้องมีใบสั่งของแพทย์ ทันตแพทย์ หรือสัตวแพทย์ชั้นหนึ่ง', 'ดูวิชาชีพในใบสั่งตัวจริง ถ้าไม่ใช่สามวิชาชีพนี้ให้เอายานี้ออกจากบิล'],
+  prescription_incomplete: ['ใบสั่งยายังขาดช่อง', 'ดูใบสั่งตัวจริงหรือถามลูกค้า แล้วเติมในใบสั่งของบิล ไม่รู้ก็ขายต่อได้'],
   tramadol_not_sold: ['ร้านนี้ตั้งไว้ว่าไม่ขายทรามาดอล', 'เอายานี้ออกจากบิล'],
   tramadol_not_ready: ['เครื่องนี้ยังขายยาที่มีทรามาดอลไม่ได้', 'เอายานี้ออกจากบิล'],
   tramadol_unknown: ['ตรวจไม่ได้ว่ายานี้มีทรามาดอล วาร์ฟาริน หรือตัวยาที่จำกัดจำนวนหรือไม่', 'ให้เภสัชกรดูตัวยาบนกล่อง ถ้ามีทรามาดอลหรือวาร์ฟาริน ให้เอายานี้ออกจากบิล ถ้ามีเดกซ์โตรเมธอร์แฟนหรือเป็นยาน้ำแก้แพ้ ให้เภสัชกรนับจำนวนเอง เพราะเครื่องอาจนับไม่ครบ'],
@@ -169,6 +173,9 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
   const over = [...(tooMany ? [`${n(tooMany)} ขวด`] : []), ...(liquid.ml > liquid.mostMl ? [`${n(liquid.ml - liquid.mostMl)} มล.`] : [])]
   return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
 }
+
+const lackWords: Record<PrescriptionField, string> = { prescriberName: 'ชื่อผู้สั่ง', prescriberProfession: 'วิชาชีพผู้สั่ง', prescriberPlace: 'ที่อยู่หรือที่ทำงานผู้สั่ง', patientName: 'ชื่อผู้ป่วย', patientAge: 'อายุผู้ป่วย', patientAddress: 'ที่อยู่ผู้ป่วย', prescriptionNo: 'เลขใบสั่ง' }
+export const lacksWords = (lacks: readonly PrescriptionField[]) => `ขาด: ${lacks.map((field) => lackWords[field]).join(' · ')}`
 
 /** An INR of 250 hundredths is 2.5. */
 export const inrText = (hundredths: number) => (hundredths / 100).toFixed(hundredths % 10 ? 2 : 1)

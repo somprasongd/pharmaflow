@@ -47,6 +47,10 @@ const byPlace = (was: readonly Line[], now: readonly Line[]) => (line: Line) => 
   const [before, after] = [was, now].map((all) => all.filter((l) => l.productId === line.productId && l.unitId === line.unitId))
   return before!.length === after!.length ? after![before!.indexOf(line)] : undefined
 }
+/** What it is for, where the lines have other keys. One of which nobody can tell is not on it any more. */
+function prescribedAgain({ prescription: its, lines }: Cart, now: readonly Line[]) {
+  return its && { ...its, keys: lines.flatMap((line) => (its.keys.includes(line.key) ? (byPlace(lines, now)(line)?.key ?? []) : [])) }
+}
 /** What was typed for a drug goes with that drug, or goes away. */
 function withLines(draft: LabelDraft, was: readonly Line[], now: readonly Line[], how: typeof byKey): LabelDraft {
   const to = new Map(was.map((line) => [line.key, how(was, now)(line)?.key]))
@@ -371,7 +375,7 @@ export function openBills() {
         asides.delete(whose)
         if (!known) rounds.delete(whose)
         const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, askedOf, ownAnswers, changedAt, areAnswersCleared } = known?.cart ?? cart
-        const itsCart = { ...cart, receiver, buyer, isForAnother, customer, buyerCustomer, answers, askedOf, ownAnswers, changedAt, areAnswersCleared }
+        const itsCart = { ...cart, receiver, buyer, isForAnother, customer, buyerCustomer, answers, askedOf, ownAnswers, prescription: prescribedAgain(known?.cart ?? cart, cart.lines), changedAt, areAnswersCleared }
         show(mine.till, { cart: itsCart, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
         taken = known?.taken ?? null
         // Its lines were counted again.

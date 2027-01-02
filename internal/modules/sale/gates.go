@@ -37,8 +37,9 @@ var notBuilt = []gatesWithoutRules{
 // onCredit is in that list too. No bill can say that it is on credit: one that nobody paid has NotPaid.
 const onCredit = 13
 
-// claimable are those of them that the rules of rulesVersion look at on the terminal: gates of packages/rules/src/gates/looked.ts. A test compares the two.
-var claimable = []int{5, 6, 7, 8, 25, 26}
+// claimable are those of them that the rules of rulesVersion look at on the terminal: gates of packages/rules/src/gates/looked.ts. A test compares the two. Of gate 10 the
+// terminal looks at what the prescription lacks. Whether a pharmacist saw it the server finds out itself (seenBy), so there a bill may say it and nothing hangs on it.
+var claimable = []int{5, 6, 7, 8, 10, 25, 26}
 
 const (
 	allAsked  = "all"
@@ -126,11 +127,12 @@ func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []cat
 			if paper.has(gate, line+1) {
 				return false
 			}
-			if !isTold || gate == 5 && paper.isBare {
+			// With a prescription that is not for the line, or does not say who prescribed, nobody looked at it as the law wants, whatever the terminal says.
+			if !isTold || gate == 5 && b.Prescribed != nil {
 				return true
 			}
 			its := b.Checked.Lines[line]
-			isLooked := slices.Contains(its.Gates, gate) && (gate == 5 || has.Count <= its.Known) // more was in it when it was sold than what the terminal looked at
+			isLooked := gate != 10 && slices.Contains(its.Gates, gate) && (gate == 5 || has.Count <= its.Known) // more was in it when it was sold than what the terminal looked at
 			return !isLooked && mayBeAbout(gate, u, has, its.Known)
 		})
 	}

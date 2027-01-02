@@ -1,5 +1,6 @@
 import { isAnswer, isOfWarfarin, topics } from '@pharmaflow/rules'
 import { isBillDiscount, isLineDiscount, isName, isObject, isQuantity, isWhole, isYesNo, notAsked, productFields, topicNames, unitFields, unitOf, type Cart } from './cart'
+import { isSealed, sealedFields } from './prescription'
 
 // Reads a cart that was kept (POS-02/S51). One that is not right is never used and never lost: whoever asks gets it back.
 
@@ -40,6 +41,7 @@ const cart = fields({
   receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), customer, buyerCustomer: customer, answers,
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'), askedOf,
   ownAnswers: orNull(fields({ answers, askedOf })),
+  prescription: orNull((x) => only([...sealedFields, 'keys'])(x) ?? list(id)((x as { keys: unknown }).keys) ?? (isSealed(x) ? null : '')),
   // Who, when and how many is for the rules, which look at it each time.
   inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })), numbers: is((x) => x === undefined || typeof x === 'string') })) })),
 })
@@ -49,7 +51,7 @@ export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string
 
 export function readCart(kept: unknown): ReadCart {
   // Before there was a button or a field for these, nobody said them.
-  const later = { inDate: null, customer: null, buyerCustomer: null, askedOf: null, ownAnswers: null }
+  const later = { inDate: null, customer: null, buyerCustomer: null, askedOf: null, ownAnswers: null, prescription: null }
   const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => Object.hasOwn(later, name) || !Object.hasOwn(kept, name))
   const its = isObject(kept) ? { ...(isOlder ? notAsked : later), ...kept } : kept
   const wrong = cart(its) ?? unlike(its as unknown as Cart)

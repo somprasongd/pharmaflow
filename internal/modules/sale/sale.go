@@ -351,11 +351,12 @@ const (
 
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
 const (
-	OtherFields = "other_fields" // the event came before, and only what a Bill has no field for was not the same
-	Unreadable  = "unreadable"   // no JSON of a bill, or it leaves out what would become 0 or an empty text
-	TooMuch     = "too_much"     // more lines, lots or letters than a bill can have
-	EventWrong  = "event_wrong"  // the device gave no event_id
-	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
+	OtherFields = "other_fields"   // the event came before, and only what a Bill has no field for was not the same
+	Unreadable  = "unreadable"     // no JSON of a bill, or it leaves out what would become 0 or an empty text
+	Cut         = "unreadable_cut" // no JSON, and it had a prescription: nothing from that on is kept, so nobody can tell what else there was
+	TooMuch     = "too_much"       // more lines, lots or letters than a bill can have
+	EventWrong  = "event_wrong"    // the device gave no event_id
+	Failed      = "failed"         // it could be read, and this program failed. The log has the cause
 )
 
 // Why people have to look at a return that a device made without the server (offline_return.go), or at its place in the bill. It is recorded with the money that was given.

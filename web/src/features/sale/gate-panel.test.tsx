@@ -2,10 +2,11 @@
 import { nothingAsked, topics, type Named } from '@pharmaflow/rules'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { contentOf } from '@/local/bill'
-import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
+import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrescription, setPrice, type Around, type Cart } from '@/local/cart'
 import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { ShopInSet } from '@/local/sale-data'
+import { sealed } from '@/local/prescription'
 import { byLaw, cartOf, limitedGoods, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { itemsOf } from './gate-items'
@@ -69,7 +70,8 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal id in_charge line lots mayDispense mayExceedDiscount mayOverrideSafety nobody nothing_found
     number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin warfarin NFKC u ingredientId text yes
     stop avoid caution separate inform bill medicine medicines unmatched age allergies breastfeeding conditions disease g6pd pregnancy state all some none not_asked
-    Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine`.split(/\s+/)
+    Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine
+    physician dentist veterinarian prescriberName prescriberProfession prescriberPlace patientName patientAge patientAddress prescriptionNo`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)
   // The type of Ask in the rules names these two.
@@ -105,6 +107,21 @@ test('POS-07/S20 POS-07/S40 a limited drug says how much is too much, and what t
   expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
   expect(limitWords({ of: 'antihistamine', count: 4, most: 3, liquid: { ml: 240, mostMl: 180 } })).toEqual(['ยาน้ำที่มียาแก้แพ้ในบัญชีของประกาศ: รวม 4 ขวด 240 มล. เกิน 1 ขวด และ 60 มล.', 'ลดให้เหลือไม่เกิน 3 ขวด และรวมไม่เกิน 180 มล.'])
   expect(limitWords({ of: 'antihistamine', count: 2, most: 3, liquid: { ml: 200, mostMl: 180 } })[0]).toMatch(/เกิน 20 มล\.$/)
+})
+test('POS-07/S92 what gates 5 and 10 say of a prescription, with what is missing and no word that was typed', async () => {
+  const around = shopWith({ ...byLaw, goods: [5, 6].map((id) => thing(id, { kind: 'drug', legalClass: 'special' })), lots: [5, 6].map((id) => lot(id, id)) })
+  const said = { patientName: 'ผู้ป่วยสมมติ', patientYears: null, patientMonths: null, patientAddress: null, prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: 'ที่ทำงานสมมติ', prescriptionNo: null }
+  for (const [more, words] of [
+    [{}, /ไม่อยู่ในใบสั่งยาของบิลสินค้าสมมติ 6 1 ชิ้นทางไปต่อ: ดูใบสั่งตัวจริง/], [{ prescriberName: null, prescriberProfession: null }, /ใบสั่งยาขาดเรื่องผู้สั่ง.*สินค้าสมมติ 5 1 ชิ้นขาด: ชื่อผู้สั่ง · วิชาชีพผู้สั่งทางไปต่อ/], [{ prescriberProfession: 'nurse' }, /ต้องมีใบสั่งของแพทย์ ทันตแพทย์ หรือสัตวแพทย์ชั้นหนึ่งสินค้าสมมติ 5 1 ชิ้นทางไปต่อ/],
+  ] as const) {
+    const cart = cartOf(around, [[5, 1], [6, 1]])
+    const did = setPrescription(cart, around, await sealed(cart.id, { ...said, ...more }), [1])
+    const { close } = await open(checkCart(did.cart, around))
+    expect([did.refused, under('กั้น')]).toEqual([null, expect.stringMatching(words)])
+    expect(under('เตือน')).toMatch(/ใบสั่งยายังขาดช่องสินค้าสมมติ 5 1 ชิ้นขาด: อายุผู้ป่วย · ที่อยู่ผู้ป่วย · เลขใบสั่งทางไปต่อ: .*รับทราบพร้อมการรับเงิน/)
+    expect(text()).not.toMatch(/ปลอดภัย|ผู้ป่วยสมมติ|ผู้สั่งสมมติ|ที่ทำงานสมมติ|nurse|ข้อที่หน้านี้ยังไม่มีคำอธิบาย/)
+    await close()
+  }
 })
 /** What gate 25 says of one drug. */
 function ofGate25(drugs: Around['drugs']) {

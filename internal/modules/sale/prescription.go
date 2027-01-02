@@ -15,6 +15,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 // The prescription of a bill (test/scenarios/POS-07.md, from S51 on). A device sends it next to the bill, in prescription, and it names a patient: it is taken out before anything
@@ -22,7 +23,7 @@ import (
 
 const (
 	mostPrescription  = 32 << 10 // bytes
-	mostPrescriptions = 10       // of a bill that are not the same
+	mostPrescriptions = 10       // of a bill from one device that are not the same
 )
 
 var (
@@ -44,9 +45,10 @@ type prescription struct {
 	Place          *string `json:"prescriberPlace"`
 	No             *string `json:"prescriptionNo"`
 	Salt           *string `json:"salt,omitzero"` // what its seal was made with. Nil: it came without one, so nobody can tell whether it is the one of the bill
+	isOver         bool    // nothing of it is left because its device sent too many for the bill, and not because nobody could read it
 }
 
-// fieldOf finds where one of names is a field in what is no JSON, or in a text that has JSON in it, also when its letters are written as \u0070.
+// fieldOf finds where one of names is a field in what is no JSON, or in a text that has JSON in it, also when its letters or quotes are written as \u0070, and with blanks (isBlank) around it.
 func fieldOf(names []string) *regexp.Regexp {
 	all := make([]string, len(names))
 	for i, name := range names {
@@ -54,7 +56,13 @@ func fieldOf(names []string) *regexp.Regexp {
 			all[i] += fmt.Sprintf(`(?:%c|\\+u00(?:%02x|%02x))`, letter, strings.ToLower(string(letter))[0], strings.ToUpper(string(letter))[0])
 		}
 	}
-	return regexp.MustCompile(`(?i)"(?:` + strings.Join(all, "|") + `)\\*"\s*:`)
+	const blanks = `(?:[\x00-\x20\x7f-\xa0\x{200b}\x{feff}]|\\+[bfnrt]|\\+u(?:00(?:[0189][0-9a-f]|20|7f|a0)|200b|feff))*`
+	return regexp.MustCompile(`(?i)(?:"|\\+u0022)` + blanks + `(?:` + strings.Join(all, "|") + `)` + blanks + `(?:\\*"|\\+u0022)` + blanks + `:`)
+}
+
+// isBlank: a blank, or what nobody sees.
+func isBlank(letter rune) bool {
+	return letter <= ' ' || letter >= 0x7f && letter <= 0xa0 || letter == 0x200b || letter == 0xfeff
 }
 
 // takePrescription gives a body without the prescription, wherever it is in it, and what that says. Nil: there was none. Of a body that is no JSON only what is before it is left, as nobody can tell where it ends.
@@ -95,14 +103,19 @@ func (t *taker) token() (json.Token, []byte) {
 	return token, bytes.TrimLeft(t.from[start:t.d.InputOffset()], " \t\r\n,:")
 }
 
+// clean gives how to write a text or a name: as it was, or what is before a prescription in it, and end.
+func (t *taker) clean(token json.Token, written []byte, end string) []byte {
+	text, _ := token.(string)
+	if at := prescriptionField.FindStringIndex(text); at != nil {
+		t.isTaken, t.isMisplaced = true, true
+		written, _ = json.Marshal(text[:at[0]] + end)
+	}
+	return written
+}
+
 func (t *taker) value(isBill bool) {
 	token, written := t.token()
-	if text, isText := token.(string); isText {
-		if at := prescriptionField.FindStringIndex(text); at != nil {
-			t.isTaken, t.isMisplaced = true, true
-			written, _ = json.Marshal(text[:at[0]])
-		}
-	}
+	written = t.clean(token, written, "")
 	t.out.Write(written)
 	if token != json.Delim('{') && token != json.Delim('[') {
 		return
@@ -112,7 +125,7 @@ func (t *taker) value(isBill bool) {
 		if token == json.Delim('{') {
 			var its json.Token
 			its, name = t.token()
-			if i := slices.IndexFunc(prescriptionNames, func(one string) bool { return strings.EqualFold(one, its.(string)) }); i >= 0 {
+			if i := slices.IndexFunc(prescriptionNames, func(one string) bool { return strings.EqualFold(one, strings.TrimFunc(its.(string), isBlank)) }); i >= 0 {
 				var said json.RawMessage
 				_ = t.d.Decode(&said)
 				if t.isTaken = true; isBill && i == 0 {
@@ -122,7 +135,7 @@ func (t *taker) value(isBill bool) {
 				}
 				continue
 			}
-			name = append(slices.Clone(name), ':')
+			name = append(slices.Clone(t.clean(its, name, `"`)), ':') // no name of a bill has a quote, so what is left is none
 		}
 		if n++; n > 1 {
 			t.out.WriteByte(',')
@@ -137,7 +150,10 @@ func (t *taker) value(isBill bool) {
 // readPrescription leaves nothing of what it says when some of it is not right.
 func readPrescription(said json.RawMessage) *prescription {
 	var p prescription
-	isRight := len(said) <= mostPrescription && says(said, &p) && areLines(p.Lines) && (p.Salt == nil || hex64.MatchString(*p.Salt))
+	isRight := len(said) <= mostPrescription && utf8.Valid(said) && (says(said, &p) || p.Salt == nil && says(said, &struct {
+		*prescription
+		Salt *string `json:"salt"`
+	}{prescription: &p})) && areLines(p.Lines) && (p.Salt == nil || hex64.MatchString(*p.Salt))
 	for _, one := range []struct {
 		text **string
 		most int
@@ -156,21 +172,24 @@ func readPrescription(said json.RawMessage) *prescription {
 	return &p
 }
 
-// hash is what tells p from the others of its bill.
-func (p prescription) hash() []byte {
+// hash is what tells p from the others of its bill. Nothing is left to tell one without Lines by, so there is one of each device, and one that is over.
+func (p prescription) hash(device int64) []byte {
 	content, _ := json.Marshal(p) // of numbers and texts, which cannot fail
+	if p.Lines == nil {
+		content = fmt.Appendf(content, " %d %t", device, p.isOver)
+	}
 	sum := sha256.Sum256(content)
 	return sum[:]
 }
 
-// canKeep gives what is left of p when its bill has too many already: one that nobody can read. No gate may go by what cannot be shown later. The caller holds the lock of the device.
+// canKeep gives what is left of p when its device sent too many for the bill already: one that nobody can read. No gate may go by what cannot be shown later. The caller holds the lock of the device.
 func canKeep(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *prescription) (*prescription, error) {
 	if p == nil {
 		return nil, nil
 	}
-	isFull, err := saledb.New(tx).IsFullOfPrescriptions(ctx, saledb.IsFullOfPrescriptionsParams{Most: mostPrescriptions, ContentHash: p.hash(), Shop: tx.Actor().Shop, Bill: event})
+	isFull, err := saledb.New(tx).IsFullOfPrescriptions(ctx, saledb.IsFullOfPrescriptionsParams{Most: mostPrescriptions, ContentHash: p.hash(tx.Actor().Device), Shop: tx.Actor().Shop, Device: tx.Actor().Device, Bill: event})
 	if isFull {
-		p = &prescription{}
+		p = &prescription{isOver: true}
 	}
 	return p, err
 }
@@ -184,11 +203,14 @@ func keepPrescription(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *pres
 	if err != nil {
 		return err
 	}
+	if p.isOver {
+		log.Warn(ctx, "a prescription was not kept, as its bill has too many", log.Device(tx.Actor().Device))
+	}
 	if seller != nil && slices.Contains(others, *seller) {
 		seller = nil
 	}
 	return saledb.New(tx).AddPrescription(ctx, saledb.AddPrescriptionParams{
-		Bill: event, Staff: seller, ContentHash: p.hash(), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
+		Bill: event, Staff: seller, ContentHash: p.hash(tx.Actor().Device), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
 		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, IsNew: isNew, Shop: tx.Actor().Shop,
 	})
 }

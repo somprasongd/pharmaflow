@@ -30,10 +30,11 @@ const whole: Whole<Cart> = {
   }],
   receiver: 'ผู้รับยาสมมติ', buyer: 'ผู้ซื้อสมมติ', isForAnother: true, customer: { key: 'demo-taker', name: 'ผู้รับยาสมมติ' }, buyerCustomer: { key: 'demo-buyer', name: 'ผู้ซื้อสมมติ' },
   answers, askedOf: { key: 'demo-taker', name: 'ผู้รับยาสมมติ', isForAnother: true }, ownAnswers: { answers, askedOf: { key: 'demo-buyer', name: 'ผู้ซื้อสมมติ', isForAnother: false } },
+  prescription: { patientName: 'ผู้ป่วยสมมติ', patientYears: 34, patientMonths: 5, patientAddress: 'ที่อยู่ผู้ป่วยสมมติ', prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: 'ที่ทำงานสมมติ', prescriptionNo: 'สมมติ/1', billId: 'demo-bill', salt: '0a'.repeat(32), seal: '0b'.repeat(32), keys: [1] },
   changedAt: at, areAnswersCleared: true, inDate: { by: 2, on: '2026-12-24', items: [{ productId: 1, quantity: 2, held: [{ lotId: 1, quantity: 1 }], numbers: 'demo' }] },
 }
 
-test('POS-02/S191 a bill with every field that there is comes back whole after the screen was locked, and after it was put aside without what has to be confirmed again', async () => {
+test('POS-02/S191 POS-02/S192 a bill with every field that there is comes back whole after the screen was locked, and after it was put aside without what has to be confirmed again', async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   const opened = openStore()
   onTestFinished(() => { opened.db.close(); vi.unstubAllGlobals() })
@@ -47,4 +48,22 @@ test('POS-02/S191 a bill with every field that there is comes back whole after t
   const move = (cart: Cart, id: string | null) => bills.move({ cart, names }, id, 2, at, products, 'demo-page')
   expect([await move(whole, null), bills.of(till), await move(newCart('demo-next', shopWith()), whole.id)]).toEqual([null, null, null])
   expect(bills.of(till)).toEqual({ cart: { ...whole, inDate: null }, names })
+})
+
+test('POS-02/S193 a bill that was put aside comes back with the prescription for the same drugs, though its lines have other keys', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  const opened = openStore()
+  onTestFinished(() => { opened.db.close(); vi.unstubAllGlobals() })
+  const [till, products, names] = [{ shopId: 1, deviceId: 1 }, [1, 2].map((id) => thing(id, `Demo ${id} (สมมติ)`)), new Map<number, string>()]
+  const { take, asking } = saleStore(opened)
+  await take({ ...setOf(products, [lot(1, 1), lot(2, 2)]), productCount: 2, lotCount: 2 }, (await asking()) as Asked)
+  const bills = openBills()
+  await bills.bringBack({ ...till, products }, {} as never)
+  const lineOf = (key: number, productId: number, quantity = 1) => ({ ...whole.lines[0], given: null, picked: null, newLotExpiresOn: null, was: undefined, saw: undefined, key, productId, unitId: productId * 10, quantity })
+  const cart: Cart = { ...whole, discount: null, nextKey: 9, lines: [lineOf(2, 1, 3), lineOf(3, 2), lineOf(7, 1)], seen: [1, 2].map((id) => ({ ...whole.seen[0], productId: id, units: [{ ...whole.seen[0].units[0], id: id * 10 }], lots: [] })), prescription: { ...whole.prescription, keys: [3, 7] } }
+  bills.keep(till, { cart, names })
+  const move = (its: Cart, id: string | null) => bills.move({ cart: its, names }, id, 2, at, products, 'demo-page')
+  expect([await move(cart, null), await move(newCart('demo-next', shopWith()), cart.id)]).toEqual([null, null])
+  const back = (bills.of(till) as { cart: Cart }).cart
+  expect([back.lines.map((l) => [l.key, l.productId, l.quantity]), back.prescription]).toEqual([[[1, 1, 3], [2, 2, 1], [3, 1, 1]], { ...whole.prescription, keys: [2, 3] }])
 })
