@@ -1,6 +1,6 @@
 import { isAnswer, isOfWarfarin, nothingAsked, priceLines, takeLots, topics, warfarinIn, type Answer, type Answers, type InDateItem, type LineOfBill, type LotInShop, type OfWarfarin, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
 import { plainText } from '@/ui/answers'
-import { isSealed, type PrescriptionOfCart, type SealedPrescription } from './prescription'
+import { isMade, isSealed, sealedFields, type PrescriptionOfCart, type SealedPrescription } from './prescription'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -19,6 +19,8 @@ export interface Around extends Omit<SaleFacts, OfThePerson> {
   lotNos?: ReadonlyMap<number, string> | undefined
   /** For how many hours after the last change of a bill its answers stay, 24 at most. Not known, or no such number: 24. */
   answersHours?: number | null
+  /** As in SaleSettings. Anything but true: no prescription goes into a bill, and one that is in the cart counts for nothing. */
+  takesPrescriptions?: boolean | undefined
 }
 
 /** price: for one of the unit. share: hundredths of a percent. off: satang for the whole line. */
@@ -95,6 +97,8 @@ export interface Cart {
   ownAnswers: Pick<Cart, 'answers' | 'askedOf'> | null
   /** It goes with the answers once the bill is for somebody else, and not when who buys and who takes change places: it says itself whose it is. It stays when its drugs go, for those that come in their place. */
   prescription: PrescriptionOfCart | null
+  /** There was one, and it went without anybody taking it out. The screen has to say it. */
+  isPrescriptionGone: boolean
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null
   /** Whoever sells said that what is in hand of these has not expired (SaleBill in the rules, which say whether it still counts). null: nobody did. */
@@ -105,7 +109,7 @@ export interface Cart {
 
 /** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another.
  *  no_right: to a price above normal (give.ts). right_unknown: this device does not know. */
-export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'prescription_wrong' | 'changed_again'
+export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'prescription_wrong' | 'prescription_not_taken' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */
 export type Cleared = { key: number; what: Clears; was: CartLine[Clears] } | { key: null; what: 'discount'; was: Cart['discount'] }
@@ -124,7 +128,7 @@ export const isLineDiscount = (how: unknown) => isObject(how) && (has(how, 'pric
 export const isBillDiscount = (how: unknown) => isObject(how) && (has(how, 'satang', 1) || has(how, 'share', 1, 10_000))
 
 /** A bill of which nobody was asked anything, as one that was kept before there were answers. */
-export const notAsked = { receiver: null, buyer: null, isForAnother: null, customer: null, buyerCustomer: null, answers: nothingAsked, askedOf: null as Cart['askedOf'], ownAnswers: null, prescription: null, changedAt: null, areAnswersCleared: false }
+export const notAsked = { receiver: null, buyer: null, isForAnother: null, customer: null, buyerCustomer: null, answers: nothingAsked, askedOf: null as Cart['askedOf'], ownAnswers: null, prescription: null, isPrescriptionGone: false, changedAt: null, areAnswersCleared: false }
 export const newCart = (id: string, { person }: Around): Cart => ({ version: 1, id, sellerId: person.id, nextKey: 1, lines: [], discount: null, seen: [], inDate: null, ...notAsked })
 
 /** Somebody else sells on. What the one before gave stays in that name, but nobody else looked at the boxes. */
@@ -135,12 +139,16 @@ const withoutBoxes = (cart: Cart, today: string): Cart => ({ ...cart, inDate: nu
 
 export const isAsked = ({ answers }: Cart) => !!answers.warfarin || topics.some((topic) => answers[topic].is !== 'not_asked')
 const [hour, slip] = [3_600_000, 5 * 60_000]
+const noPrescription = ({ prescription, isPrescriptionGone }: Cart) => ({ prescription: null, isPrescriptionGone: isPrescriptionGone || !!prescription })
+/** The goods go on as another bill. What was sealed was for the one before. */
+export const renumbered = (cart: Cart, id: string): Cart => ({ ...cart, id, ...noPrescription(cart) })
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
 export function withoutOldAnswers(cart: Cart, { at, answersHours }: Pick<Around, 'at' | 'answersHours'>): Cart {
-  if (!isAsked(cart) && !cart.ownAnswers) return cart
+  const hasAnswers = isAsked(cart) || !!cart.ownAnswers
+  if (!hasAnswers && !cart.prescription) return cart
   const age = isWhole(at, 0) && cart.changedAt !== null ? at - cart.changedAt : NaN
   const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour
-  return isNew ? cart : { ...cart, answers: nothingAsked, askedOf: null, ownAnswers: null, areAnswersCleared: true }
+  return isNew ? cart : { ...cart, answers: nothingAsked, askedOf: null, ownAnswers: null, ...noPrescription(cart), areAnswersCleared: cart.areAnswersCleared || hasAnswers }
 }
 const dayOf = (at: number) => Math.floor((at + 7 * hour) / (24 * hour))
 /** Without what does not count any more: answers that are too old, and the days on boxes that somebody looked at on another day in Thailand. */
@@ -155,6 +163,8 @@ const takerIn = (cart: Cart): Person => ({ key: cart.customer?.key ?? null, name
 const buyerIn = (cart: Cart): Person => ({ key: cart.buyerCustomer?.key ?? null, name: cart.buyer?.trim() || null, isForAnother: false })
 /** A name may get its file later, and whoever had no name may get one (POS-04/S12), but not by going to the place of the other one. Nobody else is the same one. */
 const isOf = (was: Cart['askedOf'], now: Person) => was !== null && was !== 'several' && (was.key !== null ? was.key === now.key : was.isForAnother === now.isForAnother && (was.name === null || (now.name !== null && nameKey(was.name) === nameKey(now.name))))
+/** The prescription names another one than who takes the drug. A name that nobody knows is no other one. */
+export const isPrescribedToAnother = ({ prescription, receiver }: Cart) => !!prescription?.patientName && !!receiver?.trim() && nameKey(prescription.patientName) !== nameKey(receiver)
 /** Some of the answers were not given of who takes the drug now. */
 export const areOfAnother = (cart: Cart) => isAsked(cart) && cart.askedOf !== null && !isOf(cart.askedOf, takerIn(cart))
 /** Whoever takes the drug while an answer changes is who it is of. With the first name or file that somebody gets, they are nobody else any more. */
@@ -163,6 +173,14 @@ function withAskedOf(cart: Cart, was: Cart): Cart {
   const [isTaker, isBuyer] = [askedOf === null || isOf(askedOf, taker), !!cart.isForAnother && isOf(askedOf, buyer)]
   const isMixed = !isTaker && cart.answers !== was.answers
   return { ...cart, askedOf: !isAsked(cart) ? null : isTaker ? taker : isMixed ? 'several' : isBuyer ? buyer : askedOf, ownAnswers: own && { ...own, askedOf: isOf(own.askedOf, buyer) ? buyer : own.askedOf } }
+}
+
+/** However somebody else came to take the drug, the prescription is not theirs. Between buying for oneself and for another it stays when it names its patient (POS-02/S193), or while nobody was named or asked anything. */
+function withTheirPaper(cart: Cart, was: Cart): Cart {
+  const [before, after, paper] = [takerIn(was), takerIn(cart), cart.prescription]
+  const isTurned = before.isForAnother !== after.isForAnother && (before.key === null || before.key !== after.key)
+  const isTheirs = isTurned ? !!paper?.patientName || (was.isForAnother === null && before.name === null && !isAsked(was)) : isOf(before, after)
+  return paper && !isTheirs ? { ...cart, ...noPrescription(cart) } : cart
 }
 
 /** Something of who takes the drug that the page keeps beside the cart, such as what stood in a list before a slip. Nothing can be kept without whose it is. */
@@ -181,7 +199,7 @@ function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
   if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
   const now = withoutOld(cart, around)
   const d = act(now)
-  return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...withAskedOf(d.cart, now), changedAt: around.at } }
+  return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...withTheirPaper(withAskedOf(d.cart, now), now), changedAt: around.at } }
 }
 
 /** One of the topics of the history (docs/design/02-flows-rules.md section 1). A code that this device does not know is taken: the gates say so. */
@@ -219,14 +237,14 @@ export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAno
     return did({ ...next, receiver: next.customer?.name ?? (receiver === now.receiver ? next.receiver : receiver), buyer: next.buyerCustomer?.name ?? (buyer === now.buyer ? next.buyer : buyer) })
   })
 }
-/** For somebody else. What is in the bill stays, and nothing went that the screen would have to say (areAnswersCleared). */
+/** For somebody else. What is in the bill stays, and no answer went that the screen would have to say (areAnswersCleared). A prescription did: nobody pressed for that. */
 export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null = null) => byTheSeller(cart, around, (now) => did({
-  ...now, ...notAsked, isForAnother,
+  ...now, ...notAsked, ...noPrescription(now), isForAnother,
   // Whoever it is said for just now stays.
   ...(isForAnother && now.buyer && { buyerCustomer: now.buyerCustomer, buyer: now.buyer, ownAnswers: now.ownAnswers }), ...(isForAnother === false && now.customer && { customer: now.customer, receiver: now.receiver }),
 }))
-/** The same people, and none of their answers. */
-export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did({ ...now, answers: nothingAsked }))
+/** The same people, and none of what was said before. */
+export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did({ ...now, answers: nothingAsked, ...noPrescription(now) }))
 /** Whoever sells says that the answers are of who takes the drug now. Without a name nobody knows who that is. */
 export const areOfThisOne = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did(takerIn(now).name === null ? now : { ...now, askedOf: takerIn(now) }))
 /** The one who takes the drug, or who buys it for them (test/scenarios/POS-04.md). key null: a name that somebody typed, without a file. The first one who takes it may be who was asked just now,
@@ -239,16 +257,18 @@ export function setCustomer(cart: Cart, around: Around, its: { key: string | nul
     if (isBuyer) return did({ ...now, buyer: name, buyerCustomer: file })
     const isSame = now.customer ? now.customer.key === file?.key : !!its || !now.receiver
     const buys = now.isForAnother && { isForAnother: true, buyer: now.buyer, buyerCustomer: now.buyerCustomer, ownAnswers: now.ownAnswers }
-    return did({ ...now, ...(!isSame && notAsked), ...buys, customer: file, receiver: name })
+    return did({ ...now, ...(!isSame && { ...notAsked, ...noPrescription(now) }), ...buys, customer: file, receiver: name })
   })
 }
-/** its: as prescription.ts sealed it for this bill. keys: of the lines that it is for, which may change without another seal. null: there is none. */
+/** The only way in. its: as prescription.ts sealed it for this bill just now, or the one of the cart. keys: of the lines that it is for, which may change without another seal. null: there is none, and somebody knows. */
 export function setPrescription(cart: Cart, around: Around, its: SealedPrescription | null, keys: readonly number[] = []): Did {
   return byTheSeller(cart, around, (now) => {
-    if (its === null) return did({ ...now, prescription: null })
-    if (!isSealed(its) || its.billId !== now.id) return refuse(now, 'prescription_wrong')
+    if (its === null) return did({ ...now, prescription: null, isPrescriptionGone: false })
+    if (!around.takesPrescriptions) return refuse(now, 'prescription_not_taken')
+    const isSame = () => sealedFields.every((name) => now.prescription?.[name] === its[name])
+    if (!isSealed(its) || its.billId !== now.id || !(isMade(its) || isSame())) return refuse(now, 'prescription_wrong')
     const isHere = keys.every((key) => now.lines.some((l) => l.key === key))
-    return isHere ? did({ ...now, prescription: { ...its, keys: [...new Set(keys)] } }) : refuse(now, 'no_such_line')
+    return isHere ? did({ ...now, prescription: { ...its, keys: [...new Set(keys)] }, isPrescriptionGone: false }) : refuse(now, 'no_such_line')
   })
 }
 const isFor = ({ prescription }: Cart, { key }: CartLine) => !!prescription?.keys.includes(key)
@@ -299,7 +319,7 @@ export function setUnit(cart: Cart, around: Around, key: number, unitId: number)
 function withoutPerson(cart: Cart): Cart {
   const { receiver, buyer, isForAnother, answers, areAnswersCleared } = cart
   const wasAsked = [receiver, buyer, isForAnother].some((x) => x !== null) || topics.some((topic) => answers[topic].is !== 'not_asked')
-  return { ...cart, ...notAsked, inDate: null, areAnswersCleared: areAnswersCleared || wasAsked }
+  return { ...cart, ...notAsked, ...noPrescription(cart), inDate: null, areAnswersCleared: areAnswersCleared || wasAsked }
 }
 
 export function removeLine(cart: Cart, around: Around, key: number): Did {

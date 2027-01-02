@@ -4,7 +4,7 @@ import { cartOf, lot, shopWith, thing } from '@/samples/sale-gates'
 import file from '../../../test/cases/prescription-seal.json'
 import { approvedText } from './approval'
 import { contentOf } from './bill'
-import { askAnew, removeLine, sellAs, setCustomer, setNames, setPrescription, setUnit, type Cart } from './cart'
+import { askAnew, removeLine, renumbered, sellAs, setCustomer, setNames, setPrescription, setUnit, withoutOldAnswers, type Cart } from './cart'
 import { checkCart } from './cart-check'
 import { readCart } from './cart-read'
 import { formOf } from './cart-store'
@@ -90,14 +90,51 @@ test('POS-07/S89 what a pharmacist confirms has the lines and the seal alone, an
   for (const secret of [its.salt, ...Object.values(said).filter((x) => typeof x === 'string')]) expect(now).not.toContain(secret)
 })
 
-test('POS-02/S192 nothing of it is in what is kept on the device, in the bill that is sent, or in a cart from before', () => {
+test('POS-02/S192 POS-07/S100 nothing of it is in what is kept on the device or in a cart from before, and the bill has its lines and seal alone', () => {
   const cart = withIt(2)
   const kept = JSON.stringify(formOf(cart))
   for (const secret of [its.salt, its.seal, ...Object.values(said).filter((x) => typeof x === 'string')]) expect(kept).not.toContain(secret)
   const [[bill, looked], [before]] = [sent(cart), sent(empty)]
-  expect([bill, looked!.includes(its.seal)]).toEqual([before, false])
+  expect([bill, looked!.includes(its.seal)]).toEqual([`${before!.slice(0, -1)},"prescribed":{"lines":[2],"seal":"${its.seal}"}}`, false])
+  expect(sent(withIt())[0], 'one that is for nothing').toBe(before)
   const { prescription: _, ...older } = cart
   expect(readCart(older).cart).toEqual({ ...cart, prescription: null })
+  const { isPrescriptionGone: __, ...before106 } = older
+  expect(readCart(before106).cart).toEqual({ ...cart, prescription: null })
   expect(readCart(cart).cart).toEqual(cart)
   for (const wrong of [{ ...its, keys: 'x' }, { ...its, keys: [2], note: 'x' }, { ...its, seal: 'x', keys: [2] }, 'x']) expect(readCart({ ...cart, prescription: wrong }).cart).toBeNull()
+})
+
+test('POS-07/S107 only what was sealed just now gets in, for other lines without another seal, and one of a profession that the server cannot read never goes with a bill', async () => {
+  const cart = withIt(2)
+  const { keys: _, ...inCart } = cart.prescription!
+  expect([tried({ ...its }).refused, setPrescription(cart, around, inCart, [2, 3]).cart.prescription]).toEqual(['prescription_wrong', { ...its, keys: [2, 3] }])
+  for (const name of Object.keys(said)) expect(setPrescription(cart, around, { ...inCart, [name]: null, ...(said[name as keyof PrescriptionSaid] === null && { [name]: 7 }) }, [2]).refused, name).toBe('prescription_wrong')
+  expect(() => Object.assign(its, { patientName: 'คนอื่นสมมติ' })).toThrow()
+  const other = await sealed(empty.id, { ...said, prescriberProfession: 'nurse' })
+  const looked = (keys: number[], more: object = {}) => {
+    const { cart: { lines }, refused } = tried(other, keys)
+    const products = new Map([...around.products].map(([id, each]) => [id, id === 5 ? { ...each, product: { ...each.product, ...more } } : each]))
+    const { bill, mayPay, checked } = checkCart({ ...tried(other, keys).cart, lines }, { ...around, products })
+    return [refused, bill.prescription?.profession, mayPay, checked.findings.filter((f) => f.gate === 5 && f.lines.includes(1)).map((f) => f.because)]
+  }
+  expect([looked([1]), looked([1, 2])]).toEqual([[null, undefined, false, ['no_prescription']], [null, 'nurse', false, ['prescriber_not_allowed']]])
+  for (const more of [{ legalClass: 'general' }, { needsPharmacist: true }, { namedLikeDrug: true }]) expect(looked([2], more).slice(0, 2), JSON.stringify(more)).toEqual([null, undefined])
+})
+test.each([undefined, false])('POS-07/S103 while the server does not say that it takes one (%s) none gets in, one that is there counts for nothing, and it can be taken out', (takesPrescriptions) => {
+  const older = { ...around, takesPrescriptions }
+  expect([tried(its, [2], older).refused, setPrescription(withIt(2), older, null).cart.prescription]).toEqual(['prescription_not_taken', null])
+  const { cart, bill, checked } = checkCart(withIt(2, 3), older)
+  expect([bill.prescription, checked.findings.filter((f) => f.gate === 5).map((f) => f.because), cart.prescription]).toEqual([undefined, ['no_prescription'], { ...its, keys: [2, 3] }])
+})
+test('POS-07/S106 one that went by itself is told until somebody knows or there is another, and one that somebody took out is not', () => {
+  const [cart, hour] = [withIt(2), 3_600_000]
+  const after = (hours: number, answersHours?: number) => withoutOldAnswers(cart, { at: around.at + hours * hour, ...(answersHours && { answersHours }) })
+  expect([after(24), after(2, 2)].every((same) => same === cart)).toBe(true)
+  const gone = { ...cart, prescription: null, isPrescriptionGone: true }
+  expect([after(24.1), after(2.1, 2)], 'and nobody asked anything that the screen would have to say').toEqual([gone, gone])
+  const emptied = [1, 2, 3].reduce((now, key) => removeLine(now, around, key).cart, cart)
+  expect([emptied, renumbered(cart, 'another')].map((now) => [now.prescription, now.isPrescriptionGone, now.areAnswersCleared])).toEqual([[null, true, false], [null, true, false]])
+  expect([setPrescription(gone, around, null), setPrescription(gone, around, its, [2]), setPrescription(cart, around, null)].map((did) => did.cart.isPrescriptionGone)).toEqual([false, false, false])
+  expect([renumbered(empty, 'another'), askAnew(empty, around).cart, askAnew(gone, around).cart, askAnew(cart, around).cart].map((now) => now.isPrescriptionGone), 'POS-07/S130').toEqual([false, false, true, true])
 })

@@ -1,7 +1,7 @@
 import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
 import { better, did, isNotKept, isSeller, isWhole, isWorse, lookAt, lotsFor, numbersOf, overrideOf, productFields, refuse, sawOf, sayInDate, takenBy, toPrice, unitOf, withoutOld, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 import { lotsOf } from './named-lots'
-import { forRules } from './prescription'
+import { forRules, mayBeFor } from './prescription'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -46,6 +46,8 @@ export interface CheckedCart {
   costs: { costSatang: number | null; profitSatang: number | null }[] | null
   /** This device has the cost of a product, and whoever sells this bill may see it. False says no more than that one of the two is not so. */
   knowsCosts: boolean
+  /** As in Around: false, and no prescription can be put in now. */
+  takesPrescriptions: boolean
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
@@ -87,7 +89,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
   return {
     cart: isTheirs ? better(cart, around) : cart, bill, checked, facts, stops, listed, changes, raised, wrongLots, lots: taken, costs: facts.seesCost ? costsOf(bill, checked) : null,
     knowsCosts: facts.seesCost === true && [...around.products.values()].some(({ cost }) => cost),
-    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, heldLots, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
+    takesPrescriptions: !!around.takesPrescriptions, isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, heldLots, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }
 
@@ -108,7 +110,6 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
 }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
-  const prescribed = cart.lines.filter(({ key }) => cart.prescription?.billId === cart.id && cart.prescription.keys.includes(key))
   const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)
@@ -117,6 +118,8 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
     return { line, isHere, its, price: toPrice(its, line) }
   })
   const normal = priceLines(all.map((one) => one.price))
+  const given = around.takesPrescriptions && cart.prescription?.billId === cart.id ? cart.prescription : null
+  const prescribed = all.flatMap(({ line, its }) => (given?.keys.includes(line.key) && mayBeFor(given, its.product) ? [line] : []))
   const lines = all.map(({ line, isHere, its, price }, i): SaleLine => {
     return {
       productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
@@ -126,7 +129,7 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
     }
   })
   const { receiver, buyer, isForAnother, customer, buyerCustomer, answers, inDate } = cart
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, ...(customer && { customer: customer.key }), ...(buyerCustomer && { buyerCustomer: buyerCustomer.key }), answers, inDate, ...(cart.prescription && prescribed.length && { prescription: forRules(cart.prescription) }), isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, ...(customer && { customer: customer.key }), ...(buyerCustomer && { buyerCustomer: buyerCustomer.key }), answers, inDate, ...(given && prescribed.length && { prescription: forRules(given) }), isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

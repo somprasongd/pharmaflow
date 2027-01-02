@@ -228,14 +228,14 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it but at the receipt and the labels. set: what is sold now. Null: this device has none, so nobody knows what is a drug. */
-export function SoldDialog({ sold: { bill, how, isMore, isLess, isOfOther, taker, labels }, set, now, by, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; set: SaleSet | null; now: () => number; by: number; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+export function SoldDialog({ sold: { bill, how, isMore, isLess, isOfOther, isOtherPrescription, taker, labels }, set, now, by, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; set: SaleSet | null; now: () => number; by: number; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const [shown, setShown] = useState<'receipt' | 'labels'>()
   /** What somebody was doing when they scanned. Without it: paying. */
   const [during, setDuring] = useState<string>()
   const next = useRef<HTMLButtonElement>(null)
   const { isRested } = useRested()
   const described = useId()
-  const { no, content: { total, lines } } = bill
+  const { no, content: { total, lines, prescribed } } = bill
   const { tendered, change } = moneyOf(bill)
   const { others, hasCash, rounding } = waysOf(bill)
   const isStray = useStray()
@@ -264,6 +264,7 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess, isOfOther, taker
           {how === 'left' && <Notice kind="warn" title="หน้าขายปิดไปก่อนบอกผล">ไม่ต้องขายของข้างล่างซ้ำ ดูว่ารับเงินและทอนเงินแล้วหรือยัง</Notice>}
           {how === 'otherwise' && <Notice kind="block" title="อย่าเพิ่งรับเงินของในตะกร้า">ข้างล่างเป็นบิลเดิมที่ขายไปแล้ว กลับไปเอาของที่อยู่ในบิลเดิมออกจากตะกร้า แล้วรับเงินส่วนที่เหลือเป็นบิลใหม่</Notice>}
           {isOfOther && <Notice kind="warn" title="การเปลี่ยนลูกค้าไม่มีผลกับบิลนี้">{bill.content.customer ? `บิลที่เก็บไว้เป็นของลูกค้าที่เลือกตอนรับเงินครั้งก่อน ${taker?.name ? 'ฉลากใช้ชื่อนั้น' : 'ชื่อบนฉลากต้องใส่เอง'}` : 'บิลที่เก็บไว้ไม่มีลูกค้าที่เป็นคนใช้ยา'}</Notice>}
+          {isOtherPrescription && <Notice kind="warn" title={prescribed ? 'บิลนี้เก็บใบสั่งยาที่ใส่ตอนรับเงินครั้งก่อน' : 'บิลนี้ไม่มีใบสั่งยา'}>{prescribed ? `ครอบ ${prescribed.lines.map((n) => lines[n - 1]?.name).join(' · ')} · ที่แก้ทีหลังไม่ได้เก็บ` : 'ใบสั่งยาที่ใส่หลังรับเงินครั้งก่อนไม่ได้เก็บ'} ถ้าไม่ตรงกับใบสั่งตัวจริง ให้แจ้งเภสัชกร</Notice>}
           {isMore && <Notice kind="warn" title="ของที่ใส่เพิ่มหลังกดรับเงินไม่อยู่ในบิลนี้">เทียบกับรายการข้างล่าง แล้วใส่ของที่ขาดในบิลถัดไป</Notice>}
           {isLess && <Notice kind="warn" title="ของที่ลดหรือเอาออกหลังกดรับเงินขายไปในบิลนี้แล้ว">เทียบกับรายการข้างล่าง ยอดและเงินทอนเป็นของทั้งบิลนี้</Notice>}
           <dl className={rows}>

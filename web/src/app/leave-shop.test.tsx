@@ -500,6 +500,14 @@ test('BIL-01/S277 BIL-01/S278 the box to leave the shop account tries the bills 
   await db.table('bills').update('made-up-2', { state: 'sent' })
   await boxIs(() => expect(box()).not.toContain('มีบิล'))
 })
+test('POS-07/S102 the box to leave the shop account says of how many bills the prescription goes', async () => {
+  const db = await bills(1)
+  await db.table('bills').update('made-up-1', { prescription: { patientName: 'ผู้ป่วยสมมติ' } })
+  await open(locked)
+  await push('ออกจากบัญชีร้าน')
+  await boxIs(() => expect(box()).toContain('ใบสั่งยาในบิล 1 ใบจะหายไป'))
+  expect(box()).not.toContain('ผู้ป่วยสมมติ')
+})
 test('BIL-01/S279 without an answer whoever leaves does not wait for the bills, and only the reasons go', async () => {
   const db = await bills(1)
   await db.table('bills').update('made-up-1', { reasons })

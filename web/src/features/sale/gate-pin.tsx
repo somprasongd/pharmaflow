@@ -7,8 +7,9 @@ import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { TextField } from '@/ui/form-fields'
 import { PinPad } from '@/ui/pin-pad'
+import { UNKNOWN } from '@/ui/unknown'
 import { lacksWords } from './gate-coverage'
-import { coverageIn, discountsOf, hasNoPlace, isOfTaker, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
+import { coverageIn, discountsOf, hasNoPlace, isOfTaker, isPatientGap, itemsOf, unitNameIn, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
@@ -129,7 +130,10 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
   const covered = useMemo(() => coverageIn(result), [result])
   const coverage = waiting(confirms, ...gatesOfDrugs).length ? covered : null
+  const prescribed = waiting(confirms, ...gatesOfDrugs).length && result.bill.prescription ? result.cart.lines.filter((_, i) => result.bill.lines[i]?.isPrescribed) : []
+  const paper = result.cart.prescription
   const until = [
+    ...(prescribed.length ? ['แก้ใบสั่งหรือเพิ่มยาที่ใบสั่งครอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),
     ...(needsReason || waiting(confirms, 8).length || (waiting(confirms, 4).length && staffId !== result.cart.sellerId) ? ['เพิ่มยา เพิ่มจำนวนยา หรือเปลี่ยนชื่อหรือคำตอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),
     ...(waiting(confirms, 15).length ? ['เปลี่ยนราคา ส่วนลด หรือรายการหลังจากนี้ ต้องยืนยันส่วนลดใหม่'] : []),
   ]
@@ -146,9 +150,9 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
           <h4 className="font-semibold">เป็นเงิน</h4>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere tabular-nums">{discountsOf(result, names.productName).map((line, i) => <li key={i}>{line}</li>)}</ul>
         </>}
-        {(toKnow.length > 0 || coverage) && <>
+        {(toKnow.length > 0 || coverage || prescribed.length > 0) && <>
           <h4 className="font-semibold">ดูก่อนยืนยัน</h4>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">{coverage && <li>{lacksWords(coverage).map((line) => <p key={line}>{line}</p>)}</li>}<Told items={toKnow} /></ul>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">{prescribed.length > 0 && <li>บิลนี้มีใบสั่งยา ดูใบสั่งตัวจริงก่อนยืนยันว่ามี และตรงกับที่กรอกไว้<p>ผู้สั่ง {paper?.prescriberName} · {paper?.prescriptionNo ? `เลขใบสั่ง ${paper.prescriptionNo}` : 'ไม่มีเลขใบสั่ง'} · ผู้ป่วย {paper?.patientName ?? `${UNKNOWN}ชื่อ`}</p>{prescribed.map(({ key, productId, unitId, quantity }) => <p key={key} className="text-muted-foreground">{names.productName(productId)} {quantity.toLocaleString('en-US')} {unitNameIn(result.cart, productId, unitId)}</p>)}</li>}{coverage && <li>{lacksWords(coverage).map((line) => <p key={line}>{line}</p>)}</li>}<Told items={toKnow} /></ul>
         </>}
         <p className="text-sm">{[...(isTwice ? ['ผลตรวจจะเปลี่ยนเมื่อลงเวร'] : until), ...(isNotAll ? ['ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'] : []), ...(warnings > 0 ? [`มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`] : [])].join(' · ')}</p>
       </section>

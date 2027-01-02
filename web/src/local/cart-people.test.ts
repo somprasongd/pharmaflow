@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, test } from 'vitest'
 import { cartOf, shopWith } from '@/samples/sale-gates'
-import { areOfAnother, areOfThisOne, askAgain, askAnew, setAnswer, setCustomer, setNames, type Cart } from './cart'
+import { areOfAnother, areOfThisOne, askAgain, askAnew, isAsked, setAnswer, setCustomer, setNames, type Cart } from './cart'
 
 // Everybody is made up. What somebody said says by itself who they are, so that this knows whose it is without asking the cart.
 const around = shopWith({ person: 1 })
@@ -42,6 +42,28 @@ for (const isBuyer of [false, true]) {
   for (const its of [...files, ...names.map((name) => ({ key: null, name })), null]) acts[`choose ${isBuyer} ${its?.key} ${its?.name}`] = (cart) => (isBuyer && !cart.isForAnother ? cart : setCustomer(cart, around, its, isBuyer).cart)
   for (const name of [...names, null]) acts[`type ${isBuyer} ${name}`] = (cart) => setNames(cart, around, { ...cart, [isBuyer ? 'buyer' : 'receiver']: name }).cart
 }
+
+test('POS-07/S130 whatever somebody does, a prescription goes when another one takes the drug, and the page knows', () => {
+  const start = cartOf(around, [[1, 1]])
+  const all = new Map([[keyOf(start), start]])
+  const [wrong, seen]: [Record<string, string>, number[]] = [{}, [0, 0]]
+  for (const cart of all.values()) for (const [what, act] of Object.entries(acts).filter(([each]) => !each.endsWith('conditions'))) {
+    const plain = act(cart)
+    if (!all.has(keyOf(plain))) all.set(keyOf(plain), plain)
+    for (const patientName of [null, 'ผู้ป่วยสมมติ']) {
+      const paper = { patientName, keys: [1] } as never
+      const now = act({ ...cart, prescription: paper, changedAt: around.at })
+      const isTurned = !!now.isForAnother !== !!cart.isForAnother
+      const isSame = cart.customer ? cart.customer.key === now.customer?.key : !cart.receiver || cart.receiver === now.receiver
+      const isNobody = !cart.customer && !cart.receiver && cart.isForAnother === null && !isAsked(cart)
+      const isToStay = !['ask again', 'ask anew', 'somebody new', 'too late'].includes(what) && (isTurned ? !!patientName || isNobody || (!!cart.customer && isSame) : isSame)
+      if (!!now.prescription !== isToStay || now.isPrescriptionGone === isToStay) wrong[`${what} ${patientName}`] ??= JSON.stringify([cart, now])
+      if (now.customer?.key !== plain.customer?.key || now.receiver !== plain.receiver) wrong[`who ${what}`] ??= JSON.stringify([cart, now])
+      seen[+isToStay]!++
+    }
+  }
+  expect([wrong, Math.min(...seen, all.size) > 500]).toEqual([{}, true])
+}, 60_000)
 
 test('POS-04/S44 after all of these in any order, what was said is of whoever takes the drug or the page warns, and whoever buys comes back as themselves', () => {
   const start = cartOf(around, [[1, 1]])

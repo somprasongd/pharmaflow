@@ -653,6 +653,16 @@ test('OFF-01/S146 the page says when somebody has to look at a bill, and nothing
   await db.table('bills').add(bill(6, 'stuck', { why: 'other' }))
   await see('มีบิล 1 ใบที่เซิร์ฟเวอร์บันทึกไม่ได้')
 })
+test('POS-07/S103 the page says that a bill with a prescription waits for a newer server, and sells on', async () => {
+  server.says.mockImplementation(async () => said({ settings: { drugBulkPrice: true, drugItemDiscount: false, drugBillDiscount: false, needsShift: null } }))
+  await mount(page())
+  await shows(() => expect(canSell()).toBe(true))
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await db.table('bills').add(bill(1, 'waiting', { prescription: { patientName: 'ผู้ป่วยสมมติ' } }))
+  for (const words of ['มีบิล 1 ใบที่มีใบสั่งยาและยังส่งไม่ได้', 'RX-2569-12-A-000001']) await see(words)
+  expect([canSell(), text().includes('ที่ต้องให้คนดู'), text().includes('ผู้ป่วยสมมติ')]).toEqual([true, false, false])
+})
 test('OFF-01/S160 the page says once how many bills are of another installation, and sells all the time', async () => {
   await mount(page())
   await shows(() => expect(canSell()).toBe(true))

@@ -23,8 +23,9 @@ export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
  *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
  *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen or the page to sell on goes, as when the screen is locked. Missing: nobody said.
- *  isOfOther: somebody chose another customer since, or none, and the bill stays with the one it was paid with (POS-04/S26). Not said when nobody knows, as after this page was closed. */
-export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; isOfOther: boolean; taker?: Taker; labels?: { draft: LabelDraft } }
+ *  isOfOther: somebody chose another customer since, or none, and the bill stays with the one it was paid with (POS-04/S26). Not said when nobody knows, as after this page was closed.
+ *  isOtherPrescription: somebody changed the prescription since, took it out or put one in, and the bill stays with what it was paid with. */
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; isOfOther: boolean; isOtherPrescription?: true; taker?: Taker; labels?: { draft: LabelDraft } }
 export interface Taker { name: string | null; age: { years: number; months: number | null } | null }
 /** What somebody typed or chose in the labels before the payment (LBL-01, S26). In memory alone and never in a log, as the answers. Missing: they did not touch it. signer: '' for nobody. picks: by line, the code of a label or '' for none.
  *  edits, wroteFor: by line, label and field, the text, and the age and the name that were typed then. A line is the key of it in the cart, and its place in the bill after the payment.
@@ -209,7 +210,8 @@ export function openBills() {
     tell()
   }
   /** word: beside it, unless it is worse. */
-  function show(till: Here, { cart, names }: OpenBill, { row, isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+  function show(till: Here, { cart: back, names }: OpenBill, { row, isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+    const cart = { ...back, isPrescriptionGone: !back.prescription && !!row.hadPrescription }
     its = { ...till, cart, names }
     if (!rounds.has(cart.id) && row.round && !over().includes(row.round)) { rounds.set(cart.id, row.round); mayHavePrints.add(row.round) }
     if (isUnsure) unsure.add(cart.id)
@@ -281,7 +283,7 @@ export function openBills() {
       if (!cart.lines.length || hasCustomer(cart)) lostCustomer = null
       const cartBefore = its?.cart.id === cart.id ? its.cart : cart
       const isStill = (was: Cart) => isSamePerson(labels?.id === cart.id ? labels.draft.name : undefined, was, cart, hours)
-      if (cart.lines.length && !isStill(cartBefore)) endRound(cart.id, { isOld: isStill({ ...cartBefore, answers: notAsked.answers }) })
+      if (cart.lines.length && !isStill(cartBefore)) endRound(cart.id, { isOld: isStill({ ...cartBefore, answers: notAsked.answers, prescription: null }) })
       else if (cart.receiver && cartBefore.receiver !== cart.receiver) endRound(cart.id, { name: cart.receiver })
       if (labels) {
         const draft = labels.id === cart.id && cart.lines.length ? (its?.cart.id === cart.id ? draftAfter(labels.draft, its.cart, cart, hours) : labels.draft) : null
@@ -492,7 +494,12 @@ export function openBills() {
       const isCompared = here.length > 0 || (unsure.has(bill.id) && !forgotten.has(bill.id))
       // Something may have gone out of the cart or come in since.
       const draft = labels?.id === bill.id && how !== 'otherwise' && !isUnlike && withLines(labels.draft, cart?.lines ?? [], lines.map((l, key) => ({ key, productId: l.product, unitId: l.unit })), byPlace)
-      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), isOfOther, ...(taker && { taker }), ...(draft && { labels: { draft } }) }
+      const paper = cart?.prescription ?? null
+      const isFor = cart?.lines.flatMap(({ key }, i) => (paper?.keys.includes(key) ? [i + 1] : [])) ?? []
+      const wasPaper = bill.content.prescribed
+      // One that went by itself nobody changed, nor did anybody when only the page was closed.
+      const isOtherPrescription = how === 'again' && !!cart?.lines.length && (!!paper || !cart.isPrescriptionGone) && (isFor.length ? `${paper!.seal} ${isFor.join()}` : '') !== (wasPaper ? `${wasPaper.seal} ${wasPaper.lines.join()}` : '')
+      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), isOfOther, ...(isOtherPrescription && { isOtherPrescription }), ...(taker && { taker }), ...(draft && { labels: { draft } }) }
       tell()
     },
     /** A payment of it that nobody knew the end of did sell it. The page to sell on is still there. */

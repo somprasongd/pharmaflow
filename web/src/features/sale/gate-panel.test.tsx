@@ -91,7 +91,7 @@ test('POS-07/S9 a specially controlled drug and tramadol say what to do, and tha
   for (const [sellsTramadol, words] of [[undefined, 'เครื่องนี้ยังขายยาที่มีทรามาดอลไม่ได้'], [false, 'ร้านนี้ตั้งไว้ว่าไม่ขายทรามาดอล']] as const) {
     const around = shopWith({ ...byLaw, sellsTramadol })
     const { close } = await open(checkCart(cartOf(around, [[5, 1], [6, 1], [7, 1]]), around))
-    expect(under('กั้น')).toMatch(new RegExp(`ต้องมีใบสั่งยา.*สินค้าสมมติ 5 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้.*${words}สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้`))
+    expect(under('กั้น')).toMatch(new RegExp(`ต้องมีใบสั่งยา.*สินค้าสมมติ 5 1 ชิ้นทางไปต่อ: ใส่ใบสั่งยาตามใบสั่งตัวจริง หรือเอายานี้ออกจากบิลข้ามไม่ได้.*${words}สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้`))
     expect(under('เตือน')).toMatch(/ตรวจไม่ได้ว่ายานี้มีทรามาดอล วาร์ฟาริน หรือตัวยาที่จำกัดจำนวนหรือไม่สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรดูตัวยาบนกล่อง.*รับทราบพร้อมการรับเงิน/)
     expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
     await close()

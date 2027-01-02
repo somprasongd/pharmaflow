@@ -19,7 +19,7 @@ import (
 )
 
 // The prescription of a bill (test/scenarios/POS-07.md, from S51 on). A device sends it next to the bill, in prescription, and it names a patient: it is taken out before anything
-// reads or keeps the bill, and stays in sale.sale_prescription. No device sends one yet. What the server makes of it is in prescribed.go.
+// reads or keeps the bill, and stays in sale.sale_prescription. What the server makes of it is in prescribed.go.
 
 const (
 	mostPrescription  = 32 << 10 // bytes
