@@ -265,3 +265,112 @@ func TestThePrescriptionInTheExample(t *testing.T) {
 		t.Errorf("POS-07/S51 %s is not read: %+v", file.Prescription, p)
 	}
 }
+
+const keptWhys = "select coalesce(string_agg(why, ' ' order by id), '') from sale.sale_sent where why is not null"
+
+func TestPrescriptionInWhatIsNoJSON(t *testing.T) {
+	s := setup(t)
+	whole := body(bill(1, pieces(1, 1))) // and it goes on after that
+	for range 2 {
+		equal(t, "POS-07/S74 what is left is a whole bill", s.send(t, 1, event(1), "1", whole+`"prescription":`+inPaper+`,"lines":[]}`), keptAnswer)
+	}
+	equal(t, "POS-07/S74 once", s.rows(t, keptWhys), Cut)
+	equal(t, "POS-07/S74 what was before it", s.rows(t, "select convert_from(body, 'UTF8') from sale.sale_sent"), whole)
+	s.send(t, 1, "x", "2", whole+`"prescription":`+inPaper)
+	equal(t, "POS-07/S74 no event", s.rows(t, keptWhys), Cut+" "+Cut)
+	equal(t, "POS-07/S74 without a prescription", s.send(t, 1, event(3), "3", whole+`"lines":[]}`), keptAnswer)
+	equal(t, "POS-07/S74 and why", s.rows(t, keptWhys), Cut+" "+Cut+" "+Unreadable)
+	equal(t, "POS-07/S74 all of it is there", s.rows(t, "select convert_from(body, 'UTF8') from sale.sale_sent order by id desc limit 1"), whole+`"lines":[]}`)
+	equal(t, "POS-07/S74 no bill", s.rows(t, "select count(*)::text from sale.sale"), "0")
+	s.tellsNobody(t, "POS-07/S74")
+}
+
+func TestPrescriptionWrittenInAnotherWay(t *testing.T) {
+	its := `"` + ofPatient + `"`
+	quoted, _ := json.Marshal(`{"prescription":` + inPaper + `}`)
+	for _, one := range []struct{ what, sent, want string }{
+		{"blanks around a name", `{"a":{" patientName\n":` + its + `,"salt\u0000":1},"b":1}`, `{"a":{},"b":1}`},
+		{"a name is JSON", `{"no":"x",` + string(quoted) + `:1,"b":2}`, `{"no":"x","{\"":1,"b":2}`},
+		{"what is left of a name is not another", `{"no":"x","no\"salt\":1":"y"}`, `{"no":"x","no\"":"y"}`},
+		{"quotes as numbers", `{"a":"{\\u0022patientName\\u0022:\\u0022` + ofPatient + `"}`, `{"a":"{"}`},
+		{"a new line before the colon", `{"a":"{\\\"patientName\\\"\\n\\t: ` + ofPatient + `"}`, `{"a":"{\\"}`},
+		{"blanks, and no end", `{"a":1,"patientName "` + "\n: " + its, `{"a":1,`},
+		{"quotes as numbers, and no end", `{"a":"{\u0022patientName\u0022\t: ` + ofPatient, `{"a":"{`},
+	} {
+		bill, p := takePrescription([]byte(one.sent))
+		equal(t, "POS-07/S75 "+one.what, string(bill), one.want)
+		if p == nil || !reflect.DeepEqual(*p, prescription{}) {
+			t.Errorf("POS-07/S75 %s: %+v, want one that could not be read", one.what, p)
+		}
+	}
+	if bill, p := takePrescription([]byte(`{"a":1,"prescription ":` + inPaper + `}`)); string(bill) != `{"a":1}` || p == nil || len(p.Lines) != 2 {
+		t.Errorf("POS-07/S75 a blank after its own name: %s, %+v", bill, p)
+	}
+	for _, same := range []string{`{" a ":1, "no\n":"x\u0022salt\u0022", "b":"\\u0022salt\\u0022\\n" }`, `{"a":"\u0022 salt \u0022"`} {
+		if bill, p := takePrescription([]byte(same)); string(bill) != same || p != nil {
+			t.Errorf("POS-07/S75 %s becomes %s, %+v", same, bill, p)
+		}
+	}
+}
+
+func TestPrescriptionsOfTwoDevices(t *testing.T) {
+	s := setup(t)
+	s.run(t, ofSpecial+has("ING-90004"))
+	floods := func(device int) {
+		for n := range mostPrescriptions + 2 {
+			p := madeUp(1, 2)
+			p.No = new(fmt.Sprint(paperNo, device, n))
+			said := body(p)
+			if n == 0 {
+				said = `"x"`
+			}
+			s.send(t, int64(device), event(1), "1", `{"prescription":`+said+`}`)
+		}
+	}
+	floods(2)
+	p := madeUp(1, 2)
+	equal(t, "POS-07/S76 another device left no place for it", s.finds(t, SoldWith{}, 1, p.in(special(1, 4), 1), body(p)), "")
+	equal(t, "POS-07/S77 and it came later", s.rows(t, "select concat_ws(' ', is_readable, is_late) from sale.sale_prescription where device_id = 1"), "t t")
+	floods(1)
+	equal(t, "POS-07/S76 of each device: what could be read, and what not, and too many apart", s.rows(t, `select concat_ws(' ', device_id, count(*) filter (where is_readable), count(*) filter (where not is_readable))
+		from sale.sale_prescription group by device_id order by device_id`), "1 9 2, 2 9 2")
+}
+
+func TestPrescriptionAfterAnotherWhileTheBillWaits(t *testing.T) {
+	s := setup(t)
+	numbered := func(n int) string { return strings.Replace(inPaper, paperNo, fmt.Sprint(paperNo, n), 1) }
+	late := func(event string) string {
+		return s.rows(t, "select concat_ws(' ', right(prescription_no, 1), is_late) from sale.sale_prescription where bill_event_id = '"+event+"' order by id")
+	}
+	for _, n := range []int{1, 2, 1} {
+		s.send(t, 1, event(1), "1", `{"prescription":`+numbered(n)+`}`)
+	}
+	equal(t, "POS-07/S77 the bill waits", late(event(1)), "1 f, 2 t")
+	for range 2 {
+		s.send(t, 1, event(1), "1", beside(body(bill(1, pieces(1, 1))), `"prescription":`+numbered(3)))
+	}
+	s.send(t, 1, event(1), "1", beside(body(bill(1, pieces(1, 1))), `"prescription":`+numbered(1)))
+	equal(t, "POS-07/S77 with the bill, and the first again", late(event(1)), "1 f, 2 t, 3 t")
+	s.send(t, 1, event(2), "2", `{"prescription":"x"}`)
+	s.send(t, 1, event(2), "2", `{"prescription":`+numbered(1)+`}`)
+	equal(t, "POS-07/S77 after one that could not be read", late(event(2)), "f, 1 f")
+}
+
+func TestPrescriptionWithBrokenBytesOrNoSalt(t *testing.T) {
+	s := setup(t)
+	s.run(t, ofSpecial+has("ING-90004"))
+	const other = "0:prescription_other 1:drug_rules_unchecked 2:drug_rules_unchecked"
+	p := madeUp(1, 2)
+	equal(t, "POS-07/S78 broken bytes", s.finds(t, SoldWith{}, 1, p.in(special(1, 4), 1), strings.Replace(body(p), ofPatient, ofPatient+"\xff", 1)), other)
+	equal(t, "POS-07/S78 nothing of it", s.rows(t, paperRows), "1|x")
+	equal(t, "POS-07/S78 no salt", s.finds(t, SoldWith{}, 2, p.in(special(2, 4), 2), strings.Replace(body(p), `"`+saltA+`"`, "null", 1)), other)
+	equal(t, "POS-07/S78 and it is there", s.rows(t, "select concat_ws(' ', patient_name, coalesce(seal_salt, '-')) from sale.sale_prescription where is_readable"), ofPatient+" -")
+}
+
+func TestPrescriptionOfNoEvent(t *testing.T) {
+	s := setup(t)
+	equal(t, "POS-07/S79 the answer", s.send(t, 1, "x", "1", beside(body(bill(1, pieces(1, 1))), `"prescription":`+inPaper)), keptAnswer)
+	equal(t, "POS-07/S79 the bill waits", s.rows(t, keptWhys), EventWrong)
+	equal(t, "POS-07/S79 no prescription", s.rows(t, "select count(*)::text from sale.sale_prescription"), "0")
+	s.tellsNobody(t, "POS-07/S79")
+}
