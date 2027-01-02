@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
@@ -68,7 +69,7 @@ func (s shop) asBefore(t *testing.T) {
 func TestQueue(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
-	equal(t, "BIL-01/S45 nothing yet", body(s.page(t, owner, nil)), `{"entries":[]}`)
+	equal(t, "BIL-01/S45 nothing yet", body(s.page(t, owner, nil)), `{"entries":[],"total":0}`)
 	fine, odd := body(bill(1, soaps(1, 1000))), bill(2, soaps(1, 1000), set(soaps(1, 1000), 900))
 	s.send(t, 1, event(1), "1", fine)
 	equal(t, "BIL-01/S45 a bill with nothing to look at", s.entries(t, owner), "")
@@ -259,7 +260,7 @@ func TestQueueSaysNothingOfCosts(t *testing.T) {
 	s.asBefore(t)
 	equal(t, "BIL-01/S49 who may see costs", s.entries(t, owner), "1 1:below_cost")
 	helper := viewer{Actor: till}
-	equal(t, "BIL-01/S49 who may not", body(s.page(t, helper, nil)), `{"entries":[]}`)
+	equal(t, "BIL-01/S49 who may not", body(s.page(t, helper, nil)), `{"entries":[],"total":0}`)
 
 	two := bill(2, low, low)
 	two.Total = new(int64(1))
@@ -388,4 +389,34 @@ func TestClosedUnderTheEarlierName(t *testing.T) {
 	equal(t, "BIL-01/S66 before", s.closes(t, 3, s.ref(t, 3), why), "สมมติ สาม false")
 	s.send(t, 1, event(1), "1", other)
 	equal(t, "BIL-01/S66 the same again", s.entries(t, owner), "")
+}
+
+func TestTotalOfTheQueue(t *testing.T) {
+	s := withClosers(t)
+	total := func(who viewer) int {
+		t.Helper()
+		first := s.page(t, who, nil)
+		n := len(first.Entries)
+		for p := first; p.Next != nil; n += len(p.Entries) {
+			if p = s.page(t, who, p.Next); p.Total != nil {
+				t.Error("BIL-01/S339 only the first page says it")
+			}
+		}
+		if *first.Total != int64(n) {
+			t.Errorf("BIL-01/S339 %d says %d, and there are %d", who.Staff, *first.Total, n)
+		}
+		return n
+	}
+	own := viewer{Actor: db.Actor{Shop: 1, Staff: 5}, seesCosts: true, onlyOwn: true}
+	all := func() string { return fmt.Sprint(total(of(3)), " ", total(of(4)), " ", total(own)) }
+	equal(t, "BIL-01/S339 nothing", all(), "0 0 0")
+	s.run(t, fmt.Sprintf(sales, 2*onPage+20))
+	s.send(t, 1, event(1), "1", "x") // no bill, so of nobody
+	s.run(t, `alter table sale.sale disable trigger keep; update sale.sale set seller_id = 5 where id > 60;
+		alter table sale.sale_check disable trigger keep; update sale.sale_check set why = 'below_cost' where sale_id % 10 = 1; update sale.sale_check set why = 'short' where sale_id % 10 = 2;
+		insert into sale.sale_check (shop_id, sale_id, why) select 1, id, why from sale.sale, unnest(array['short', 'below_cost']) why where id % 10 in (1, 3) on conflict do nothing`)
+	// Of 120 bills 12 have only what the stock lacked, and 12 others that and a cost. Half are of 5.
+	equal(t, "BIL-01/S339 all, without costs, and their own", all(), "109 97 54")
+	s.closes(t, 3, s.ref(t, 3), why)
+	equal(t, "BIL-01/S339 one less", all(), "108 96 54")
 }

@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import type { BackorderEnd, ListForOwnerParams, LotChoice, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift } from '@/api/api.gen.schemas'
+import type { BackorderEnd, ListForOwnerParams, LotChoice, OwnerListAsked, OwnerListItem, OwnerListPerson, OwnerListShift, SalesScope } from '@/api/api.gen.schemas'
 import { getListForOwnerQueryKey, listForOwner } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -17,18 +17,18 @@ import { unfitText } from '@/ui/unfit-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
-import { paperRights, type PaperRights } from './bill-words'
+import { ofScope, paperRights, type PaperRights } from './bill-words'
 import { cameWords, claimOf, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
 import { useReturns } from './use-returns'
 
 /** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. onShift: only for who may open the page of the shifts. */
-type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; me?: PaperRights['me']; onQueue: () => void; onBackorders?: (() => void) | undefined; onShift: ((id: string) => void) | undefined }
+type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; me?: PaperRights['me']; /** Whose bills this person sees. Undefined: the server did not say. */ scope?: SalesScope | undefined; onQueue: () => void; onBackorders?: (() => void) | undefined; onShift: ((id: string) => void) | undefined }
 /** Who can be chosen. Everybody who gave or confirmed something is in every answer, and a seller of what another name stands on only with that row. */
 type Names = Record<'staffId' | 'overriderId' | 'confirmerId' | 'adderId' | 'sellerId', Record<string, string>>
 const nobody: Names = { staffId: {}, overriderId: {}, confirmerId: {}, adderId: {}, sellerId: {} }
 
 /** What the owner may look at afterwards. Nobody has to close any of it (docs/adr/0040-block-warn-or-review-later.md). */
-export function OwnerList({ title, search, onSearch, rights, me, onQueue, onBackorders, onShift }: OwnerListProps) {
+export function OwnerList({ title, search, onSearch, rights, scope, me, onQueue, onBackorders, onShift }: OwnerListProps) {
   /** A day that somebody is still typing. */
   const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
   const [wrong, setWrong] = useState<Record<string, string>>({})
@@ -93,7 +93,7 @@ export function OwnerList({ title, search, onSearch, rights, me, onQueue, onBack
           {asked.topic === 'in_date' ? who('staffId', 'คนยืนยันของ', undefined, 'confirmerId') : asked.topic === 'override' ? who('staffId', 'คนยืนยันให้ขายต่อ', undefined, 'overriderId') : asked.topic === 'new_product' ? who('staffId', 'คนเพิ่มสินค้า', undefined, 'adderId') : asked.topic !== 'below_cost' && who('staffId', 'คนลดหรือแก้ราคา')}
           {who('sellerId', 'คนขาย', hasSellers ? undefined : 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว')}
         </div>
-        <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
+        <Items asked={asked} rights={rights} scope={scope} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
       </div>
       {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} paper={paperRights((right) => rights.split(' ').includes(right), me)} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
@@ -101,16 +101,18 @@ export function OwnerList({ title, search, onSearch, rights, me, onQueue, onBack
   )
 }
 
-type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void; onShift: OwnerListProps['onShift'] }
+type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; scope: SalesScope | undefined; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void; onShift: OwnerListProps['onShift'] }
+/** has: what there is then. */
+const onlyOf = (scope: SalesScope | undefined, has: string) => ofScope(scope, ` · คุณเห็นเฉพาะบิลของตัวเอง ${has}`, ` · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ${has}`)
 /** Of the sums. */
-const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
+const ofAll = (scope: SalesScope | undefined) => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก${onlyOf(scope, 'ยอดนี้มีเฉพาะบิลที่คุณขาย')}`
 /** Of what people did after the sale. */
-const ofDoers = (its: { count: number; latest: unknown[] } | undefined, which = 'ล่าสุด') => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะที่คุณทำเอง${its && its.count > its.latest.length ? ` · แสดง ${count(its.latest.length)} ครั้ง${which}จาก ${count(its.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`
+const ofDoers = (scope: SalesScope | undefined, its: { count: number; latest: unknown[] } | undefined, which = 'ล่าสุด') => `ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก${onlyOf(scope, 'มีเฉพาะที่คุณทำเอง')}${its && its.count > its.latest.length ? ` · แสดง ${count(its.latest.length)} ครั้ง${which}จาก ${count(its.count)} ครั้ง เลือกช่วงวันให้สั้นลงเพื่อดูครั้งอื่น` : ''}`
 /** One bill can have several, and two people may have gone past what stopped it. */
 const keyOf = ({ billId, topic, line, staffId }: OwnerListItem) => `${billId} ${topic} ${line} ${staffId}`
 const whose = ({ staffId, isUnproven }: OwnerListPerson) => `${staffId} ${isUnproven}`
 
-function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOpen, onShift }: ItemsProps) {
+function Items({ asked: typed, rights, scope, onSeen, onWhole, onWrong, onNoRight, onOpen, onShift }: ItemsProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   /** Below the rows. Who asked for more still sees where the new ones begin: the page does not scroll there, and not to the top. */
@@ -148,18 +150,18 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
-      <Sums title="ยอดรวมต่อคน" columns={sums} rows={its('discount')} rowKey={whose} />
-      <Sums title="ยืนยันให้ขายต่อทั้งที่ถูกกั้นต่อคน" columns={confirmSums} rows={its('override')} rowKey={whose} />
-      <Sums title="ยืนยันว่าของยังไม่หมดอายุต่อคน" columns={confirmSums} rows={its('in_date')} rowKey={whose} />
-      <Sums title="เพิ่มสินค้าจากหน้าขายต่อคน" columns={addedSums} rows={its('new_product')} rowKey={whose} />
-      <Sums title="ขายต่ำกว่าทุนต่อคนขาย" note={`ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · ${ofAll}`} columns={belowSums} rows={its('below_cost')} rowKey={whose} />
-      <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า หรือมีสินค้าที่เซิร์ฟเวอร์ไม่รู้จัก ไม่ได้แปลว่าถามแล้ว · ${ofAll}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
+      <Sums title="ยอดรวมต่อคน" note={ofAll(scope)} columns={sums} rows={its('discount')} rowKey={whose} />
+      <Sums title="ยืนยันให้ขายต่อทั้งที่ถูกกั้นต่อคน" note={ofAll(scope)} columns={confirmSums} rows={its('override')} rowKey={whose} />
+      <Sums title="ยืนยันว่าของยังไม่หมดอายุต่อคน" note={ofAll(scope)} columns={confirmSums} rows={its('in_date')} rowKey={whose} />
+      <Sums title="เพิ่มสินค้าจากหน้าขายต่อคน" note={ofAll(scope)} columns={addedSums} rows={its('new_product')} rowKey={whose} />
+      <Sums title="ขายต่ำกว่าทุนต่อคนขาย" note={`ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · ${ofAll(scope)}`} columns={belowSums} rows={its('below_cost')} rowKey={whose} />
+      <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า หรือมีสินค้าที่เซิร์ฟเวอร์ไม่รู้จัก ไม่ได้แปลว่าถามแล้ว · ${ofAll(scope)}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
       <Sums title="รอบที่โปรแกรมเปิดให้" columns={opened} rows={shifts?.latest ?? []} rowKey={({ id }) => `${id}`} onSelect={onShift}
-        note={`ไม่มีใครเปิดรอบก่อนรับเงินบิลแรก จึงไม่ทราบเงินเริ่มต้นจนกว่าจะมีคนนับ · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะรอบที่เปิดในชื่อคุณ${shifts && shifts.count > shifts.latest.length ? ` · แสดง ${count(shifts.latest.length)} รอบล่าสุดจาก ${count(shifts.count)} รอบ เลือกช่วงวันให้สั้นลงเพื่อดูรอบอื่น` : ''}`} />
+        note={`ไม่มีใครเปิดรอบก่อนรับเงินบิลแรก จึงไม่ทราบเงินเริ่มต้นจนกว่าจะมีคนนับ · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก${onlyOf(scope, 'มีเฉพาะรอบที่เปิดในชื่อคุณ')}${shifts && shifts.count > shifts.latest.length ? ` · แสดง ${count(shifts.latest.length)} รอบล่าสุดจาก ${count(shifts.count)} รอบ เลือกช่วงวันให้สั้นลงเพื่อดูรอบอื่น` : ''}`} />
       <Sums title="เลิกค้างรับเข้า" columns={endings} rows={ends?.latest ?? []} rowKey={({ id }) => `${id}`}
-        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ${ofDoers(ends)}`} />
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่าจะไม่มีใบรับมา หรือย้อนที่บอกไว้ · สต็อกไม่ขยับ ทุนของส่วนที่เลิกเป็น "ไม่ทราบ" · ${ofDoers(scope, ends)}`} />
       <Sums title="เลือก Lot ให้ของค้างทั้งที่มีคำเตือน" columns={choices} rows={chosen?.latest ?? []} rowKey={({ id }) => `${id}`}
-        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่ามาจาก Lot ที่โปรแกรมไม่เลือกให้เอง โดยรับทราบคำเตือนแล้ว · นับวันที่เลือก ไม่ใช่วันที่ขาย · เลข Lot เป็นเลขตอนนี้ · ครั้งที่เตือนเรื่องอื่นนอกจากรับเข้าหลังวันที่ขายขึ้นก่อน · ${ofDoers(chosen, '')}`} />
+        note={`ของที่ขายไปก่อนรับเข้า แล้วมีคนบอกว่ามาจาก Lot ที่โปรแกรมไม่เลือกให้เอง โดยรับทราบคำเตือนแล้ว · นับวันที่เลือก ไม่ใช่วันที่ขาย · เลข Lot เป็นเลขตอนนี้ · ครั้งที่เตือนเรื่องอื่นนอกจากรับเข้าหลังวันที่ขายขึ้นก่อน · ${ofDoers(scope, chosen, '')}`} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {!rows && !error ? 'กำลังโหลด…' : last && rows && `${typed.from || typed.to ? '' : '7 วันล่าสุด · '}${formatDate(last.from)} ถึง ${formatDate(last.to)} · โหลดแล้ว ${count(rows.length)} ข้อ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
@@ -168,7 +170,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
           <p className="font-semibold">ไม่มีรายการ{typed.topic && `เรื่อง${topics[typed.topic]}`}{typed.staffId || typed.sellerId ? 'ของคนที่เลือก' : ''}ในช่วงวันที่ที่กำลังดู</p>
           {typed.topic && <p>ดูเรื่องอื่นได้ที่ช่อง "เรื่อง"</p>}
           <p>รายการเก่ากว่าช่วงนี้ให้เลือกวัน · ส่วนลดที่ไม่เกินเพดานหรือมีคนยืนยันแล้ว และบิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ ไม่อยู่ในนี้</p>
-          <p>คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย</p>
+          {scope !== 'all' && <p>{ofScope(scope, 'คุณเห็นเฉพาะบิลที่ตัวเองขาย', 'คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย')}</p>}
         </Empty>
       )}
       {!!rows?.length && <DataTable label="รายการให้เจ้าของดู" columns={columns} rows={rows} rowKey={keyOf} onSelect={(key) => onOpen(key.split(' ')[0]!)} />}
@@ -184,7 +186,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
 }
 
 /** Above the list. Without rows there is nothing to say. */
-function Sums<Row extends object>({ title, note = ofAll, ...table }: { title: string; note?: string } & Omit<ComponentProps<typeof DataTable<Row>>, 'label'>) {
+function Sums<Row extends object>({ title, note, ...table }: { title: string; note: string } & Omit<ComponentProps<typeof DataTable<Row>>, 'label'>) {
   if (!table.rows.length) return null
   return (
     <section className="flex flex-col gap-2">

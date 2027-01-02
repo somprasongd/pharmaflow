@@ -7,12 +7,14 @@ import { expiredByThen, isUnchecked, type Words, wordsOf } from './queue-words'
 // What the page says of one entry of the queue. A device can send any number, so nothing here takes one for right.
 
 export const nameOf = ({ no }: Pick<BillQueueEntry, 'no'>) => `บิล ${called(no) || `${UNKNOWN}เลข`}`
+/** What tells what an entry is, also of one that was closed. */
+type Of = { billId: number | null; kept: { why: string }[] }
 const isOfReturn = (why: string) => why.startsWith('return_')
 /** Nothing here is a bill: these are returns that a device made alone, and none could be recorded. */
-export const isOnlyReturns = ({ billId, kept }: Pick<BillQueueEntry, 'billId' | 'kept'>) => billId === null && kept.length > 0 && kept.every(({ why }) => isOfReturn(why))
+export const isOnlyReturns = ({ billId, kept }: Of) => billId === null && kept.length > 0 && kept.every(({ why }) => isOfReturn(why))
 /** A return with the same event was recorded, so its goods and money may be in already. */
-export const hasRecorded = (e: Pick<BillQueueEntry, 'billId' | 'kept'>) => isOnlyReturns(e) && e.kept.some(({ why }) => why === 'return_other')
-export const entryName = (e: BillQueueEntry) => (isOnlyReturns(e) ? `ใบคืนของ${nameOf(e)}` : nameOf(e))
+export const hasRecorded = (e: Of) => isOnlyReturns(e) && e.kept.some(({ why }) => why === 'return_other')
+export const entryName = (e: Of & Pick<BillQueueEntry, 'no'>) => (isOnlyReturns(e) ? `ใบคืนของ${nameOf(e)}` : nameOf(e))
 const cashOf = (n: number | undefined) => satang(n ?? null)
 /** Each return that something waits about once, with what was paid in cash and what it is about. */
 export const returnsIn = ({ reasons, lines }: BillQueueEntry) => [...new Set(reasons.flatMap(({ returnNo }) => returnNo ?? []))].map((no) => {
@@ -21,10 +23,10 @@ export const returnsIn = ({ reasons, lines }: BillQueueEntry) => [...new Set(rea
     line !== undefined && `บรรทัดที่ ${line} ${called(lines.find((each) => each.line === line)?.name ?? '') || UNKNOWN}`, wordsOf(why)[0], qty !== undefined && `${qty.toLocaleString('en-US')} หน่วยฐาน`].filter(Boolean).join(' · ')) }
 })
 /** What a reason says next to the others of its bill. Every page takes the words from here, so that no two say something else of one bill. */
-export const wordsIn = ({ reasonCounts, kept = [] }: { reasonCounts: { why: string }[]; kept?: BillQueueKept[] }, why: string): Words => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen
+export const wordsIn = ({ reasonCounts, kept = [] }: { reasonCounts: { why: string }[]; kept?: { why: string }[] }, why: string): Words => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen
   : isOfReturn(why) && kept.some((each) => each.why === 'return_other') ? [wordsOf(why)[0], wordsOf('return_other')[1]] : wordsOf(why))
 
-/** isOfDevice: the server did not record who sold, so the name is of whoever has that number now. */
+/** isOfDevice: the server did not record who sold, so this is as the device says. */
 export const sellerOf = ({ sellerId, sellerName }: Pick<BillQueueKept, 'sellerId' | 'sellerName'>, isOfDevice: boolean) =>
   `${called(sellerName) || (sellerId === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${sellerId})`)}${isOfDevice && sellerId !== null ? ' ตามที่เครื่องแจ้ง ยังไม่ยืนยัน' : ''}`
 
@@ -46,7 +48,7 @@ export function lineWords(l: BillQueueLine) {
 }
 
 /** Every kind of reason once, those that nobody looked at last. */
-export const whysOf = ({ kept, reasonCounts }: BillQueueEntry) => [...new Set([...kept, ...reasonCounts].map(({ why }) => why))].toSorted((a, b) => Number(isUnchecked(a)) - Number(isUnchecked(b)))
+export const whysOf = ({ kept, reasonCounts }: { kept: { why: string }[]; reasonCounts: { why: string }[] }) => [...new Set([...kept, ...reasonCounts].map(({ why }) => why))].toSorted((a, b) => Number(isUnchecked(a)) - Number(isUnchecked(b)))
 /** Nothing else is known of it. What this program does not know counts as something else. */
 export const isOnlyUnchecked = (e: BillQueueEntry) => e.billId !== null && e.reasonCounts.length > 0 && whysOf(e).every(isUnchecked)
 

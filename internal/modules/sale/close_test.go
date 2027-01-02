@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -428,5 +429,123 @@ func TestCountIsWhatCanBeClosed(t *testing.T) {
 		if counted != one.want || closed != one.want {
 			t.Errorf("BIL-01/S59 %d hears of %d and closes %d, want %d", one.staff, counted, closed, one.want)
 		}
+	}
+}
+
+func (s shop) closedPage(t *testing.T, party, page string) (out saleapi.BillQueueClosedPage) {
+	t.Helper()
+	ask := saleapi.ListClosedBillQueueParams{}
+	if party != "" {
+		ask.Party = new(saleapi.BillQueueParty(party))
+	}
+	if page != "" {
+		ask.Page = &page
+	}
+	out, err := s.closed(t.Context(), of(3), ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// closings is each of the first page as its bill and number, who closed it, whether as a party, what they typed and what it was about.
+func (s shop) closings(t *testing.T, party string) string {
+	t.Helper()
+	all := []string{}
+	for _, c := range s.closedPage(t, party, "").Closings {
+		all = append(all, body([]any{c.BillId, c.No, c.By, c.IsByParty, c.Reason, c.Whys}))
+	}
+	return strings.Join(all, "\n")
+}
+
+func TestWhatWasClosed(t *testing.T) {
+	s := withClosers(t)
+	equal(t, "BIL-01/S330 nothing", body(s.closedPage(t, "", "")), `{"closings":[]}`)
+	fine := body(bill(1, soaps(1, 1000)))
+	both := strings.Replace(strings.Replace(fine, "{", `{"more":1,`, 1), "1000", "7", 1)
+	s.send(t, 1, event(1), "1", body(wrong(1, soaps(1, 1000))))
+	s.closes(t, 3, s.ref(t, 3), "สมมติ หนึ่ง")
+	s.send(t, 1, event(1), "1", both) // it differs in what the server knows and in what it does not
+	equal(t, "BIL-01/S331 the queue", s.entries(t, owner), "1 +other_content")
+	s.closes(t, 4, s.ref(t, 4), "สมมติ สอง")
+	s.send(t, 1, event(2), "2", `{"no":"MADE-UP-2","seller":`)
+	s.closes(t, 3, s.ref(t, 3), "สมมติ สาม")
+	s.send(t, 1, "none", "3", body(bill(3, soaps(1, 1000))))
+	s.closes(t, 4, s.ref(t, 4), "สมมติ สี่")
+	s.run(t, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', false), (1, 4, 'refund', false)")
+	s.send(t, 1, event(4), "4", body(wrong(4, soaps(1, 1000))))
+	s.closes(t, 1, s.ref(t, 1), "สมมติ ห้า")
+	s.run(t, "delete from org.staff_shop where staff_id = 4")
+	first, second := bill(1).No, bill(4).No
+	yes := `[3,"` + second + `","สมมติ เจ้าของ",true,"สมมติ ห้า",["total_other"]]`
+	no := `[null,"` + bill(3).No + `",null,false,"สมมติ สี่",["event_wrong"]]`
+	unknown := `[null,null,"สมมติ สาม",null,"สมมติ สาม",["unreadable"]]`
+	again := `[1,"` + first + `",null,false,"สมมติ สอง",["other_content"]]`
+	before := `[1,"` + first + `","สมมติ สาม",false,"สมมติ หนึ่ง",["total_other"]]`
+	equal(t, "BIL-01/S330 BIL-01/S331 BIL-01/S333 each time, the last first", s.closings(t, ""), strings.Join([]string{yes, no, unknown, again, before}, "\n"))
+	for party, want := range map[string]string{"yes": yes, "unknown": unknown, "no": strings.Join([]string{no, again, before}, "\n")} {
+		equal(t, "BIL-01/S332 "+party, s.closings(t, party), want)
+	}
+	s.send(t, 1, event(2), "2", body(bill(2, soaps(1, 1000))))
+	equal(t, "BIL-01/S333 it is a bill by now", s.closings(t, "unknown"), strings.Replace(unknown, "null,null", `4,"`+bill(2).No+`"`, 1))
+
+	for _, page := range []string{"", "x", "-1", "1.1", strings.Repeat("1", 19)} {
+		if _, err := s.closed(t.Context(), of(3), saleapi.ListClosedBillQueueParams{Page: &page}); err == nil {
+			t.Errorf("BIL-01/S330 page %q", page)
+		}
+	}
+}
+
+// sales is so many bills, each with a reason that somebody may see who sees no costs.
+const sales = `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id) select 1, 1, gen_random_uuid(), 1, '{}', 'MADE-UP-' || n, 1 from generate_series(1, %d) n;
+	insert into sale.sale_check (shop_id, sale_id, why) select 1, id, 'total_other' from sale.sale where bill_no like 'MADE-UP-%%'`
+
+func TestPagesOfWhatWasClosed(t *testing.T) {
+	s := withClosers(t)
+	shut := func(from, to int) {
+		s.run(t, fmt.Sprintf(`insert into sale.queue_closing (shop_id, entry, reason, is_by_party, created_by) select 1, s.event_id, 'สมมติ', case when s.id %% 2 = 0 then true end, 3 from sale.sale s where s.id between %d and %d order by s.id;
+			insert into sale.queue_closed (shop_id, closing_id, check_id) select 1, q.id, c.id from sale.queue_closing q join sale.sale s on s.event_id::text = q.entry join sale.sale_check c on c.sale_id = s.id where s.id between %[1]d and %d`, from, to))
+	}
+	s.run(t, fmt.Sprintf(sales, 2*onPage+12))
+	shut(1, 2*onPage+10)
+	walk := func(party string, want int) {
+		t.Helper()
+		page, last, n := "", int64(1<<62), 0
+		for {
+			p := s.closedPage(t, party, page)
+			for _, c := range p.Closings {
+				if *c.BillId >= last || len(c.Whys) != 1 {
+					t.Fatalf("BIL-01/S330 %v after bill %d", c, last)
+				}
+				last, n = *c.BillId, n+1
+			}
+			if p.Next == nil {
+				break
+			}
+			if page = *p.Next; len(p.Closings) != onPage {
+				t.Fatalf("BIL-01/S330 %d on a page that is not the last", len(p.Closings))
+			}
+			if n == onPage && party == "" {
+				shut(2*onPage+11, 2*onPage+12) // somebody closes more meanwhile
+			}
+		}
+		equal(t, "BIL-01/S330 BIL-01/S332 all of "+party, fmt.Sprint(n), fmt.Sprint(want))
+	}
+	walk("", 2*onPage+10)
+	walk("yes", onPage+6)
+	walk("no", 0)
+
+	d, asked := &day{shop: s}, &counter{}
+	d.traced(t, asked)
+	asks := func(page string, want int) int {
+		before := asked.n
+		if n := len(d.closedPage(t, "", page).Closings); n != want {
+			t.Fatalf("BIL-01/S338 %d closings", n)
+		}
+		return asked.n - before
+	}
+	asks("", onPage) // the first use of a connection may ask more
+	if one, many := asks("2", 1), asks("", onPage); one != many {
+		t.Errorf("BIL-01/S338 %d statements for one, and %d for a page", one, many)
 	}
 }
