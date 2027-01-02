@@ -26,7 +26,8 @@ export function useAnswerFocus(form: RefObject<HTMLElement | null>, notice: RefO
     if (!came) return
     // Not what it gives back: in Chrome that is a promise, and React would call it.
     if (!came.mayMove) { notice.current?.scrollIntoView({ block: 'nearest' }); return }
-    const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]')
+    // One with data-warns is only to be looked at, and stops nothing.
+    const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]:not([data-warns])')
     if (field) field.focus()
     else notice.current?.focus()
   }, [came, form, notice])

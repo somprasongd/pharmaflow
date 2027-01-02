@@ -40,8 +40,8 @@ export interface SaleLine extends LineInBill {
 
 /** What a prescription may lack. An age is known by its years or its months. */
 export type PrescriptionField = 'prescriberName' | 'prescriberProfession' | 'prescriberPlace' | 'patientName' | 'patientAge' | 'patientAddress' | 'prescriptionNo'
-/** What these rules know of it: never what anybody typed. seal: another one with each change of it (test/cases/prescription-seal.json). profession: of who prescribed, as a code. */
-export interface OfPrescription { seal: string; missing: readonly PrescriptionField[]; profession: string | null }
+/** What these rules know of it: never what anybody typed. seal: another one with each change of it (test/cases/prescription-seal.json). profession: of who prescribed, as a code. renamed: how often it stayed with the bill although another name of who takes the drug was typed. Missing: never. */
+export interface OfPrescription { seal: string; missing: readonly PrescriptionField[]; profession: string | null; renamed?: number }
 
 /** held: which lots nobody may sell, and how many of each, when it was said. */
 export interface InDateItem { productId: number; quantity: number; held: readonly PickedLot[] }

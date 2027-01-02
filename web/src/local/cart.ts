@@ -159,6 +159,19 @@ export function withoutOld(was: Cart, around: Pick<Around, 'at' | 'answersHours'
 }
 
 const nameKey = (name: string) => plainText(name).toLowerCase().replaceAll(' ', '')
+/** What stands before a name, as nameKey has it: it makes no two names longer, nearer or other ones. No name begins with a vowel that stands behind or above its letter, so that what comes before it is no title. */
+const title = /^(นางสาว|น\.ส\.|นาง|นาย|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.)(?![\u0E30-\u0E3A\u0E47-\u0E4E])/
+/** One name with a slip in it corrected: at most two letters are other ones, and a third of the shorter name. Somebody of the same family may be as near, so the page still compares it with the paper (isPrescribedToAnother). */
+function isNearName(one: string, other: string) {
+  const [a, b] = [one, other].map((name) => [...nameKey(name).replace(title, '')]) as [string[], string[]]
+  let row = [...b.keys(), b.length]
+  for (const [i, letter] of a.entries()) {
+    const next = [i + 1]
+    for (const [j, its] of b.entries()) next.push(Math.min(row[j + 1]! + 1, next[j]! + 1, row[j]! + (its === letter ? 0 : 1)))
+    row = next
+  }
+  return a.length > 0 && row.at(-1)! <= Math.min(2, a.length / 3, b.length / 3)
+}
 const takerIn = (cart: Cart): Person => ({ key: cart.customer?.key ?? null, name: cart.receiver?.trim() || null, isForAnother: !!cart.isForAnother })
 const buyerIn = (cart: Cart): Person => ({ key: cart.buyerCustomer?.key ?? null, name: cart.buyer?.trim() || null, isForAnother: false })
 /** A name may get its file later, and whoever had no name may get one (POS-04/S12), but not by going to the place of the other one. Nobody else is the same one. */
@@ -175,12 +188,28 @@ function withAskedOf(cart: Cart, was: Cart): Cart {
   return { ...cart, askedOf: !isAsked(cart) ? null : isTaker ? taker : isMixed ? 'several' : isBuyer ? buyer : askedOf, ownAnswers: own && { ...own, askedOf: isOf(own.askedOf, buyer) ? buyer : own.askedOf } }
 }
 
-/** However somebody else came to take the drug, the prescription is not theirs. Between buying for oneself and for another it stays when it names its patient (POS-02/S193), or while nobody was named or asked anything. */
+const typedOf = ({ key, name }: Person) => (key === null ? name : null)
+/** However somebody else came to take the drug, the prescription is not theirs. Between buying for oneself and for another it stays when it names its patient (POS-02/S193), or while nobody was named or asked anything.
+ *  One that names its patient also stays while somebody corrects the name that they typed, as long as that is near the one that it came to (POS-07/S191). Whoever buys is held to their name in the same way, for when they take the drug themselves (S193). */
 function withTheirPaper(cart: Cart, was: Cart): Cart {
-  const [before, after, paper] = [takerIn(was), takerIn(cart), cart.prescription]
+  const [before, after, bought, buys, paper] = [takerIn(was), takerIn(cart), buyerIn(was), buyerIn(cart), cart.prescription]
+  if (!paper) return cart
+  const held = (its: Pick<PrescriptionOfCart, 'of' | 'ofBuyer'>, isRenamed: boolean): Cart =>
+    (!isRenamed && paper.of === its.of && paper.ofBuyer === its.ofBuyer ? cart : { ...cart, prescription: { ...paper, ...its, ...(isRenamed && { renamed: (paper.renamed ?? 0) + 1 }) } })
+  const typed = typedOf(after)
   const isTurned = before.isForAnother !== after.isForAnother && (before.key === null || before.key !== after.key)
-  const isTheirs = isTurned ? !!paper?.patientName || (was.isForAnother === null && before.name === null && !isAsked(was)) : isOf(before, after)
-  return paper && !isTheirs ? { ...cart, ...noPrescription(cart) } : cart
+  const buyer = paper.ofBuyer === undefined ? typedOf(bought) : paper.ofBuyer
+  if (isTurned) {
+    const isTheirs = !!paper.patientName || (was.isForAnother === null && before.name === null && !isAsked(was))
+    const isOther = !after.isForAnother && (paper.ofBuyer === null || (buyer !== null && typed !== null && !isNearName(buyer, typed)))
+    if (!isTheirs || isOther) return { ...cart, ...noPrescription(cart) }
+    if (!after.isForAnother) return held({ of: buyer ?? typed ?? undefined, ofBuyer: undefined }, buyer !== null && typed !== null && nameKey(buyer) !== nameKey(typed))
+    return was.customer || !bought.name ? held({ of: paper.of, ofBuyer: paper.of }, false) : cart
+  }
+  const [isNear, isCorrected] = [typed !== null && paper.of !== undefined && isNearName(paper.of, typed), !isOf(before, after)]
+  if (isCorrected && !(before.key === null && isNear && paper.patientName)) return { ...cart, ...noPrescription(cart) }
+  const isBuyerNear = typedOf(bought) !== null && typedOf(buys) !== null && buyer !== null && isNearName(buyer, buys.name!)
+  return held({ of: typed === null || isNear ? paper.of : typed, ofBuyer: isOf(bought, buys) ? paper.ofBuyer : isBuyerNear ? buyer : null }, isCorrected)
 }
 
 /** Something of who takes the drug that the page keeps beside the cart, such as what stood in a list before a slip. Nothing can be kept without whose it is. */

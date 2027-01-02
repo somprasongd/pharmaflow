@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { whyLost, type Seal } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
 import { cartOf, lot, shopWith, thing } from '@/samples/sale-gates'
 import file from '../../../test/cases/prescription-seal.json'
@@ -25,6 +26,8 @@ function sent(cart: Cart) {
   const { checked, ...rest } = contentOf(checkCart(cart, around), { ...around, products } as never, {} as ShopInSet, 'RX-1', { others: [], cash: { cashSatang: 100_000, roundingSatang: 0 }, tendered: 100_000 }, [null, null, null], [])
   return [JSON.stringify(rest), JSON.stringify(checked)]
 }
+const sealIn = (cart: Cart) => checkCart(cart, around).checked.seal!
+const ofIn = ({ prescription }: Cart) => prescription?.of
 const gate5 = (cart: Cart) => checkCart(cart, around).checked.findings.filter((f) => f.gate === 5).map((f) => `${f.because} ${f.lines.join()}`)
 
 test('POS-07/S88 the seal is the one of the server, for every case in the file that both read', async () => {
@@ -73,6 +76,37 @@ test('POS-02/S193 it goes with whoever takes the drug, and stays without its dru
   expect([chosen.prescription, setNames(chosen, around, { receiver: null, buyer: 'ผู้ซื้อสมมติ', isForAnother: true }).cart.prescription]).toEqual([cart.prescription, cart.prescription])
   expect([setCustomer(chosen, around, other!).cart.prescription, askAnew(cart, around).cart.prescription]).toEqual([null, null])
   expect(sellAs(cart, shopWith({ person: 3 })).prescription).toEqual(cart.prescription)
+})
+test('POS-07/S193 it is held to the name when it came or the first one after, another one that is filled in to that of then, and other lines change nothing', async () => {
+  const named = (cart: Cart, receiver: string) => setNames(cart, around, { ...cart, receiver }).cart
+  const [one, two, three] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'คนสมมติ กขฌญชซ']
+  const later = named(withIt(2), one)
+  expect([ofIn(withIt(2)), ofIn(later), ofIn(named(later, two)), ofIn(named(named(later, two), three))]).toEqual([undefined, one, one, undefined])
+  const corrected = named(later, two)
+  expect(ofIn(setPrescription(corrected, around, corrected.prescription, [2, 3]).cart)).toBe(one)
+  const again = setPrescription(corrected, around, await sealed(empty.id, said), [2]).cart
+  expect([ofIn(again), !!named(again, three).prescription, readCart(again).cart]).toEqual([two, true, again])
+  expect([JSON.stringify(formOf(later)).includes(one), sent(later)[0]!.includes(one), readCart({ ...later, prescription: { ...later.prescription, of: 7 } }).cart]).toEqual([false, false, null])
+})
+test('POS-07/S191 POS-07/S193 in whatever order, no approval of drugs is left once a second name took the prescription on, and the first one, the discount and a bill without one are as before', () => {
+  const [one, two, far] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'อีกคนที่ชื่อไกลสมมติ']
+  const acts = [...[one, two].map((receiver) => ({ receiver })), ...[one, two, far].map((buyer) => ({ buyer })), { isForAnother: true }, { isForAnother: false }]
+  for (const from of [withIt(2, 3), empty]) {
+    const start: { cart: Cart; was: Seal; isHeld: boolean; names: string[] } = { cart: from, was: sealIn(from), isHeld: true, names: [] }
+    const all = new Map([['', start]])
+    for (const { cart, was, isHeld, names } of all.values()) for (const act of [...acts, null]) {
+      const now = act ? setNames(cart, around, { ...cart, ...act }).cart : cart, seal = sealIn(now)
+      const next = act ? { cart: now, was, isHeld: isHeld && whyLost(was, seal, 4) === null, names: [...new Set([...names, now.receiver ?? ''])].filter(Boolean).toSorted() } : { cart, was: seal, isHeld: true, names: [cart.receiver ?? ''].filter(Boolean) }
+      expect([whyLost(was, seal, 15), next.isHeld && !!now.prescription && next.names.length > 1], JSON.stringify([cart.receiver, cart.buyer, act])).toEqual([null, false])
+      if (isHeld && act && 'receiver' in act && !names.length) expect(next.isHeld).toBe(true)
+      const key = JSON.stringify([now.receiver, now.buyer, now.isForAnother, { ...now.prescription, renamed: now.prescription?.renamed === next.was.renamed }, next.isHeld, next.names])
+      if (!from.prescription === !now.prescription && !all.has(key)) all.set(key, next)
+    }
+    expect([...new Set([...all.values()].filter((each) => each.isHeld).map(({ cart, names }) => `${!!cart.prescription} ${names.length}`))].toSorted()).toEqual(from.prescription ? ['true 0', 'true 1'] : ['false 0', 'false 1', 'false 2'])
+  }
+  const turned = (...buyers: (string | null)[]) => [{ receiver: one }, { isForAnother: true }, ...buyers.map((buyer) => ({ buyer })), { isForAnother: false }].reduce<Cart>((cart, act) => setNames(cart, around, { ...cart, ...act }).cart, withIt(2))
+  expect([[], [two], [far], [far, one], [null, one]].map((buyers) => { const paper = turned(...buyers).prescription; return paper && [paper.of, paper.renamed] })).toEqual([[one, undefined], [one, 1], null, null, null])
+  expect([textOf(turned(two)).includes(`"prescribed":{"lines":[2],"seal":"${its.seal}"}`), readCart(turned(two)).cart]).toEqual([true, turned(two)])
 })
 test('POS-02/S193 two lines that become one are on it only when both were', () => {
   const two = setUnit(cartOf(around, [[5, 1]]), around, 1, 2).cart

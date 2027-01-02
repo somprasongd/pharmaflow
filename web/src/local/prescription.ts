@@ -11,8 +11,9 @@ export interface PrescriptionSaid {
 }
 /** billId: the seal is for that one alone. salt: made anew with every change. It goes with the prescription, and never into the bill or an approval. */
 export interface SealedPrescription extends PrescriptionSaid { billId: string; salt: string; seal: string }
-/** keys: of the lines that it is for. */
-export interface PrescriptionOfCart extends SealedPrescription { keys: readonly number[] }
+/** keys: of the lines that it is for. of: the name that somebody typed for who takes the drug, as it was when this came to them (withTheirPaper in cart.ts). Missing: nobody typed one.
+ *  ofBuyer: the same of who buys for them, once somebody changed it. null: it is somebody else by now. renamed: how often it stayed although another name was typed. Nothing but the cart has these three. */
+export interface PrescriptionOfCart extends SealedPrescription { keys: readonly number[]; of?: string | undefined; ofBuyer?: string | null | undefined; renamed?: number }
 /** Next to a bill, and no part of it. lines: as the bill says them. */
 export interface SentPrescription extends PrescriptionSaid { lines: number[]; salt: string }
 
@@ -73,7 +74,7 @@ export const mayBeFor = ({ prescriberProfession: of }: PrescriptionSaid, product
 export function forRules(its: PrescriptionOfCart): OfPrescription {
   const is: Record<PrescriptionField, unknown> = { ...its, patientAge: its.patientYears ?? its.patientMonths }
   const fields = ['prescriberName', 'prescriberProfession', 'prescriberPlace', 'patientName', 'patientAge', 'patientAddress', 'prescriptionNo'] as const satisfies readonly PrescriptionField[]
-  return { seal: its.seal, missing: fields.filter((field) => is[field] === null), profession: its.prescriberProfession }
+  return { seal: its.seal, missing: fields.filter((field) => is[field] === null), profession: its.prescriberProfession, ...(its.renamed && { renamed: its.renamed }) }
 }
 /** As the bill and the text of an approval say it: lines from 1, in the order that they have there. */
 export function prescribedIn({ prescription, lines }: Pick<SaleBill, 'prescription' | 'lines'>) {

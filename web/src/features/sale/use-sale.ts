@@ -258,7 +258,9 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     run(what, (its, now) => {
       const both = addProduct(its, now, product.id, unit.id, quantity)
       const out = removeLine(both.cart, now, key)
-      return both.refused ? both : { ...out, cleared: [...both.cleared, ...out.cleared] }
+      // Where it went, so that it is told when the prescription was for the one before and is not for this.
+      const into = both.cart.lines.find((l) => l.quantity !== its.lines.find((was) => was.key === l.key)?.quantity)?.key ?? null
+      return both.refused ? both : { ...out, into, cleared: [...both.cleared, ...out.cleared] }
     }, () => ({ text: `ใส่ ${what} แทนแล้ว`, line: null }), product.id)
   }
 

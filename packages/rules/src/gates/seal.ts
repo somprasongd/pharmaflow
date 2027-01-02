@@ -34,6 +34,8 @@ export interface Seal {
   customers?: string
   /** Its own seal. Missing: there was none. */
   prescription?: string
+  /** As in OfPrescription. Another number, and the approval is lost, also when there was no name yet (POS-07/S191). */
+  renamed?: number
   /** How many of the base unit there are of each drug, over all lines that say the same of it. Also of what may have an ingredient. What the prescription is for counts apart. */
   drugs: Record<string, number>
   /** What the gates said about drugs, each with the product. Of two drugs together it is a SeenPair. */
@@ -122,7 +124,7 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
     whole, drugs, warnings: [...warnings, ...unmatchedOnFile(bill, facts.codes, facts.today)], rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
     // Who has to approve hangs on who sells, and is no price.
     money: String(written([bill.isMember, bill.discount, bill.discountBy, lines.map(({ chosen }) => chosen), without(priced, ['ask'])])), asked: ('ask' in priced ? priced.ask : []).map((each) => String(written(each))),
-    answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer), ...(customers.some((key) => key !== null) && { customers: String(written(customers)) }), ...(prescription && { prescription: prescription.seal }),
+    answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer), ...(customers.some((key) => key !== null) && { customers: String(written(customers)) }), ...(prescription && { prescription: prescription.seal }), ...(prescription?.renamed && { renamed: prescription.renamed }),
   }
 }
 
@@ -138,6 +140,7 @@ export function whyLost(was: Seal, now: Seal | null, gate: number): Lost | null 
   if (was.answers !== now.answers) return 'answers'
   if (was.isForAnother !== now.isForAnother || was.customers !== now.customers || (['receiver', 'buyer'] as const).some((who) => was[who] !== null && was[who] !== now[who])) return 'who'
   if (was.prescription !== now.prescription) return 'prescription'
+  if (was.renamed !== now.renamed) return 'who'
   const its = Object.entries(now.drugs)
   const fresh = its.map(([drug]) => drug).filter((drug) => !Object.hasOwn(was.drugs, drug))
   if (fresh.length) return fresh.every((drug) => Object.hasOwn(was.drugs, drug.startsWith(mark) ? drug.slice(mark.length) : mark + drug)) ? 'prescription' : 'drug'

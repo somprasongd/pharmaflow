@@ -22,7 +22,7 @@ function known(cart: Cart): Cart {
   return { ...sayAs(cart, (who) => { const its = as(who, cart.customer, cart.receiver, !!cart.isForAnother); return cart.isForAnother ? ofBuyer(its) : its }), ownAnswers: cart.ownAnswers && sayAs(cart.ownAnswers, ofBuyer) }
 }
 
-const keyOf = (cart: Cart) => JSON.stringify({ ...cart, changedAt: null, areAnswersCleared: null })
+const keyOf = (cart: Cart) => JSON.stringify({ ...cart, prescription: cart.prescription && { ...cart.prescription, renamed: null }, changedAt: null, areAnswersCleared: null })
 type Act = (cart: Cart) => Cart
 /** Everything that somebody can do. */
 const acts: Record<string, Act> = {
@@ -85,3 +85,50 @@ test('POS-04/S44 after all of these in any order, what was said is of whoever ta
   expect(wrong).toEqual({})
   expect(all.length).toBeGreaterThan(3_000)
 }, 60_000)
+
+test('POS-07/S191 POS-07/S192 POS-07/S193 a name that somebody corrects keeps the prescription while it is near the one that it came to, in whatever order', () => {
+  // One and two are two letters apart, and so are two and three: one and three are four.
+  const [one, two, three, far] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'คนสมมติ กขฌญชซ', 'อีกคนที่ชื่อไกลสมมติ']
+  const near = new Set([`${one} ${two}`, `${two} ${three}`].flatMap((pair) => { const [a, b] = pair.split(/ (?=คนสมมติ)/); return [pair, `${b} ${a}`] }).concat([one, two, three, far].map((name) => `${name} ${name}`)))
+  const typing: Record<string, Act> = Object.fromEntries([one, two, three, far].flatMap((name): [string, Act][] => [
+    [`type ${name}`, (cart) => setNames(cart, around, { ...cart, receiver: name }).cart], [`choose ${name}`, (cart) => setCustomer(cart, around, { key: null, name }).cart], [`file ${name}`, (cart) => setCustomer(cart, around, { key: `demo ${name}`, name }).cart],
+  ]))
+  const others: Record<string, Act> = {
+    'no name': (cart) => setNames(cart, around, { ...cart, receiver: null }).cart, 'nobody': (cart) => setCustomer(cart, around, null).cart,
+    ...Object.fromEntries(['for another', 'for themselves', 'ask again', 'ask anew', 'somebody new', 'too late', 'is of this one', 'say allergies'].map((what) => [what, acts[what]!])),
+  }
+  const empty = cartOf(around, [[1, 1]])
+  const start = { ...setNames(empty, around, { ...empty, receiver: one }).cart, changedAt: around.at }
+  for (const patientName of [null, 'ผู้ป่วยสมมติ']) {
+    const first: Cart = { ...start, prescription: { patientName, keys: [1], of: one } as never }
+    /** Whose name it came to, and the same of whoever buys, told apart from what the cart says of it. */
+    const all = new Map([[keyOf(first), { cart: first, of: one, buys: one }]])
+    const [wrong, seen]: [Record<string, string>, number[]] = [{}, [0, 0, 0]]
+    for (const { cart, of, buys } of all.values()) for (const [what, act] of Object.entries({ ...typing, ...others })) {
+      const now = act(cart)
+      const [isTyped, isTurned] = [!cart.customer && !now.customer && !!cart.receiver && !!now.receiver, !!cart.isForAnother !== !!now.isForAnother]
+      const isCorrected = isTyped && !isTurned && cart.receiver !== now.receiver
+      const isAnew = ['ask again', 'ask anew', 'somebody new', 'too late'].includes(what)
+      if (isTyped && !isTurned && !isAnew && !!now.prescription !== (!isCorrected || (!!patientName && near.has(`${of} ${now.receiver}`)))) wrong[what] ??= JSON.stringify([of, cart, now])
+      if (isCorrected && now.prescription && now.prescription.renamed !== (cart.prescription!.renamed ?? 0) + 1) wrong[`same ${what}`] ??= JSON.stringify([cart, now])
+      // Out of a file, to nobody, or to the file of a name that is only near.
+      const isOther = !isTurned && !!cart.receiver && (cart.customer ? cart.customer.key !== now.customer?.key : !now.receiver || (!!now.customer && now.receiver !== cart.receiver))
+      if ((isOther || isAnew) && (now.prescription || !now.isPrescriptionGone)) wrong[`other ${what}`] ??= JSON.stringify([cart, now])
+      seen[isCorrected ? (now.prescription ? 0 : 1) : 2]!++
+      const next = isTurned && !now.isForAnother ? buys : now.customer || !now.receiver || near.has(`${of} ${now.receiver}`) ? of : now.receiver
+      const kept = { ...now, changedAt: around.at }
+      if (now.prescription && !all.has(`${keyOf(kept)}${next}`)) all.set(`${keyOf(kept)}${next}`, { cart: kept, of: next, buys: isTurned ? of : buys })
+    }
+    expect([wrong, seen.map((n) => n > 20), all.size > (patientName ? 200 : 2)]).toEqual([{}, [!!patientName, true, true], true])
+  }
+})
+
+test.each([
+  ['สมมติ', 'สมมตี', true], ['สมมติ', 'สมมตี้', false], ['Demo Name', 'demo  nmae', true], ['กข', 'กค', false], ['กขค', 'กขง', true], ['คนสมมติ น้ำ', 'คนสมมติ นํ้า', true], ['คนสมมติ หนึ่ง', 'คนสมมติ', false], ['ชื่อสมมติที่ยาวมากพอ', 'ชื่อสมมติที่ยาวมากกกก', false], ['ชื่อสมมติที่ยาวมากพอ', 'ชื่อสมมติที่ยาวมากกอ', true],
+  ['นางสาวเอ', 'นางสาวบี', false], ['เด็กชาย เอ', 'เด็กชาย บี', false], ['ด.ญ.เอ', 'ด.ญ.บี', false], ['นาย กขค', 'นางสาว กขค', true], ['นาย', 'นาง', false], ['นางสาวิสมมติ', 'สาวิสมมติ', true],
+])('POS-07/S191 POS-07/S192 from %s to %s: it stays is %s', (from, to, is) => {
+  const empty = cartOf(around, [[1, 1]])
+  const named = setNames(empty, around, { ...empty, receiver: from }).cart
+  const cart: Cart = { ...named, prescription: { patientName: 'ผู้ป่วยสมมติ', keys: [1], of: from } as never }
+  expect([setNames(cart, around, { ...cart, receiver: to }), setCustomer(cart, around, { key: null, name: to })].map((did) => [!!did.cart.prescription, did.cart.isPrescriptionGone])).toEqual([[is, !is], [is, !is]])
+})
