@@ -66,7 +66,7 @@ export interface Seen {
 export interface SaidItem extends InDateItem { numbers?: string }
 
 /** Of the file of a customer. In memory alone, as the names in a cart: neither is kept on the device with it. */
-export interface CustomerOfBill { key: string; name: string; /** Of files that were merged into it, as the list on this device has them: who had one of these is still the same one. */ files?: readonly string[] }
+export interface CustomerOfBill { key: string; name: string }
 
 /** Who takes the drug or buys it. key null: without a file. name null: nobody said it. */
 interface Person { key: string | null; name: string | null; isForAnother: boolean }
@@ -227,11 +227,10 @@ export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around
 /** Whoever sells says that the answers are of who takes the drug now. Without a name nobody knows who that is. */
 export const areOfThisOne = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did(takerIn(now).name === null ? now : { ...now, askedOf: takerIn(now) }))
 /** The one who takes the drug, or who buys it for them (test/scenarios/POS-04.md). key null: a name that somebody typed, without a file. The first one who takes it may be who was asked just now,
- *  so what they said stays. After that another one, or none, is somebody else, and nothing of the one before may stay. Who buys changes nothing of that. The same file in both places: they buy for themselves. filesHere: of FoundCustomer. Whoever is in the bill by one of them is this one. */
-export function setCustomer(cart: Cart, around: Around, its: { key: string | null; name: string; filesHere?: readonly string[] } | null, isBuyer = false): Did {
-  return byTheSeller(cart, around, (was) => {
-    const [file, name]: [CustomerOfBill | null, string | null] = [its && its.key !== null ? { key: its.key, name: its.name, ...(its.filesHere?.length && { files: its.filesHere }) } : null, its?.name ?? null]
-    const now = file?.files ? withMain(was, file) : was
+ *  so what they said stays. After that another one, or none, is somebody else, and nothing of the one before may stay. Who buys changes nothing of that. The same file in both places: they buy for themselves. */
+export function setCustomer(cart: Cart, around: Around, its: { key: string | null; name: string } | null, isBuyer = false): Did {
+  return byTheSeller(cart, around, (now) => {
+    const [file, name] = [its && its.key !== null ? { key: its.key, name: its.name } : null, its?.name ?? null]
     const isSelf = !!file && file.key === (isBuyer ? now.customer : now.buyerCustomer)?.key
     if (isSelf) return did(isBuyer ? { ...now, buyer: null, buyerCustomer: null, ownAnswers: null, isForAnother: false } : turned(now, false))
     if (isBuyer) return did({ ...now, buyer: name, buyerCustomer: file })
@@ -239,13 +238,6 @@ export function setCustomer(cart: Cart, around: Around, its: { key: string | nul
     const buys = now.isForAnother && { isForAnother: true, buyer: now.buyer, buyerCustomer: now.buyerCustomer, ownAnswers: now.ownAnswers }
     return did({ ...now, ...(!isSame && notAsked), ...buys, customer: file, receiver: name })
   })
-}
-/** Who is in the bill by a file that was merged into this one is there by this one. */
-function withMain(cart: Cart, file: CustomerOfBill): Cart {
-  const isIt = (its: { key: string | null } | null) => !!its && its.key !== null && !!file.files?.includes(its.key)
-  const of = (its: Cart['askedOf']) => (its !== 'several' && its && isIt(its) ? { ...its, key: file.key, name: file.name } : its)
-  const { customer, buyerCustomer, askedOf, ownAnswers } = cart
-  return { ...cart, ...(isIt(customer) && { customer: file, receiver: file.name }), ...(isIt(buyerCustomer) && { buyerCustomer: file, buyer: file.name }), askedOf: of(askedOf), ownAnswers: ownAnswers && { ...ownAnswers, askedOf: of(ownAnswers.askedOf) } }
 }
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'

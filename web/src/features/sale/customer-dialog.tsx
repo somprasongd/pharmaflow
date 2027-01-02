@@ -62,12 +62,7 @@ function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Prom
 /** theirs: of the server, which may know that two of those here are one by now. That one stands where the first of them did. */
 function eachOnce(rows: FoundCustomer[], theirs: FoundCustomer[]) {
   const all = rows.map((each) => theirs.find(({ key, mergedKeys }) => key === each.key || mergedKeys?.includes(each.key)) ?? each)
-  // Of a file that the server does not say the same of it is not sure: somebody may have split them since.
-  const sure = ({ key }: FoundCustomer) => {
-    const its = theirs.find((each) => each.key === key)
-    return rows.find((each) => each.key === key && each.filesHere)?.filesHere?.filter((file) => (!its || its.mergedKeys?.includes(file)) && !theirs.some((each) => each.key === file)) ?? []
-  }
-  return all.filter(({ key }, i) => all.findIndex((each) => each.key === key) === i).map((each) => ({ ...each, filesHere: sure(each) }))
+  return all.filter(({ key }, i) => all.findIndex((each) => each.key === key) === i)
 }
 
 function useFound(customers: Customers, typed: string) {
@@ -104,7 +99,7 @@ const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onHold, onPic
 )
 
 /** key null: a name without a file. isNotCompared: as of AddedCustomer. */
-export interface Chosen { key: string | null; name: string; isNotCompared?: boolean; /** As of FoundCustomer. */ filesHere?: string[] }
+export interface Chosen { key: string | null; name: string; isNotCompared?: boolean }
 interface CustomerDialogProps { sale: Sale; customers: Customers; children?: ReactNode; onChoose: (customer: Chosen | null, isBuyer: boolean) => void; focusAfter: () => HTMLElement | null; onClose: () => void }
 
 /** Finds the customer of this bill, or adds one. children: what was scanned over this. */
@@ -124,20 +119,21 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
   const [isBack, setBack] = useState(false)
   const found = useFound(customers, adding ? '' : typed)
   /** What is shown while somebody presses on it, so that no row moves, goes or grows under the hand when the server answers. */
-  const [held, setHeld] = useState<typeof found>()
-  const { rows, words, again } = held ?? found
+  const [held, setHeld] = useState<typeof found & { typed: string }>()
+  const { rows, words, again } = held?.typed === typed ? held : found
   function hold() {
-    const [mine, over] = [{ ...found, rows, words }, new AbortController()]
+    const [mine, over] = [{ rows, words, again, typed }, new AbortController()]
     setHeld(mine)
     // The click comes after it, on a touch screen a little later. Another press may hold them anew by then.
-    const release = () => { over.abort(); setTimeout(() => setHeld((now) => (now === mine ? undefined : now)), 300) }
-    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, release, { signal: over.signal })
+    const release = (after: number) => setTimeout(() => { over.abort(); setHeld((now) => (now === mine ? undefined : now)) }, after)
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => release(300), { signal: over.signal })
+    release(2_000) // a browser may never say that it is over
   }
   function onKeyDown(event: KeyboardEvent) {
     // That of a scanner was stopped before it came here (useScanGuard).
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.isDefaultPrevented()) return
     event.preventDefault()
-    if (rows.length === 1) onChoose(rows[0]!)
+    if (found.rows.length === 1) onChoose(found.rows[0]!)
   }
   const text = typed.trim()
   const isName = !!text && !isPhone(text) && !isOfScanner(text) && !isTooLong(text)

@@ -9,7 +9,6 @@ import { checkCart } from '@/local/cart-check'
 import type { AddedCustomer, CustomersHere } from '@/local/customer-store'
 import { openBills, takerOf } from '@/local/open-bill'
 import { firstKeys, saleKeys, whyNotKey } from '@/local/sale-keys'
-import { saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, price, setOf, staffName, thing } from '@/samples/sale'
 import { cartOf, shopWith } from '@/samples/sale-gates'
@@ -25,7 +24,7 @@ let sale: Sale
 vi.mock(import('./bill-discount'), async (load) => ({ ...await load(), BillDiscountRow: (its) => { sale = its.sale; return <></> } }))
 
 const [one, two, three] = ['หนึ่ง', 'สอง', 'สาม'].map((name, i) => ({ key: `00000000-0000-4000-8000-00000000000${i + 1}`, name: `ลูกค้าสมมติ ${name}`, phoneEnd: `765432${i + 1}`.slice(-4) })) as [Row, Row, Row]
-type Row = { key: string; name: string; phoneEnd: string | null; foundAs?: string; mergedKeys?: string[]; filesHere?: string[] }
+type Row = { key: string; name: string; phoneEnd: string | null; foundAs?: string; mergedKeys?: string[] }
 const here = (...customers: Row[]): CustomersHere => ({ is: 'searched', customers, isMore: false, asOf: 0 })
 const device = { find: vi.fn<Customers['find']>(), ask: vi.fn<Customers['ask']>(), add: vi.fn<Customers['add']>() }
 /** The second one as it comes with the keyboard in Thai. */
@@ -114,7 +113,7 @@ test('POS-04/S52 a bill for a file that was merged since is paid as any other, a
   await page({ onPay })
   await pick(one)
   const before = text()
-  device.find.mockResolvedValue(here({ ...two, foundAs: one.name, filesHere: [one.key] }))
+  device.find.mockResolvedValue(here({ ...two, foundAs: one.name }))
   await press('F8')
   await look('หนึ่ง', [`${two.name}พบจากแฟ้ม “${one.name}” ที่รวมอยู่กับแฟ้มนี้`])
   await press('Escape')
@@ -145,21 +144,23 @@ test('POS-04/S56 no row moves, goes or grows while somebody presses one and the 
     else { await shows(() => expect(rows()).toEqual(now)); await press('Escape') }
   }
   expect(sale.cart.customer).toEqual(fileOf(three))
-})
-
-test.each<[string, Row[] | null, boolean]>([
-  ['nobody answers', null, true], ['the server says the same', [{ ...two, mergedKeys: [one.key] }], true], ['the server says that they are two', [two, one], false], ['an older server says nothing of it', [two], false],
-])('POS-04/S57 the main file of who was asked, as this device has it, and %s', async (_, theirs, isSame) => {
-  if (theirs) device.ask.mockResolvedValue({ customers: theirs, isMore: false })
-  await page()
-  await act(async () => { sale.run('made up', (cart, now) => setCustomer(cart, now, one)) })
-  await act(async () => { sale.run('made up', (cart, now) => setAnswer(cart, now, 'g6pd', { is: 'yes' })) })
-  device.find.mockResolvedValue(here({ ...two, filesHere: [one.key] }))
+  // Nobody says that the press is over. Enter takes the one that is there now, and the rows go on by themselves, or at once with other words.
   await press('F8')
-  await look('สอง')
-  await shows(() => expect([dialog().includes('พบ '), dialog().includes('กำลังถามเซิร์ฟเวอร์')]).toEqual([true, false]))
-  await click(button(two.name)!)
-  expect([sale.cart.customer?.key, sale.cart.receiver, sale.cart.answers.g6pd.is, areOfAnother(sale.cart), text().includes('ให้ซักประวัติใหม่')]).toEqual([two.key, two.name, isSame ? 'yes' : 'not_asked', false, !isSame])
+  await look('ลูกค้าสม', was)
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('ลูกค้าสม', expect.anything()))
+  await point('pointerdown')
+  await act(async () => answer({ customers: [{ ...main, mergedKeys: [one.key, three.key] }], isMore: false }))
+  expect(rows()).toEqual(was)
+  await pass(2_000)
+  expect(rows()).toEqual(now.slice(0, 1))
+  device.find.mockResolvedValue(here(one))
+  await look('หนึ่ง', [one.name])
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('หนึ่ง', expect.anything()))
+  await act(async () => { button(one.name)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+  await act(async () => answer({ customers: [main], isMore: false }))
+  expect(rows()).toEqual([one.name])
+  await press('Enter')
+  expect(sale.cart.customer).toEqual(fileOf(two))
 })
 
 test.each([false, true])('POS-05/S29 whoever was chosen after somebody else was asked stays when the questions begin anew, and so does who buys: %s', async (isForAnother) => {
@@ -442,27 +443,6 @@ test('POS-04/S32 POS-04/S35 POS-04/S36 POS-04/S44 names without a file are as th
   }
 })
 
-test('POS-04/S57 two files of one customer are one who buys and takes it, and what was printed stays with the bill, only when the list here says so', () => {
-  const unknown = (cart: Cart) => setAnswer(cart, around, 'g6pd', { is: 'unknown' }).cart
-  const [main, alone] = [{ ...two, filesHere: [one.key, three.key] }, cartOf(around, [[1, 1]])]
-  const self = { isForAnother: false, buyer: null, buyerCustomer: null }
-  const forAnother = (cart: Cart) => setNames(cart, around, { receiver: null, buyer: null, isForAnother: true }).cart
-  // One buys, and then the main file is who takes it: what they said of themselves comes back.
-  const buys = forAnother(unknown(setCustomer(alone, around, one).cart))
-  expect(setCustomer(buys, around, main).cart).toMatchObject({ ...self, customer: fileOf(two), receiver: two.name, answers: { g6pd: { is: 'unknown' } } })
-  // One takes it, and then the main file is who buys.
-  const takes = unknown(setCustomer(forAnother(alone), around, one).cart)
-  const both = setCustomer(takes, around, main, true).cart
-  expect([both, areOfAnother(both)]).toMatchObject([{ ...self, customer: fileOf(two), answers: { g6pd: { is: 'unknown' } } }, false])
-  for (const its of [two, { ...two, filesHere: [three.key] }]) expect([setCustomer(buys, around, its).cart, setCustomer(takes, around, its, true).cart]).toMatchObject([{ isForAnother: true, buyerCustomer: fileOf(one) }, { isForAnother: true, customer: fileOf(one) }])
-  const rounds = (its: Row) => {
-    const [bills, cart] = [openBills(), setCustomer(alone, around, { ...one, name: two.name }).cart]
-    const keep = (next: Cart) => { bills.keep(till, { cart: next, names: new Map() }); return bills.roundOf(cart.id) }
-    return [keep(cart), keep(setCustomer(cart, around, its).cart)]
-  }
-  expect([main, two].map((its) => new Set(rounds(its)).size)).toEqual([1, 2])
-})
-
 test('POS-04/S35 POS-04/S43 whom the answers are of, when two have the same name, when somebody began anew, and when none is left', () => {
   const unknown = (cart: Cart) => setAnswer(cart, around, 'g6pd', { is: 'unknown' }).cart
   const away = setNames(unknown(setCustomer(cartOf(around, [[1, 1]]), around, one).cart), around, { receiver: null, buyer: null, isForAnother: true }).cart
@@ -657,22 +637,6 @@ async function sell() {
   await shows(() => expect(dialog()).toBe(''))
   return [at, inSearch()]
 }
-
-const pickHere = async ({ name }: Row) => { await press('F8'); await choose(field(), name); await pass(200); await shows(() => expect(rows()).toEqual([name])); await press('Enter') }
-test('POS-04/S57 the page to sell on hears of the list on this device which files are of one customer', async () => {
-  vi.stubGlobal('indexedDB', new IDBFactory())
-  const close = await open(['sell', 'view-customers'])
-  const { customers } = saleStore(database())
-  const take = async (version: string, its: object) => expect(await customers.take({ ...till, version, serverTime: new Date().toISOString(), customers: [{ phone: null, ...its }] }, { mark: 'unread', version: null })).toEqual({ is: 'saved' })
-  await scan(codeOf(1))
-  await take('v1', { key: one.key, name: one.name })
-  await pickHere(one)
-  await act(async () => { sale.run('made up', (cart, now) => setAnswer(cart, now, 'g6pd', { is: 'yes' })) })
-  await take('v2', { key: two.key, name: two.name, files: [{ key: one.key, name: one.name, phone: null }] })
-  await pickHere(two)
-  expect([sale.cart.customer?.key, sale.cart.answers.g6pd.is, areOfAnother(sale.cart)]).toEqual([two.key, 'yes', false])
-  await close()
-})
 
 test('POS-04/S5 POS-04/S8 POS-04/S9 POS-04/S15 a bill without a customer is the same to the byte as before, with the same presses, and with one it has the key and no name', async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
