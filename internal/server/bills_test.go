@@ -80,6 +80,18 @@ func TestBillsOfADevice(t *testing.T) {
 	why := `{"reasons":[{"event":"00000000-0000-4000-8000-000000000021","gates":[6],"code":null,"text":"` + madeUp[0] + `"}],`
 	sends("BIL-01/S270 a reason that cannot be kept is in no log, and the device keeps the bill", token, "7", strings.Replace(bill, "{", why, 1), 500, `"requestId"`)
 
+	paper := func(more string) string {
+		return strings.TrimSuffix(bill, "}") + `,"prescription":{"lines":[1],"patientName":"` + madeUp[1] + `","patientYears":null,"patientMonths":null,"patientAddress":"` + madeUp[2] + more + `","prescriberName":null,"prescriberProfession":null,"prescriberPlace":null,"prescriptionNo":null}}`
+	}
+	sends("POS-07/S57 larger than a bill", token, "a", paper(strings.Repeat("x", 300<<10)), 200, `"recorded"`)
+	if err := dbtest.Exec(t, d.Owner, `create function public.fail_paper() returns trigger language plpgsql as $$ begin raise exception '% %', new.patient_name, new.patient_address; end $$; create trigger fail before insert on sale.sale_prescription for each row execute function public.fail_paper()`); err != nil {
+		t.Fatal(err)
+	}
+	sends("POS-07/S59 one that cannot be kept is in no log, and the device keeps the bill", token, "7", paper(""), 500, `"requestId"`)
+	if n := dbtest.Rows(t, d.Owner, "select count(*)::text from sale.sale_sent where event_id::text like '%7'"); n != "0" {
+		t.Errorf("POS-07/S59 a part of it is kept: %s", n)
+	}
+
 	const events, locked = "/api/device/events", `{"events":["{\"eventId\":\"00000000-0000-4000-8000-000000000001\",\"series\":null,\"seq\":1,\"kind\":\"lock\",\"at\":\"2026-12-28T10:00:00Z\"}"]}`
 	asks("OFF-01/S191 on a locked screen", token, events, "application/json", locked, 200, `{"results":["ok"]}`)
 	asks("OFF-01/S191 too many", token, events, "application/json", `{"events":[`+strings.Repeat(`"",`, 50)+`""]}`, 422, `ไม่เกิน 50 รายการ`)
