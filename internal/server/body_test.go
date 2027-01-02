@@ -123,7 +123,7 @@ func without(t *testing.T, s *schema, at string, how func(in map[string]any, nam
 
 func TestNothingRequiredIsMissing(t *testing.T) {
 	c, owner := start(t, api.Spec)
-	if _, err := owner.Exec(t.Context(), "update org.staff set license_no = 'MADE-UP-1' where id = 1; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'classify-drugs', true)"); err != nil { // an owner has all the others
+	if _, err := owner.Exec(t.Context(), "update org.staff set license_no = 'MADE-UP-1' where id = 1; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'classify-drugs', true), (1, 1, 'edit-drug-register', true)"); err != nil { // an owner has all the others
 		t.Fatal(err)
 	}
 	all, err := operations(api.Spec)

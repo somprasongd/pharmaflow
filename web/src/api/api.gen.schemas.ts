@@ -1205,7 +1205,7 @@ export interface BillDetails {
 }
 
 /**
- * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths
+ * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true
  */
 export type PrescriptionField = typeof PrescriptionField[keyof typeof PrescriptionField];
 
@@ -1249,6 +1249,20 @@ export interface PrescriptionFields {
   prescriberPlace: string | null;
   /** @nullable */
   prescriptionNo: string | null;
+  /** Who filled it in saw that the paper has no number, so prescriptionNo is null and is not missing. false: nobody said so */
+  hasNoNumber: boolean;
+}
+
+export interface PrescriptionFill {
+  staffId: number;
+  /**
+     * As in BillInList
+     * @nullable
+     */
+  staffName: string | null;
+  deviceName: string;
+  at: string;
+  fields: PrescriptionFields;
 }
 
 export interface BillPrescription {
@@ -1257,9 +1271,14 @@ export interface BillPrescription {
   lines: number[];
   /** All of the bill was voided. false: also when everything came back without that */
   isVoid: boolean;
+  /** What is known now: what came, and what is filled in where nothing came */
   fields: PrescriptionFields;
-  /** Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else */
+  /** Those that are not known, so they can be filled in */
   missing: PrescriptionField[];
+  /** What came, which nobody can change. Nothing is known unless state is came: what came and is not of this bill is not told, as it may be of somebody else */
+  sold: PrescriptionFields;
+  /** Each time that somebody filled it in, the first one first. The last one counts */
+  fills: PrescriptionFill[];
 }
 
 export interface GateReason {
@@ -6997,6 +7016,12 @@ export type SendBillParams = {
   setAt?: string;
   /** What the clock of the device says as it sends this, as 2026-12-31T10:15:00+07:00. More than 5 minutes off, or no time: people have to look at the bill. Without it nothing of this is looked for */
   clock?: string;
+};
+
+export type FillBillPrescriptionBody = {
+  /** How many fills this person saw in getBillPrescription */
+  fillsSeen: number;
+  fields: PrescriptionFields;
 };
 
 export type ListBillQueueParams = {

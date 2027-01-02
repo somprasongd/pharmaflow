@@ -828,8 +828,11 @@ type BillPayment struct {
 
 // BillPrescription defines model for BillPrescription.
 type BillPrescription struct {
-	// Fields Null: not known
+	// Fields What is known now: what came, and what is filled in where nothing came
 	Fields PrescriptionFields `json:"fields"`
+
+	// Fills Each time that somebody filled it in, the first one first. The last one counts
+	Fills []PrescriptionFill `json:"fills"`
 
 	// IsVoid All of the bill was voided. false: also when everything came back without that
 	IsVoid bool `json:"isVoid"`
@@ -837,8 +840,11 @@ type BillPrescription struct {
 	// Lines Those that it is for, as the bill says, from 1. Empty: the bill does not say
 	Lines []int32 `json:"lines"`
 
-	// Missing Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else
+	// Missing Those that are not known, so they can be filled in
 	Missing []PrescriptionField `json:"missing"`
+
+	// Sold What came, which nobody can change. Nothing is known unless state is came: what came and is not of this bill is not told, as it may be of somebody else
+	Sold PrescriptionFields `json:"sold"`
 
 	// State came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
 	State PrescriptionState `json:"state"`
@@ -1961,11 +1967,13 @@ type PayChannelInSet struct {
 	PromptpayId *string `json:"promptpayId"`
 }
 
-// PrescriptionField What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths
+// PrescriptionField What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true
 type PrescriptionField string
 
 // PrescriptionFields Null: not known
 type PrescriptionFields struct {
+	// HasNoNumber Who filled it in saw that the paper has no number, so prescriptionNo is null and is not missing. false: nobody said so
+	HasNoNumber    bool    `json:"hasNoNumber"`
 	PatientAddress *string `json:"patientAddress"`
 
 	// PatientMonths 0 to 11
@@ -1980,6 +1988,19 @@ type PrescriptionFields struct {
 	// PrescriberProfession physician, dentist or veterinarian
 	PrescriberProfession *string `json:"prescriberProfession"`
 	PrescriptionNo       *string `json:"prescriptionNo"`
+}
+
+// PrescriptionFill defines model for PrescriptionFill.
+type PrescriptionFill struct {
+	At         time.Time `json:"at"`
+	DeviceName string    `json:"deviceName"`
+
+	// Fields Null: not known
+	Fields  PrescriptionFields `json:"fields"`
+	StaffId int64              `json:"staffId"`
+
+	// StaffName As in BillInList
+	StaffName *string `json:"staffName"`
 }
 
 // PrescriptionGlance All that who may not open getBillPrescription learns of it. Not there: the bill has none
@@ -2599,6 +2620,15 @@ type ListBillsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// FillBillPrescriptionJSONBody defines body for FillBillPrescription for application/json ContentType.
+type FillBillPrescriptionJSONBody struct {
+	// Fields Null: not known
+	Fields PrescriptionFields `json:"fields"`
+
+	// FillsSeen How many fills this person saw in getBillPrescription
+	FillsSeen int32 `json:"fillsSeen"`
+}
+
 // ReturnGoodsParams defines parameters for ReturnGoods.
 type ReturnGoodsParams struct {
 	// IdempotencyKey A new one for each return
@@ -2675,6 +2705,9 @@ type GetBillSeriesJSONRequestBody = BillSeriesAsked
 // MergeBillLineJSONRequestBody defines body for MergeBillLine for application/json ContentType.
 type MergeBillLineJSONRequestBody = BillLineMerge
 
+// FillBillPrescriptionJSONRequestBody defines body for FillBillPrescription for application/json ContentType.
+type FillBillPrescriptionJSONRequestBody FillBillPrescriptionJSONBody
+
 // ReturnGoodsJSONRequestBody defines body for ReturnGoods for application/json ContentType.
 type ReturnGoodsJSONRequestBody = BillReturnRequest
 
@@ -2728,6 +2761,9 @@ type ServerInterface interface {
 	// GetBillPrescription The prescription that one bill was sold with
 	// (GET /api/bills/{id}/prescription)
 	GetBillPrescription(c fiber.Ctx, id Id) error
+	// FillBillPrescription Fill in what the prescription of a bill lacks, or put right what somebody filled in
+	// (POST /api/bills/{id}/prescription)
+	FillBillPrescription(c fiber.Ctx, id Id) error
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(c fiber.Ctx, id Id) error
@@ -3171,6 +3207,35 @@ func (siw *ServerInterfaceWrapper) GetBillPrescription(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBillPrescription(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// FillBillPrescription operation middleware
+func (siw *ServerInterfaceWrapper) FillBillPrescription(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.FillBillPrescription(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3749,6 +3814,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id/prescription", wrapper.GetBillPrescription)
 
+	router.Post(options.BaseURL+"/api/bills/:id/prescription", wrapper.FillBillPrescription)
+
 	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
 
 	router.Post(options.BaseURL+"/api/offline-returns", wrapper.SendOfflineReturns)
@@ -4109,6 +4176,35 @@ type GetBillPrescriptiondefaultJSONResponse struct {
 }
 
 func (response GetBillPrescriptiondefaultJSONResponse) VisitGetBillPrescriptionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type FillBillPrescriptionRequestObject struct {
+	Id   Id `json:"id"`
+	Body *FillBillPrescriptionJSONRequestBody
+}
+
+type FillBillPrescriptionResponseObject interface {
+	VisitFillBillPrescriptionResponse(ctx fiber.Ctx) error
+}
+
+type FillBillPrescription204Response struct {
+}
+
+func (response FillBillPrescription204Response) VisitFillBillPrescriptionResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type FillBillPrescriptiondefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FillBillPrescriptiondefaultJSONResponse) VisitFillBillPrescriptionResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -4596,6 +4692,9 @@ type StrictServerInterface interface {
 	// GetBillPrescription The prescription that one bill was sold with
 	// (GET /api/bills/{id}/prescription)
 	GetBillPrescription(ctx context.Context, request GetBillPrescriptionRequestObject) (GetBillPrescriptionResponseObject, error)
+	// FillBillPrescription Fill in what the prescription of a bill lacks, or put right what somebody filled in
+	// (POST /api/bills/{id}/prescription)
+	FillBillPrescription(ctx context.Context, request FillBillPrescriptionRequestObject) (FillBillPrescriptionResponseObject, error)
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
@@ -4992,6 +5091,47 @@ func (sh *strictHandler) GetBillPrescription(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(GetBillPrescriptionResponseObject); ok {
 		if err := validResponse.VisitGetBillPrescriptionResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// FillBillPrescription operation middleware
+func (sh *strictHandler) FillBillPrescription(ctx fiber.Ctx, id Id) error {
+	var request FillBillPrescriptionRequestObject
+
+	request.Id = id
+
+	var body FillBillPrescriptionJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.FillBillPrescription(ctx.Context(), request.(FillBillPrescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FillBillPrescription")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(FillBillPrescriptionResponseObject); ok {
+		if err := validResponse.VisitFillBillPrescriptionResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

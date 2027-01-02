@@ -1836,6 +1836,47 @@ func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) 
 	return items, nil
 }
 
+const fillPrescription = `-- name: FillPrescription :execrows
+insert into sale.sale_prescription_fill (sale_id, n, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, has_no_number)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+on conflict do nothing
+`
+
+type FillPrescriptionParams struct {
+	Sale                 int64
+	N                    int32
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	HasNoNumber          bool
+}
+
+// None: somebody else was first.
+func (q *Queries) FillPrescription(ctx context.Context, arg FillPrescriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, fillPrescription,
+		arg.Sale,
+		arg.N,
+		arg.PatientName,
+		arg.PatientYears,
+		arg.PatientMonths,
+		arg.PatientAddress,
+		arg.PrescriberName,
+		arg.PrescriberProfession,
+		arg.PrescriberPlace,
+		arg.PrescriptionNo,
+		arg.HasNoNumber,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findBill = `-- name: FindBill :one
 select s.id, s.content, (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
@@ -2989,41 +3030,124 @@ func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams
 	return items, nil
 }
 
-const prescribedBill = `-- name: PrescribedBill :one
-select s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
-from sale.sale s where s.shop_id = $1::bigint and s.id = $2 and ($3::bigint is null or s.seller_id = $3::bigint)
+const prescribedBills = `-- name: PrescribedBills :many
+select s.id, s.bill_no, s.listed_at, s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
+from sale.sale s where s.shop_id = $1::bigint and s.listed_at >= $2::timestamptz and ($3::bigint is null or s.seller_id = $3::bigint)
+  and s.id in (select $4::bigint
+    union select x.id from sale.sale_prescription p join sale.sale x on x.shop_id = p.shop_id and x.event_id = p.bill_event_id where $4::bigint is null and p.shop_id = $1::bigint
+    union select c.sale_id from sale.sale_check c where $4::bigint is null and c.shop_id = $1::bigint and c.why = any ($5::text[]))
+order by s.listed_at, s.id
 `
 
-type PrescribedBillParams struct {
+type PrescribedBillsParams struct {
 	Shop   int64
-	Sale   int64
+	Since  pgtype.Timestamptz
 	OnlyOf *int64
+	Sale   *int64
+	Whys   []string
 }
 
-type PrescribedBillRow struct {
-	EventID pgtype.UUID
-	Content []byte
-	IsVoid  bool
+type PrescribedBillsRow struct {
+	ID       int64
+	BillNo   string
+	ListedAt pgtype.Timestamptz
+	EventID  pgtype.UUID
+	Content  []byte
+	IsVoid   bool
 }
 
-// only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
-func (q *Queries) PrescribedBill(ctx context.Context, arg PrescribedBillParams) (PrescribedBillRow, error) {
-	row := q.db.QueryRow(ctx, prescribedBill, arg.Shop, arg.Sale, arg.OnlyOf)
-	var i PrescribedBillRow
-	err := row.Scan(&i.EventID, &i.Content, &i.IsVoid)
-	return i, err
+// One bill, or without sale those since then that have to do with a prescription, the oldest first: one came, or the bill has a reason that says so. only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
+func (q *Queries) PrescribedBills(ctx context.Context, arg PrescribedBillsParams) ([]PrescribedBillsRow, error) {
+	rows, err := q.db.Query(ctx, prescribedBills,
+		arg.Shop,
+		arg.Since,
+		arg.OnlyOf,
+		arg.Sale,
+		arg.Whys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PrescribedBillsRow
+	for rows.Next() {
+		var i PrescribedBillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BillNo,
+			&i.ListedAt,
+			&i.EventID,
+			&i.Content,
+			&i.IsVoid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const prescriptionFills = `-- name: PrescriptionFills :many
+select f.shop_id, f.id, f.sale_id, f.n, f.patient_name, f.patient_years, f.patient_months, f.patient_address, f.prescriber_name, f.prescriber_profession, f.prescriber_place, f.prescription_no, f.has_no_number, f.device_id, f.created_by, f.created_at from sale.sale_prescription_fill f where f.shop_id = $1::bigint and f.sale_id = any ($2::bigint[]) order by f.sale_id, f.n
+`
+
+type PrescriptionFillsParams struct {
+	Shop  int64
+	Sales []int64
+}
+
+// As PrescriptionsOf.
+func (q *Queries) PrescriptionFills(ctx context.Context, arg PrescriptionFillsParams) ([]SaleSalePrescriptionFill, error) {
+	rows, err := q.db.Query(ctx, prescriptionFills, arg.Shop, arg.Sales)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SaleSalePrescriptionFill
+	for rows.Next() {
+		var i SaleSalePrescriptionFill
+		if err := rows.Scan(
+			&i.ShopID,
+			&i.ID,
+			&i.SaleID,
+			&i.N,
+			&i.PatientName,
+			&i.PatientYears,
+			&i.PatientMonths,
+			&i.PatientAddress,
+			&i.PrescriberName,
+			&i.PrescriberProfession,
+			&i.PrescriberPlace,
+			&i.PrescriptionNo,
+			&i.HasNoNumber,
+			&i.DeviceID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const prescriptionsOf = `-- name: PrescriptionsOf :many
-select p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = $2 order by p.id
+select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
 `
 
 type PrescriptionsOfParams struct {
-	Shop int64
-	Bill pgtype.UUID
+	Shop  int64
+	Bills []pgtype.UUID
 }
 
 type PrescriptionsOfRow struct {
+	BillEventID          pgtype.UUID
 	Lines                []int32
 	PatientName          *string
 	PatientYears         *int32
@@ -3036,9 +3160,9 @@ type PrescriptionsOfRow struct {
 	SealSalt             *string
 }
 
-// All that came for a bill, by the number that its device gave it. It names people: only for sheetOf.
+// All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
 func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]PrescriptionsOfRow, error) {
-	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bill)
+	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bills)
 	if err != nil {
 		return nil, err
 	}
@@ -3047,6 +3171,7 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 	for rows.Next() {
 		var i PrescriptionsOfRow
 		if err := rows.Scan(
+			&i.BillEventID,
 			&i.Lines,
 			&i.PatientName,
 			&i.PatientYears,
