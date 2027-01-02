@@ -4041,7 +4041,7 @@ components:
         check: { $ref: "#/components/schemas/BillLineCheck" }
         classSaid: { $ref: "#/components/schemas/ClassSaid" }
         isNotCompared: { type: boolean, description: "True: the device did not know all that is in it, so it could not compare it with the history of who takes it. That is not nothing found. Not there: it could, there was nothing to compare, or the bill does not say" }
-        lots: { type: array, items: { $ref: "#/components/schemas/BillLot" }, description: "What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known" }
+        lots: { type: array, items: { $ref: "#/components/schemas/BillLot" }, description: "What it took from the stock, and after that what filled the rest since (filledAt). Without those, together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known" }
     BillLineCheck:
       type: object
       description: "As the server made it. Not there: as in BillCheck"
@@ -4098,6 +4098,23 @@ components:
         expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31" }
         isCorrected: { type: boolean, description: "Somebody corrected the lot since it came in, so its number or date may have been another one when it was sold" }
         qty: { type: integer, format: int32, description: In the base unit }
+        filledAt: { type: string, format: date-time, description: "When the line got it, for what it lacked when the bill came. Only for who sees costs. Not there: it took it when the bill came" }
+        change: { $ref: "#/components/schemas/BillLotChange" }
+    BillLotChange:
+      type: object
+      description: "That the number or the last day is, or may be, another one than when the line took the lot. Not there: both are the same"
+      required: [takenAt, correctedAt]
+      properties:
+        takenAt: { type: string, format: date-time, description: "When the server took it from the stock. A bill that was sold without the server came later, and does not say what the device showed" }
+        correctedAt: { type: string, format: date-time, description: When somebody last corrected the number or the last day }
+        was: { $ref: "#/components/schemas/BillLotWas" }
+    BillLotWas:
+      type: object
+      description: "What it was when the line took it. Null: nobody knew it then. Not there: nobody can tell, as it is not known whether that was before or after a correction"
+      required: [lotNo, expiresOn]
+      properties:
+        lotNo: { type: [string, "null"] }
+        expiresOn: { type: [string, "null"] }
     BillPayment:
       type: object
       description: "Null: not known"

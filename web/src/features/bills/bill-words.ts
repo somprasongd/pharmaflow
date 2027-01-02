@@ -18,6 +18,11 @@ export function likely(q: string, isCode: boolean): LookFor {
   return isCode || isNumber(text) ? 'barcode' : 'product'
 }
 
+/** Of the prescription of a bill. sees: who may not is told how much is missing and nothing else. */
+export type PaperRights = { sees: boolean; fills: boolean; /** Who is here, and on which device. Not there: nobody knows. */ me?: { id: number; device: string } | undefined }
+/** As the server decides it. */
+export const paperRights = (has: (right: 'view-health' | 'open-health-when-needed' | 'edit-drug-register') => boolean, me?: PaperRights['me']): PaperRights => ({ me, sees: has('view-health') || has('open-health-when-needed'), fills: has('view-health') && has('edit-drug-register') })
+
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')
 
@@ -45,10 +50,19 @@ export function priceOf({ setPriceSatang: set, totalSatang: total, qty, unitName
   if (total === null) return UNKNOWN
   return qty > 0 && total % qty === 0 ? satang(total / qty) : `${satang(total)} ต่อ ${count(qty)} ${unitOf({ unitName })}`
 }
-const lotOf = ({ lotNo, expiresOn, isCorrected, qty }: BillLot) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)} จำนวน ${count(qty)} หน่วยฐาน${isCorrected ? ' · มีคนแก้ Lot นี้หลังรับเข้า' : ''}`
+const lotName = ({ lotNo, expiresOn }: Pick<BillLot, 'lotNo' | 'expiresOn'>) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}`
+/** That the server took it, never what the device showed: that of a bill without the server is not known (S315). */
+function changeOf({ isCorrected, change }: BillLot) {
+  if (!change) return isCorrected ? ' · มีคนแก้ Lot นี้หลังรับเข้า เลขและวันหมดอายุเหมือนตอนเซิร์ฟเวอร์ตัดสต็อก' : ''
+  const { was, takenAt, correctedAt } = change
+  const then = `ตอนเซิร์ฟเวอร์ตัดสต็อกเมื่อ ${formatDateTime(takenAt)}`
+  return ` · มีคนแก้ Lot นี้ล่าสุดเมื่อ ${formatDateTime(correctedAt)} · ${was ? `${then} เป็น ${lotName(was)}` : `${UNKNOWN}ว่า${then} เป็นค่าใด เพราะบอกไม่ได้ว่าตัดก่อนหรือหลังมีคนแก้`}`
+}
+const lotOf = (lot: BillLot) => `${lot.filledAt ? `เติมของที่ขาดเมื่อ ${formatDateTime(lot.filledAt)} จาก ` : ''}${lotName(lot)} จำนวน ${count(lot.qty)} หน่วยฐาน${changeOf(lot)}`
 export function lotsOf({ lots, qtyBase }: BillLine) {
-  const left = qtyBase === null ? null : qtyBase - lots.reduce((n, { qty }) => n + qty, 0)
-  return [...lots.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ตอนขายไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : [])]
+  const [later, sold] = [true, false].map((isLater) => lots.filter(({ filledAt }) => !!filledAt === isLater)) as [BillLot[], BillLot[]]
+  const left = qtyBase === null ? null : qtyBase - sold.reduce((n, { qty }) => n + qty, 0)
+  return [...sold.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ตอนขายไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : []), ...later.map(lotOf)]
 }
 const wordIn = (options: Options, code: string | undefined) => options.find(([each]) => each === code)?.[1] ?? (called(code ?? null) || UNKNOWN)
 /** What somebody said at the till that the product is, and what it is now, to compare (test/scenarios/POS-03.md, S112). What it is now only for who sees why a bill waits. */
