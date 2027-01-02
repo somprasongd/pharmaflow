@@ -101,6 +101,29 @@ func TestFillingInAPrescription(t *testing.T) {
 	}
 }
 
+func TestFillingInOneThatIsNotOfTheBill(t *testing.T) {
+	s := setup(t)
+	s.run(t, pharmacists)
+	right, other := madeUp(1, 2), madeUp(1, 2)
+	s.finds(t, SoldWith{}, 1, right.in(special(1, 4), 1), body(right))
+	equal(t, "POS-07/S152 it has no number, and one came", s.filling(t, till, 1, 0, paperFields{HasNoNumber: true}), "prescription_has_it")
+
+	other.PatientName, other.PatientAddress, other.No = new("คนอื่นสมมติ"), new("ที่อยู่คนอื่นสมมติ"), new("เลขคนอื่นสมมติ")
+	s.finds(t, SoldWith{}, 2, right.in(special(2, 4), 2), body(other))
+	typed := paperFields{PatientName: new("ชื่อเติมสมมติ")}
+	equal(t, "POS-07/S150 another one came", s.filling(t, till, 2, 0, typed), "kept <nil>")
+	out, short := s.sees(t, "POS-07/S150", 2)
+	equal(t, "POS-07/S150 only what was filled in", short+body(out.Fields), "other"+strings.Replace(allMissing, " patientName", "", 1)+body(typed))
+	if all := body(out) + body(s.details(t, manager, s.idOf(t, 2))); strings.Contains(all, "คนอื่นสมมติ") {
+		t.Errorf("POS-07/S145 it tells what is of somebody else: %s", all)
+	}
+
+	// What the server asks before it reads the request is not asked here, so this is a right that was taken away after that.
+	s.run(t, "update org.staff_permission set allowed = false where staff_id = 1 and permission = 'edit-drug-register'")
+	equal(t, "POS-07/S150 the right was taken away", s.filling(t, till, 2, 1, paperFields{PatientName: new("อื่น")}), "forbidden")
+	equal(t, "POS-07/S150 what is kept", s.rows(t, filledRows), fmt.Sprintf("%d 1 ชื่อเติมสมมติ by 1 1 1", s.idOf(t, 2)))
+}
+
 func TestAPrescriptionComesAfterItWasFilledIn(t *testing.T) {
 	s := setup(t)
 	s.run(t, pharmacists)
