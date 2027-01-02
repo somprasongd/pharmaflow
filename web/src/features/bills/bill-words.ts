@@ -18,6 +18,11 @@ export function likely(q: string, isCode: boolean): LookFor {
   return isCode || isNumber(text) ? 'barcode' : 'product'
 }
 
+/** Of the prescription of a bill. sees: who may not is told how much is missing and nothing else. */
+export type PaperRights = { sees: boolean; fills: boolean }
+/** As the server decides it. */
+export const paperRights = (has: (right: 'view-health' | 'open-health-when-needed' | 'edit-drug-register') => boolean): PaperRights => ({ sees: has('view-health') || has('open-health-when-needed'), fills: has('view-health') && has('edit-drug-register') })
+
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')
 

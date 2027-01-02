@@ -16,8 +16,9 @@ import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { BillLabels } from './bill-labels'
+import { BillPrescription } from './bill-prescription'
 import { BillReasons } from './bill-reasons'
-import { classWords, costNotes, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
+import { classWords, costNotes, costOf, lotsOf, payWords, priceOf, unitOf, type PaperRights } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
 /** Lets somebody say which product of the shop it is that a line sold. The program hands it in: the products belong to another part. */
@@ -25,10 +26,10 @@ export type SameAs = (asked: { billId: number; line: BillLine; /** The line as i
 /** What there is to do with what a device added. sameAs: not there for who may not. */
 export type OfProducts = { sameAs?: SameAs | undefined; onProduct?: ((id: number) => void) | undefined }
 
-type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; /** Why a pharmacist went past a gate about the health of the patient. */ seesHealth: boolean; onQueue: () => void; /** To what waits for a lot. Not there for who may not open it. */ onBackorders?: (() => void) | undefined; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
+type BillDetailsProps = OfProducts & { id: number; /** What is loaded is for who has these rights. */ rights: string; /** Why a pharmacist went past a gate about the health of the patient. */ seesHealth: boolean; paper: PaperRights; onQueue: () => void; /** To what waits for a lot. Not there for who may not open it. */ onBackorders?: (() => void) | undefined; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
 
 /** All of one bill, to look at, and to return goods of it. */
-export function BillDetails({ id, rights, seesHealth, onQueue, onBackorders, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
+export function BillDetails({ id, rights, seesHealth, paper, onQueue, onBackorders, onNoRight, onClose, focusAfter, giver, printer, returns, sameAs, onProduct }: BillDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetBillQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBill(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -74,6 +75,8 @@ export function BillDetails({ id, rights, seesHealth, onQueue, onBackorders, onN
           {code === 'not_found' ? <Notice kind="warn" title="ไม่พบบิลนี้">ไม่มีบิลนี้ในสาขานี้ หรือเป็นบิลที่คุณไม่มีสิทธิ์ดู</Notice>
             : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดบิลนี้ไม่ได้</Notice>}
           {data && code !== 'not_found' && <Whole {...data} added={added} onQueue={onQueue} onBackorders={onBackorders} />}
+          {/* Above what is still loading, or that would push it away from who was led to it. */}
+          {data?.prescription && code !== 'not_found' && <BillPrescription billId={id} no={nameOf(data.bill)} glance={data.prescription} lines={data.lines} paper={paper} onChanged={() => void refetch()} />}
           {data && code !== 'not_found' && <Part title="การคืนสินค้า">
             {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
               : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}

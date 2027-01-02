@@ -17,6 +17,7 @@ import { unfitText } from '@/ui/unfit-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
+import { paperRights } from './bill-words'
 import { cameWords, claimOf, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
 import { useReturns } from './use-returns'
 
@@ -94,7 +95,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onBackorde
         </div>
         <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} paper={paperRights((right) => rights.split(' ').includes(right))} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
     </Page>
   )
