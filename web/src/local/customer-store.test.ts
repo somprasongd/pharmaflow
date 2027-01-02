@@ -167,22 +167,33 @@ test('CUS-02/S36 how late it is is kept each 5 minutes, no picture goes for it o
   } finally { roomFrom(null) }
 })
 
-test.each(['find', 'tidy'] as const)('POS-04/S24 nothing comes of the customers here as somebody does this, and what the page sells with is written all the same: %s', async (what) => {
+test.each(['find', 'tidy', 'take'] as const)('POS-04/S24 CUS-02/S65 nothing comes of the customers here as somebody does this, and what the page sells with is written all the same: %s', async (what) => {
   const store = await filled()
   let free!: () => void
   const isHeld = store.db.transaction('rw', 'customers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
   await until(() => expect(free).toBeTruthy())
   const holds = vi.spyOn(store.db, 'transaction')
   let isOver = false
-  const waits = Promise.resolve(what === 'find' ? store.customers.find(here, sees, '0001') : store.customers.tidy()).finally(() => { isOver = true })
+  const waits = Promise.resolve(what === 'find' ? store.customers.find(here, sees, '0001') : what === 'tidy' ? store.customers.tidy() : store.customers.take(sent({ version: 'v2' }), { mark: 'unread', version: null })).finally(() => { isOver = true })
   await settled()
   try {
     await store.db.transaction('rw', ['sale', 'server', 'bills'], async () => { const row = await store.db.table('sale').get('till') as object; await store.db.table('sale').put(row) })
     expect(isOver).toBe(false)
   } finally { free(); await isHeld }
-  expect(await waits).toEqual(what === 'find' ? expect.objectContaining({ is: 'searched' }) : null)
+  expect(await waits).toEqual(what === 'find' ? expect.objectContaining({ is: 'searched' }) : what === 'tidy' ? null : saved)
   // Also when they get stuck only between two steps.
   const together = (holds.mock.calls as unknown as [string, { name: string }[]][]).map(([, tables]) => tables.map((its) => its.name ?? its)).filter((names) => names.includes('customers'))
   expect(together).toEqual(together.map(() => ['customers']))
   expect(together.length).toBeGreaterThan(0)
+})
+
+test('CUS-02/S65 this browser becomes another device while they are kept: nobody of the one before stays', async () => {
+  const store = await filled()
+  const { put } = IDBObjectStore.prototype
+  let moves: Promise<unknown> | undefined
+  // After what was here went, and before this is kept.
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...row) { if (this.name === 'customers') moves ??= openStore({ name: store.db.name }).db.table('sale').put({ key: 'till', ...here, deviceId: 8 }); return put.apply(this, row) })
+  expect(await store.keep(sent({ version: 'v2' }))).toEqual({ is: 'refused', because: 'other_till' })
+  await moves
+  expect(await store.count()).toBe(0)
 })
