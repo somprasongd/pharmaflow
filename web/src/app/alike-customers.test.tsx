@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DifferentCustomers } from '@/api/api.gen.schemas'
-import { click, mount, press, scan } from '@/ui/testing'
+import type { DifferentAnswer, DifferentCustomers } from '@/api/api.gen.schemas'
+import { choose, click, find, mount, press, scan } from '@/ui/testing'
 import { Program } from './program'
 
 // Every customer here is made up. The server is as internal/modules/customer/alike.go, and of a merge it only compares and confirms.
@@ -11,10 +11,12 @@ type Reply = { status: number; code?: string } | 'no answer' | 'done, no answer'
 let files: File[]
 /** Two keys each, of who was said to be two people. */
 let different: Set<string>
+/** The numbered answers, and how often the pending work was asked for. */
+let [answers, pendings] = [[] as { id: number; two: string; versions: string; more: Partial<DifferentAnswer> }[], 0]
 let [rights, who] = [[] as string[], 1]
 /** Instead of what the server would say to the next request that ends so. */
 let replies: Record<string, Reply[]>
-let asked: { path: string; body: Partial<DifferentCustomers> & { intoKey?: string; seen?: string } }[]
+let asked: { path: string; body: Partial<DifferentCustomers> & { answers?: number[]; name?: string; phone?: string; intoKey?: string; seen?: string } }[]
 let [held, free] = [undefined as Promise<void> | undefined, undefined as (() => void) | undefined]
 let mostInGroup = 20
 
@@ -38,19 +40,38 @@ function groups() {
   }))
   return all.filter(({ customers }) => customers.length > 1)
 }
+const versionsOf = (two: string) => two.split(',').map((each) => of(each).version).join()
+const holds = ({ id, two, versions }: (typeof answers)[number]) => different.has(two) && versions === versionsOf(two) && answers.findLast((each) => each.two === two)!.id === id
+/** Somebody says it: the number of the new answer, or none. */
+function say(two: string, more: Partial<DifferentAnswer> = {}) {
+  if (different.has(two)) return []
+  different.add(two)
+  answers.push({ id: answers.length + 1, two, versions: versionsOf(two), more })
+  return [answers.length]
+}
 function answer(path: string, body: (typeof asked)[number]['body']): Response {
   const [url, id = ''] = [new URL(path, location.origin), path.split('/')[3]]
   if (path.startsWith('/api/customers/alike')) {
     const [from, all] = [Number(url.searchParams.get('after') ?? 0), groups()]
     return json(200, { groups: all.slice(from, from + 20), ...(all.length > from + 20 && { next: from + 20 }) })
   }
+  if (path.endsWith('/withdraw')) {
+    const all = answers.filter((each) => body.answers!.includes(each.id) && holds(each))
+    for (const { two } of all) different.delete(two)
+    return json(200, { withdrawn: all.length })
+  }
+  if (path.endsWith('/search')) return json(200, { isMore: false, customers: files.map((each) => ({ key: each.key, name: each.name, phoneEnd: endOf(each) })) })
+  if (path.endsWith('/different') && !body.customers) {
+    const its = answers.filter((each) => each.two.includes(id) && holds(each)).toReversed()
+    return json(200, { isMore: its.length > 2, answers: its.slice(0, 2).map(({ id: no, two, more }) => { const other = of(two.split(',').find((each) => each !== id)); return { id: no, key: other.key, name: other.name, phoneEnd: endOf(other), saidAt: '2026-12-31T17:05:00Z', saidBy: 'สมมติ เภสัชกร', isBeforeMerge: false, ...more } }) })
+  }
   if (path.endsWith('/different')) {
     const all = body.customers!
     if (all.some((each) => of(each.key).into || of(each.key).version !== each.version)) return json(409, { code: 'changed', message: 'คำของ changed' })
-    for (const one of all) for (const other of all) if (one !== other) different.add(pair(one.key, other.key))
-    return json(204)
+    return json(200, { answers: all.flatMap((one, i) => all.slice(i + 1).flatMap((other) => say(pair(one.key, other.key)))) })
   }
   const [one, main] = [of(id), of(of(id).into ?? id)]
+  if (path.endsWith('/change')) { Object.assign(one, { name: body.name, phone: body.phone, version: one.version + 1 }); return json(204) }
   if (path.endsWith('/merge')) {
     const facts = ({ name, phone }: File) => ({ name, phone, bills: 0, files: 0 })
     if (!body.seen) return json(409, { code: 'confirm_required', message: 'คำของ confirm_required', seen: 'made up', file: facts(one), into: facts(of(body.intoKey)) })
@@ -67,15 +88,17 @@ beforeEach(() => {
   history.replaceState(null, '', '/customers?view=alike')
   Element.prototype.scrollIntoView = () => Promise.resolve() as never // as in Chrome
   files = [['แม่สมมติ', family], ['ลูกสมมติ ก', family], ['ลูกสมมติ ข', family], ['ลูกสมมติ ค', family], ['ลูกสมมติ ง', family], ['ลูกสมมติ จ', family], ['คนสมมติ ซ้ำ', null], ['คนสมมติ ซ้ำ', '0800000001']].map(([name, phone], i) => ({ key: key(i + 1), version: 1, name, phone }) as File)
+  ;[answers, pendings] = [[], 0]
   ;[different, rights, who, replies, asked, held, free, mostInGroup] = [new Set(), ['view-customers', 'classify-drugs'], 1, {}, [], undefined, undefined, 20]
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (path === '/api/me') return !who ? json(401, { code: 'locked', message: 'จอล็อก' }) : json(200, { id: who, name: 'สมมติ หนึ่ง', roles: [], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
+    if (path === '/api/pending') pendings++
     if (path === '/api/pending') return json(200, groups().length ? [{ kind: 'customer.alike', title: 'งานของแฟ้มที่อาจซ้ำ', openAt: '/customers?view=alike', isUrgent: false, count: groups().length }] : [])
     if (!path.startsWith('/api/customers')) return json(503, { code: 'busy', message: 'ไม่ว่าง' })
     const body = (typeof init.body === 'string' ? JSON.parse(init.body) : {}) as (typeof asked)[number]['body']
     asked.push({ path, body })
     await held
-    const reply = replies[path.split(/[/?]/)[3]!]?.shift()
+    const reply = replies[path.endsWith('withdraw') ? 'withdraw' : path.endsWith('/different') && !body.customers ? 'their' : path.split(/[/?]/)[3]!]?.shift()
     if (reply === 'done, no answer') answer(path, body)
     if (typeof reply === 'string') throw new TypeError('Failed to fetch')
     if (reply instanceof Promise) await reply
@@ -190,11 +213,11 @@ test('CUS-03/S62 the first one was merged meanwhile: its main file shows, and no
   expect(box()).toContain('ค้นอีกแฟ้มของลูกค้าคนเดียวกัน')
 })
 
-test('CUS-03/S63 CUS-03/S67 a mother and five children in two presses, and the second of a double click is none', async () => {
+test('CUS-03/S63 CUS-03/S67 CUS-03/S80 a mother and five children in two presses, and the second of a double click is none', async () => {
   await open()
   await push(all)
   expect([...document.querySelectorAll('[role=dialog] li')].map((each) => [(each as HTMLLIElement).value, each.textContent])).toEqual(['แม่สมมติ', ...children].map((name, i) => [i + 1, `“${name}” เบอร์ลงท้าย 0077`]))
-  expect([box().includes('ยังถอนคำตอบไม่ได้'), sent()]).toEqual([true, []])
+  expect([box().includes('ถอนได้ทันทีหลังตอบ หรือภายหลังที่แฟ้มลูกค้า'), sent()]).toEqual([true, []])
   await push(confirm)
   expect(sent()).toEqual([])
   await settle(650)
@@ -329,4 +352,162 @@ test.each([5, 90, 400])('CUS-03/S67 no key of a code answers, %i ms apart, and t
   await press('Enter', { after: 900 })
   await settle(600)
   expect([sent().length, different.size]).toEqual([1, 15])
+})
+
+const [undo, take] = ['ถอนคำตอบครั้งนี้', 'ถอนคำตอบ']
+const dialogs = () => document.querySelectorAll('[role=dialog]').length
+/** All six are different people, and nobody could press too soon. */
+const answerAll = async () => { await open(); await push(all); await settle(650); await push(confirm) }
+const askToTake = async () => { await push(undo); await settle(650) }
+
+test('CUS-03/S80 CUS-03/S81 CUS-03/S86 only what this press added is withdrawn, and the group is back', async () => {
+  say(pair(key(1), key(2)))
+  await answerAll()
+  expect([different.size, page().includes('ถอนครั้งนี้ได้เฉพาะ 14 คู่ที่เพิ่ม อีก 1 คู่มีคำตอบอยู่ก่อนแล้ว'), shown().length]).toEqual([15, true, 1])
+  await push(undo)
+  expect([document.querySelectorAll('[role=dialog] li').length, box().includes('ถอนเฉพาะ 14 คู่ที่ครั้งนั้นเพิ่ม อีก 1 คู่')]).toEqual([6, true])
+  await push('ไม่ถอน')
+  expect([dialogs(), document.activeElement === button(undo), page().includes('บันทึกคำตอบแล้ว')]).toEqual([0, true, true])
+  await push(undo, take) // as two quick presses
+  expect(sent('withdraw')).toEqual([])
+  await settle(650)
+  const before = pendings
+  await push(take)
+  expect(sent('withdraw').map(({ body }) => body)).toEqual([{ answers: answers.slice(1).map(({ id }) => id) }])
+  expect([[...different], shown()[0]![0], button(undo), pendings > before]).toEqual([[pair(key(1), key(2))], 'เบอร์เดียวกัน ลงท้าย 0077 · 6 แฟ้ม', undefined, true])
+  expect([document.activeElement?.getAttribute('role'), document.activeElement?.textContent.includes('ถอนคำตอบแล้ว')]).toEqual(['status', true])
+})
+
+test.each([['somebody else', 'มีคำตอบอยู่ก่อนแล้ว', false], ['the press before', 'ที่กดครั้งหลังไม่ได้เพิ่มคำตอบ', true]] as const)('CUS-03/S80 %s said it all: nothing to withdraw', async (_, words, isOwn) => {
+  await open()
+  await tick('แม่สมมติ', 'ลูกสมมติ ก')
+  await push('2 แฟ้มที่เลือกเป็นคนละคน')
+  if (isOwn) replies.different = ['done, no answer']
+  else say(pair(key(1), key(2)))
+  await settle(650)
+  await push(confirm)
+  if (isOwn) await push('กดตอบอีกครั้ง')
+  expect([page().includes(words), page().includes('มีคำตอบอยู่ก่อนแล้ว'), button(undo)]).toEqual([true, !isOwn, undefined])
+})
+
+const notTaken = /ไม่ได้ถอนคำตอบใด|ยังไม่ได้ถอน/
+test.each<[string, Reply[], string | undefined, string, boolean]>([
+  ['one was withdrawn before', [], undefined, 'ครั้งนี้ถอนได้ 14 จาก 15 คู่', false],
+  ['none is there', [{ status: 404, code: 'answer_not_found' }], undefined, 'ไม่พบคำตอบที่จะถอน', true],
+  ['no answer, then again', ['done, no answer'], 'กดถอนอีกครั้ง', 'อาจถอนไปตั้งแต่ที่กดครั้งแรก', false],
+  ['no answer, then closed', ['done, no answer'], 'ปิด', 'ไม่ทราบว่าถอนคำตอบแล้วหรือยัง', false],
+  ['no answer, then not there', ['done, no answer', { status: 404, code: 'answer_not_found' }], 'กดถอนอีกครั้ง', 'เซิร์ฟเวอร์ไม่รับที่กดครั้งหลัง', false],
+  ['no answer, then too many', ['done, no answer', { status: 429, code: 'too_many' }], 'กดถอนอีกครั้ง', 'เซิร์ฟเวอร์ไม่รับที่กดครั้งหลัง', false],
+])('CUS-03/S84 %s: it says what is known, and the list is as it is now', async (what, its, then, words, isSure) => {
+  await answerAll()
+  await askToTake()
+  if (what.startsWith('one')) different.delete(answers[0]!.two)
+  replies.withdraw = its
+  await push(take)
+  if (then) {
+    expect([dialogs(), box().includes('ไม่ทราบว่าถอนคำตอบแล้วหรือยัง'), notTaken.test(document.body.textContent)]).toEqual([1, true, false])
+    await push(then)
+  }
+  expect([page().includes(words), notTaken.test(page()), dialogs(), button(undo), asked.at(-1)!.path]).toEqual([true, isSure, 0, undefined, '/api/customers/alike'])
+})
+
+test('CUS-03/S84 the server says why not: the box stays for another try', async () => {
+  await answerAll()
+  await askToTake()
+  replies.withdraw = [{ status: 429, code: 'too_many' }]
+  await push(take)
+  expect([box().includes('ยังไม่ได้ถอนคำของ too_many'), different.size]).toEqual([true, 15])
+  await push(take)
+  expect([dialogs(), different.size]).toEqual([0, 0])
+})
+
+/** In the file of the mother. */
+const openFile = async () => {
+  history.replaceState(null, '', '/customers')
+  await open()
+  await choose(find('input[type=search]'), 'แม่สมมติ')
+  for (const time of [400, 30]) await settle(time)
+  await push('แม่สมมติ')
+}
+const lines = () => [...document.querySelectorAll('[role=dialog] section li')].map((each) => each.textContent)
+const lineOf = (name: string) => `${name}เบอร์ลงท้าย 0077 · ตอบเมื่อ 1 ม.ค. 2570 00:05 โดย สมมติ เภสัชกรถอนคำตอบ`
+const takeWith = (name: string) => `ถอนคำตอบกับ ${name} เบอร์ลงท้าย 0077`
+
+test('CUS-03/S82 CUS-03/S83 the file says of whom it is different, and one answer is withdrawn', async () => {
+  say(pair(key(1), key(2)))
+  say(pair(key(1), key(3)), { isBeforeMerge: true, phoneEnd: null, saidBy: null })
+  say(pair(key(1), key(4)))
+  await openFile()
+  const second = 'ลูกสมมติ ขเบอร์ไม่ทราบ · ตอบเมื่อ 1 ม.ค. 2570 00:05 โดย ไม่ทราบตอบไว้ก่อนมีแฟ้มอื่นรวมเข้ามาในแฟ้มนี้หรือแฟ้มนั้น คนที่ตอบจึงยังไม่เห็นแฟ้มที่รวมเข้ามาถอนคำตอบ'
+  expect([lines(), box().includes('มากกว่า 2 แฟ้ม'), box().includes('แสดง 2 คำตอบล่าสุด ยังมีเก่ากว่านี้')]).toEqual([[lineOf('ลูกสมมติ ค'), second], true, true])
+  const [looks, before] = [sent(key(1)).length, pendings]
+  await push(takeWith('ลูกสมมติ ค'))
+  expect(box()).toContain('“แม่สมมติ” กับ “ลูกสมมติ ค” เบอร์ลงท้าย 0077')
+  await settle(650)
+  await push(take)
+  expect([sent('withdraw').map(({ body }) => body), lines()]).toEqual([[{ answers: [3] }], [second, lineOf('ลูกสมมติ ก')]])
+  expect([dialogs(), box().includes('ถอนคำตอบแล้ว'), sent(key(1)).length, pendings > before, document.activeElement?.getAttribute('role')]).toEqual([1, true, looks, true, 'status'])
+  await push(takeWith('ลูกสมมติ ก'))
+  await settle(650)
+  different.delete(pair(key(1), key(2)))
+  await push(take)
+  expect([lines(), box().includes('มีคนเปลี่ยนคำตอบหรือแก้แฟ้มไปก่อน')]).toEqual([[second], true])
+})
+
+test('CUS-03/S82 the answers do not load, and after a new name none holds any more', async () => {
+  say(pair(key(1), key(2)))
+  replies.their = ['no answer']
+  await openFile()
+  expect([box().includes('จึงไม่ทราบว่าเคยตอบว่าเป็นคนละคนกับแฟ้มใดหรือไม่'), isOff('แก้ชื่อหรือเบอร์'), lines()]).toEqual([true, false, []])
+  await push('โหลดคำตอบใหม่')
+  expect(lines().length).toBe(1)
+  await push('แก้ชื่อหรือเบอร์')
+  await choose(find('[role=dialog] form input'), 'คนใหม่สมมติ')
+  await push('บันทึก')
+  expect([of(key(1)).name, lines(), box().includes('เป็นคนละคนกับแฟ้มนี้')]).toEqual(['คนใหม่สมมติ', [], false])
+})
+
+test('CUS-03/S85 who is no pharmacist sees no answer, and the server is not asked', async () => {
+  say(pair(key(1), key(2)))
+  rights = ['view-customers']
+  await openFile()
+  expect([box().includes('0800000077'), box().includes('คนละคน'), sent()]).toEqual([true, false, []])
+})
+
+test.each(['classify-drugs', 'view-customers', 'another person', 'the lock', 'pharmacist_only', 'forbidden'].flatMap((how) => [[how, 'the list'], [how, 'the file']] as const))('CUS-03/S85 while a withdrawal is on its way: %s, in %s', async (how, where) => {
+  if (where === 'the file') { say(pair(key(1), key(2))); await openFile(); await push(takeWith('ลูกสมมติ ก')); await settle(650) } else { await answerAll(); await askToTake() }
+  const isSaid = how.includes('_') || how === 'forbidden'
+  if (isSaid) replies.withdraw = [{ status: 403, code: how }]
+  else held = new Promise((done) => { free = done })
+  await push(take)
+  held = undefined
+  if (how === 'another person' || how === 'the lock') who = how === 'the lock' ? 0 : 2
+  else rights = rights.filter((each) => each !== how)
+  if (!isSaid) await comeBack()
+  const isNew = how === 'another person' || how === 'the lock' // who must not hear what the one before did
+  const words = how === 'view-customers' ? /ไม่มีสิทธิ์เปิดหน้านี้/ : /ไม่ทราบว่า(ถอน|บันทึก)แล้วหรือยัง/
+  const check = () => expect([button(take), /ลูกสมมติ ก/.test(where === 'the file' || how === 'another person' ? box() : document.body.textContent), /ถอนคำตอบแล้ว(?!หรือยัง)/.test(document.body.textContent), words.test(document.body.textContent)]).toEqual([undefined, false, false, !isNew])
+  check()
+  const before = asked.length
+  free?.()
+  await settle()
+  check()
+  expect(asked.length).toBe(before)
+})
+
+test.each([5, 90, 400])('CUS-03/S86 no key of a code withdraws, %i ms apart, and the keyboard alone does', async (after) => {
+  const code = async () => { for (const [i, sign] of [...' AB 1234 ', 'Enter'].entries()) await press(sign, { after: i ? after : 900, before: 5 }); await settle(600) }
+  await answerAll()
+  button(undo)!.focus()
+  await scan('2000000000022')
+  expect(dialogs()).toBe(0)
+  await press('Enter', { after: 900 })
+  await settle(650)
+  for (let i = 0; i < 9 && document.activeElement !== button(take); i++) await press('Tab')
+  expect(document.activeElement).toBe(button(take))
+  await code()
+  expect([sent('withdraw'), dialogs()]).toEqual([[], 1])
+  await press('Enter', { after: 900 })
+  await settle(600)
+  expect([sent('withdraw').length, different.size]).toEqual([1, 0])
 })
