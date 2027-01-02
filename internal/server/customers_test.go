@@ -105,6 +105,59 @@ func TestCustomersThroughHTTP(t *testing.T) {
 			}
 		}
 	}
+	// The two are two files again, with one phone.
+	const alike, different = "/api/customers/alike", "/api/customers/different"
+	say := func(key, version string) string {
+		return `{"customers":[{"key":"` + first + `","version":1},{"key":"` + key + `","version":` + version + `}]}`
+	}
+	// While the two wait, somebody who has one of the two rights and not the other. The table below shows that they did wait.
+	for _, lacks := range []string{"classify-drugs", "view-customers"} {
+		if err := dbtest.Exec(t, d.Owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, '"+lacks+"', false)"); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := ask("a", "GET", "/api/pending", ""); status != 200 || strings.Contains(body, "customer.alike") {
+			t.Errorf("CUS-03/S56 pending work without %s: %d %s", lacks, status, body)
+		}
+		for path, method := range map[string]string{alike: "GET", different: "POST"} {
+			if status, body := ask("a", method, path, say(second, "2")); status != 403 || strings.Contains(body, first) || strings.Contains(body, madeUp[1]) {
+				t.Errorf("CUS-03/S56 %s without %s: %d %s", path, lacks, status, body)
+			}
+		}
+		if err := dbtest.Exec(t, d.Owner, "delete from org.staff_permission"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, one := range []struct {
+		scenario, method, path, body string
+		status                       int
+		want                         string
+	}{
+		{"CUS-03/S50", "GET", alike, "", 200, `{"groups":[{"by":"phone","customers":[{"differentFrom":[],"key":"` + first + `","name":"` + madeUp[1] + `","phoneEnd":"0000","version":1},{`},
+		{"CUS-03/S60", "GET", "/api/pending", "", 200, `{"count":1,"isUrgent":false,"kind":"customer.alike"`},
+		{"CUS-03/S54", "POST", different, say(second, "1"), 409, `"code":"changed"`},
+		{"CUS-03/S57", "POST", different, say(none, "1"), 404, "customer_not_found"},
+		{"CUS-03/S57", "POST", different, `{"customers":[]}`, 422, `"field":"customers"`},
+		{"CUS-03/S53", "POST", different, say(second, "2"), 204, ""},
+		{"CUS-03/S53", "GET", alike, "", 200, `{"groups":[]}`},
+	} {
+		if status, body := ask("a", one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) || strings.Contains(body, "0800000000") || status >= 400 && strings.Contains(body, madeUp[1]) {
+			t.Errorf("%s CUS-03/S59 %s %s: %d %s", one.scenario, one.method, one.path, status, body)
+		}
+		for who, want := range map[string]int{"b": http.StatusForbidden, "c": http.StatusUnauthorized} {
+			if one.path == "/api/pending" && who == "b" {
+				want = http.StatusOK // without this kind
+			}
+			if status, body := ask(who, one.method, one.path, one.body); status != want || strings.Contains(body, "customer") {
+				t.Errorf("CUS-03/S56 CUS-03/S60 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
+			}
+		}
+	}
+	if by := dbtest.Rows(t, d.Owner, "select said_by || ' ' || said_at_shop_id || ' ' || device_id from customer.customer_different"); by != "1 1 1" {
+		t.Errorf("CUS-03/S53 who, where and on which device: %q", by)
+	}
+	if _, body := ask("a", "GET", "/api/pending", ""); strings.Contains(body, "customer.alike") {
+		t.Errorf("CUS-03/S60 nothing waits any more: %s", body)
+	}
 	if _, body := ask("a", "POST", "/api/customers/search", `{"q":"`+madeUp[5]+`"}`); strings.Contains(body, "080000") || strings.Count(body, `"phoneEnd":"0000"`) != 2 {
 		t.Errorf("CUS-01/S4 CUS-01/S5 the list has only the end of a phone: %s", body)
 	}

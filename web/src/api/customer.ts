@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AlikeCustomers,
   Customer,
   CustomerAdd,
   CustomerChange,
@@ -36,6 +37,8 @@ import type {
   CustomersFound,
   CustomersFromTill,
   CustomersFromTillResults,
+  DifferentCustomers,
+  ListAlikeCustomersParams,
   OpenCustomerHealthParams,
   ProblemResponse
 } from './api.gen.schemas';
@@ -187,6 +190,254 @@ export const useAddCustomer = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getAddCustomerMutationOptions(options), queryClient);
+    }
+    export type listAlikeCustomersResponse200 = {
+  data: AlikeCustomers
+  status: 200
+}
+
+export type listAlikeCustomersResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listAlikeCustomersResponseSuccess = (listAlikeCustomersResponse200) & {
+  headers: Headers;
+};
+export type listAlikeCustomersResponseError = (listAlikeCustomersResponseDefault) & {
+  headers: Headers;
+};
+
+export type listAlikeCustomersResponse = (listAlikeCustomersResponseSuccess | listAlikeCustomersResponseError)
+
+export const getListAlikeCustomersUrl = (params?: ListAlikeCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/customers/alike?${stringifiedParams}` : `/api/customers/alike`
+}
+
+/**
+ * For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone
+ * @summary Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+ */
+export const listAlikeCustomers = async (params?: ListAlikeCustomersParams, options?: RequestInit): Promise<listAlikeCustomersResponse> => {
+
+  const res = await fetch(getListAlikeCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAlikeCustomersResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listAlikeCustomersResponse
+}
+
+
+
+
+
+export const getListAlikeCustomersQueryKey = (params?: ListAlikeCustomersParams,) => {
+    const queryKey = [
+    `/api/customers/alike`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, ProblemResponse>;
+    }
+
+
+export const getListAlikeCustomersQueryOptions = <TData = Awaited<ReturnType<typeof listAlikeCustomers>>, TError = ProblemResponse>(params?: ListAlikeCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAlikeCustomersQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAlikeCustomers>>> = ({ signal }) => listAlikeCustomers(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> }
+}
+
+export type ListAlikeCustomersQueryResult = NonNullable<Awaited<ReturnType<typeof listAlikeCustomers>>>
+export type ListAlikeCustomersQueryError = ProblemResponse
+
+
+/**
+ * For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone
+ * @summary Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+ */
+export function useListAlikeCustomers<TData = Awaited<ReturnType<typeof listAlikeCustomers>>, TError = ProblemResponse>(
+ params: undefined |  ListAlikeCustomersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlikeCustomers>>,
+          TError,
+          Awaited<ReturnType<typeof listAlikeCustomers>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> }
+/**
+ * For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone
+ * @summary Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+ */
+export function useListAlikeCustomers<TData = Awaited<ReturnType<typeof listAlikeCustomers>>, TError = ProblemResponse>(
+ params?: ListAlikeCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlikeCustomers>>,
+          TError,
+          Awaited<ReturnType<typeof listAlikeCustomers>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> }
+/**
+ * For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone
+ * @summary Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+ */
+export function useListAlikeCustomers<TData = Awaited<ReturnType<typeof listAlikeCustomers>>, TError = ProblemResponse>(
+ params?: ListAlikeCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> }
+/**
+ * For whom mergeCustomer is. Each group is of who shares one phone, or one name whatever its spaces and case. Merge two of them with mergeCustomer, or use sayCustomersDiffer. A name is left out when all files with it have one phone
+ * @summary Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+ */
+export function useListAlikeCustomers<TData = Awaited<ReturnType<typeof listAlikeCustomers>>, TError = ProblemResponse>(
+ params?: ListAlikeCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlikeCustomers>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> } {
+
+  const queryOptions = getListAlikeCustomersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAlikeCustomers>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type sayCustomersDifferResponse204 = {
+  data: void
+  status: 204
+}
+
+export type sayCustomersDifferResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type sayCustomersDifferResponseSuccess = (sayCustomersDifferResponse204) & {
+  headers: Headers;
+};
+export type sayCustomersDifferResponseError = (sayCustomersDifferResponseDefault) & {
+  headers: Headers;
+};
+
+export type sayCustomersDifferResponse = (sayCustomersDifferResponseSuccess | sayCustomersDifferResponseError)
+
+export const getSayCustomersDifferUrl = () => {
+
+
+
+
+  return `/api/customers/different`
+}
+
+/**
+ * For whom mergeCustomer is. All of it is saved or nothing. 404 customer_not_found as with openCustomer. 409 changed: one of them was changed or merged after it was read, so read the list again
+ * @summary Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
+ */
+export const sayCustomersDiffer = async (differentCustomers: DifferentCustomers, options?: RequestInit): Promise<sayCustomersDifferResponse> => {
+
+  const res = await fetch(getSayCustomersDifferUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(differentCustomers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sayCustomersDifferResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as sayCustomersDifferResponse
+}
+
+
+
+
+
+export const getSayCustomersDifferMutationKey = () => ['sayCustomersDiffer'] as const;
+
+export const getSayCustomersDifferMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sayCustomersDiffer>>, TError,SayCustomersDifferMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sayCustomersDiffer>>, TError,SayCustomersDifferMutationVariables, TContext> => {
+
+const mutationKey = getSayCustomersDifferMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sayCustomersDiffer>>, SayCustomersDifferMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sayCustomersDiffer(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SayCustomersDifferMutationResult = NonNullable<Awaited<ReturnType<typeof sayCustomersDiffer>>>
+    export type SayCustomersDifferMutationBody = DifferentCustomers
+    export type SayCustomersDifferMutationError = ProblemResponse
+    export type SayCustomersDifferMutationVariables = {data: DifferentCustomers}
+
+    /**
+ * For whom mergeCustomer is. All of it is saved or nothing. 404 customer_not_found as with openCustomer. 409 changed: one of them was changed or merged after it was read, so read the list again
+ * @summary Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
+ */
+export const useSayCustomersDiffer = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sayCustomersDiffer>>, TError,SayCustomersDifferMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sayCustomersDiffer>>,
+        TError,
+        SayCustomersDifferMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSayCustomersDifferMutationOptions(options), queryClient);
     }
     export type addCustomersFromTillResponse200 = {
   data: CustomersFromTillResults

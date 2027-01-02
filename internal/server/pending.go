@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/customer"
 	"github.com/somprasongd/pharmaflow/internal/modules/label"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
@@ -50,6 +51,8 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ReceiveGoods}, Count: stock.CountBackorders},
 	{Kind: "receipt.price_proposed", Title: "ราคาขายใหม่จากใบรับที่รอรับหรือไม่รับ", OpenAt: "/stock/price-proposals", // the page comes with #274
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
+	{Kind: "customer.alike", Title: "แฟ้มลูกค้าที่อาจเป็นคนเดียวกัน รอเภสัชกรดูว่าใช่หรือไม่", OpenAt: "/customers?view=alike", // the page comes with the other part of #682
+		Needs: []org.Right{org.ViewCustomers, org.Classify}, Count: customer.CountAlike}, // both, as merging two needs
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
 	{Kind: "shift.to_count_late", Title: "รอบขายที่ตัดยอดแล้ว รอนับเงินเกินเวลาที่ร้านตั้งไว้ · นับทั้งลิ้นชักครั้งเดียวที่เครื่องขายนั้น", OpenAt: "/sale/shifts?waiting=true", Urgent: true,
