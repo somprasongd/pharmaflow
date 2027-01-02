@@ -306,7 +306,7 @@ export interface SaleSetChanges {
   goneProducts: number[];
 }
 
-export interface CustomerInSet {
+export interface FileInSet {
   key: string;
   name: string;
   /**
@@ -316,6 +316,18 @@ export interface CustomerInSet {
   phone: string | null;
 }
 
+export interface CustomerInSet {
+  key: string;
+  name: string;
+  /**
+     * Only digits. Null: not known
+     * @nullable
+     */
+  phone: string | null;
+  /** Those that were merged into this one and count as it, to find it by them. Missing: none */
+  files?: FileInSet[];
+}
+
 export interface CustomerSet {
   shopId: number;
   deviceId: number;
@@ -323,7 +335,7 @@ export interface CustomerSet {
   version: string;
   serverTime: string;
   /**
-     * All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none
+     * All of them, at most 20,000: those who were here last, with any of their files. Null: the device has this version. It never means that there are none
      * @nullable
      */
   customers: CustomerInSet[] | null;
@@ -5692,6 +5704,8 @@ export interface CustomerInList {
   phoneEnd: string | null;
   /** The name of a file that was merged into this one and is like what was asked, when this one is not. Say so */
   foundAs?: string;
+  /** The keys of all files that were merged into this one: a till may know one of them still as another customer. Missing: none */
+  mergedKeys?: string[];
 }
 
 export interface CustomersFound {

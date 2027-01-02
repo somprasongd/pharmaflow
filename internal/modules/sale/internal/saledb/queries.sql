@@ -11,7 +11,9 @@ on conflict (shop_id, event_id) do nothing
 returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used;
 
 -- name: FindBill :one
-select s.id, s.content from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(event);
+-- first: all of what came first, when that said more than a Bill could hold then.
+select s.id, s.content, (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
+from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(event);
 
 -- name: AddLine :one
 insert into sale.sale_line (sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base, total, discount)

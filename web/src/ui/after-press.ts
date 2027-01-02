@@ -24,7 +24,8 @@ export function useAnswerFocus(form: RefObject<HTMLElement | null>, notice: RefO
   const from = useRef<Element>(null)
   useEffect(() => {
     if (!came) return
-    if (!came.mayMove) return notice.current?.scrollIntoView({ block: 'nearest' })
+    // Not what it gives back: in Chrome that is a promise, and React would call it.
+    if (!came.mayMove) { notice.current?.scrollIntoView({ block: 'nearest' }); return }
     const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]')
     if (field) field.focus()
     else notice.current?.focus()

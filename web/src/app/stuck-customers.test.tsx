@@ -33,7 +33,7 @@ beforeEach(async () => {
   for (const name of ['ลูกค้าสมมติ 9', 'ลูกค้าสมมติ 8', 'ลูกค้าสมมติ 1']) expect(await store.customers.add(here, rights, { name, phone: '', by: 1, at: Date.now() })).toMatchObject({ is: 'saved' })
   opened.db.close()
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const comes = (check: () => void) => until(async () => { await act(async () => {}); check() })
 const main = () => find('main').textContent
@@ -58,6 +58,51 @@ test('CUS-02/S50 those that the server never takes wait among the work until som
   await push('ทิ้ง ลูกค้าสมมติ 8')
   await push('ทิ้งรายนี้')
   await comes(() => expect([main().includes('ไม่มีงานค้าง'), document.activeElement?.closest('main')]).toEqual([true, find('main')]))
+})
+test('CUS-02/S62 a phone of somebody else is kept only with one more press', async () => {
+  await mount(<Program />)
+  await push('แก้ ลูกค้าสมมติ 9')
+  const [opened, here] = [openStore(), { shopId: 1, deviceId: 7 }]
+  await saleStore(opened).customers.add(here, rights, { name: 'ลูกค้าสมมติ 3', phone: '0800000003', by: 1, at: Date.now() })
+  opened.db.close()
+  await choose(field('ชื่อ'), 'ลูกค้าสมมติ 2')
+  await choose(field('เบอร์'), '0800000003')
+  await push('บันทึกแล้วส่งใหม่')
+  await comes(() => expect(find('[role=dialog]').textContent).toMatch(/มีคนใช้เบอร์นี้แล้ว 1 ราย.*ลูกค้าสมมติ 3/))
+  expect(sent.some(({ name }) => name.endsWith('2'))).toBe(false)
+  await click(button('บันทึกแล้วส่งใหม่')!) // too soon to have read it
+  await act(async () => new Promise((done) => setTimeout(done, 650)))
+  expect(document.querySelector('[role=dialog]')).toBeTruthy()
+  await push('บันทึกแล้วส่งใหม่')
+  await comes(() => expect(sent.at(-1)).toMatchObject({ name: 'ลูกค้าสมมติ 2', phone: '0800000003' }))
+})
+test('CUS-02/S63 those that the server did not get for days are among the work, without a name, also when there is nothing else', async () => {
+  rights = ['sell']
+  await changed(async (rows) => { await rows.toCollection().delete(); await rows.add({ key: 'made-up', shopId: 1, deviceId: 7, name: 'ลูกค้าสมมติ 7', typed: null, phone: null, by: 1, at: Date.now() - 4 * 86_400_000, state: 'waiting' } as never) })
+  vi.stubGlobal('fetch', ((was) => async (path: string, its?: RequestInit) => (path === '/api/customers/from-till' ? answer(503, {}) : was(path, its)))(fetch))
+  await mount(<Program />)
+  await comes(() => expect(main()).toContain('ลูกค้าที่เพิ่มที่เครื่องนี้ 1 รายส่งไม่ถึงเซิร์ฟเวอร์เกิน 3 วันแล้ว'))
+  await comes(() => expect([mark().includes('1'), main().includes('ไม่มีงานค้าง'), main().includes('ไม่รับ'), document.body.textContent.includes('ลูกค้าสมมติ')]).toEqual([true, false, false, false]))
+})
+test('CUS-02/S75 without a list it says that the new phone was compared with nobody, and the focus stays in the box', async () => {
+  await mount(<Program />)
+  await push('แก้ ลูกค้าสมมติ 9')
+  await choose(field('ชื่อ'), 'ลูกค้าสมมติ 2')
+  await choose(field('เบอร์'), '0800000002')
+  await push('บันทึกแล้วส่งใหม่')
+  await comes(() => expect(find('[role=dialog]').textContent).toContain('ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น'))
+  await comes(() => expect([button('บันทึกแล้วส่งใหม่'), find('[role=dialog]').contains(document.activeElement)]).toEqual([undefined, true]))
+  await click([...document.querySelectorAll('button')].findLast((each) => each.textContent === 'ปิด')!)
+  await comes(() => expect([document.querySelector('[role=dialog]'), document.activeElement?.closest('main')]).toEqual([null, find('main')]))
+})
+test('CUS-02/S76 a page that stays open counts those that wait for too long by itself', async () => {
+  await changed(async (rows) => { await rows.toCollection().delete(); await rows.add({ key: 'made-up', shopId: 1, deviceId: 7, name: 'ลูกค้าสมมติ 7', typed: null, phone: null, by: 1, at: Date.now() - 3 * 86_400_000 + 300_000, state: 'waiting' } as never) })
+  vi.stubGlobal('fetch', ((was) => async (path: string, its?: RequestInit) => (path === '/api/customers/from-till' ? answer(503, {}) : was(path, its)))(fetch))
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  await mount(<Program />)
+  await comes(() => expect(main()).toContain('ไม่มีงานค้าง'))
+  for (let i = 0; i < 2; i++) await act(async () => { await vi.advanceTimersByTimeAsync(300_000); dispatchEvent(new Event('keydown')) }) // or the screen locks itself
+  await comes(() => expect(main()).toContain('1 รายส่งไม่ถึงเซิร์ฟเวอร์เกิน 3 วันแล้ว'))
 })
 test('CUS-02/S51 whoever may not see customers sees only how many there are', async () => {
   rights = ['sell']

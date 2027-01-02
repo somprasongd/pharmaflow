@@ -89,7 +89,6 @@ async function drawnBox(_: unknown, id: number): Promise<Blob | null> {
 }
 const client = new QueryClient()
 
-/** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
 /** Made up too. The server knows one more, and one of those with this name is on both. */
 const [onDevice, onServer] = [[['c1', 'ลูกค้าสมมติ หนึ่ง', '0001'], ['c2', 'ลูกค้าสมมติ สอง', null]], [['c2', 'ลูกค้าสมมติ สอง', '0002'], ['c3', 'ลูกค้าสมมติ สาม ชื่อยาวมากสำหรับดูว่าขึ้นบรรทัดใหม่ในจอแคบได้หรือไม่', '0003']]].map((all) => all.map(([key, name, phoneEnd]) => ({ key: key!, name: name!, phoneEnd: phoneEnd! })))
 const among = (all: typeof onDevice, typed: string) => ({ customers: all!.filter(({ name, phoneEnd }) => name.includes(typed) || phoneEnd === typed), isMore: false })
@@ -99,6 +98,7 @@ const customers: Customers = {
   add: async ({ name, phone, isSure }) => { const clean = cleanCustomer(name, phone); return 'wrong' in clean ? { is: 'wrong', wrong: clean.wrong } : clean.phone?.endsWith('0001') && !isSure ? { is: 'same_phone', ...among(onDevice, '0001') } : { is: 'saved', key: newKey() } },
 }
 
+/** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
 export function SaleSample({ count, hasPictures = false, quick = 0 }: { count: number; hasPictures?: boolean; quick?: number }) {
   const [bills] = useState(openBills)
   const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)

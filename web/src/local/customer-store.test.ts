@@ -167,22 +167,54 @@ test('CUS-02/S36 how late it is is kept each 5 minutes, no picture goes for it o
   } finally { roomFrom(null) }
 })
 
-test.each(['find', 'tidy'] as const)('POS-04/S24 nothing comes of the customers here as somebody does this, and what the page sells with is written all the same: %s', async (what) => {
+test.each(['find', 'tidy', 'take'] as const)('POS-04/S24 CUS-02/S65 nothing comes of the customers here as somebody does this, and what the page sells with is written all the same: %s', async (what) => {
   const store = await filled()
   let free!: () => void
   const isHeld = store.db.transaction('rw', 'customers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
   await until(() => expect(free).toBeTruthy())
   const holds = vi.spyOn(store.db, 'transaction')
   let isOver = false
-  const waits = Promise.resolve(what === 'find' ? store.customers.find(here, sees, '0001') : store.customers.tidy()).finally(() => { isOver = true })
+  const waits = Promise.resolve(what === 'find' ? store.customers.find(here, sees, '0001') : what === 'tidy' ? store.customers.tidy() : store.customers.take(sent({ version: 'v2' }), { mark: 'unread', version: null })).finally(() => { isOver = true })
   await settled()
   try {
     await store.db.transaction('rw', ['sale', 'server', 'bills'], async () => { const row = await store.db.table('sale').get('till') as object; await store.db.table('sale').put(row) })
     expect(isOver).toBe(false)
   } finally { free(); await isHeld }
-  expect(await waits).toEqual(what === 'find' ? expect.objectContaining({ is: 'searched' }) : null)
+  expect(await waits).toEqual(what === 'find' ? expect.objectContaining({ is: 'searched' }) : what === 'tidy' ? null : saved)
   // Also when they get stuck only between two steps.
   const together = (holds.mock.calls as unknown as [string, { name: string }[]][]).map(([, tables]) => tables.map((its) => its.name ?? its)).filter((names) => names.includes('customers'))
   expect(together).toEqual(together.map(() => ['customers']))
   expect(together.length).toBeGreaterThan(0)
+})
+
+test('CUS-02/S65 this browser becomes another device while they are kept: nobody of the one before stays', async () => {
+  const store = await filled()
+  const { put } = IDBObjectStore.prototype
+  let moves: Promise<unknown> | undefined
+  // After what was here went, and before this is kept.
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...row) { if (this.name === 'customers') moves ??= openStore({ name: store.db.name }).db.table('sale').put({ key: 'till', ...here, deviceId: 8 }); return put.apply(this, row) })
+  expect(await store.keep(sent({ version: 'v2' }))).toEqual({ is: 'refused', because: 'other_till' })
+  await moves
+  expect(await store.count()).toBe(0)
+})
+
+const family = { ...one(1, 'สมชาย สมมติ', '0800000001'), files: [one(4, 'ชายเก่า สมมติ', '0800000044'), one(5, 'คนเก่า สมมติ')] }
+test.each([
+  ['ชายเก่า', 'ชายเก่า สมมติ'], ['080-000-0044', 'ชายเก่า สมมติ'], ['0044', 'ชายเก่า สมมติ'], ['คนเก่า', 'คนเก่า สมมติ'], ['เก่า', 'ชายเก่า สมมติ'], ['สมชาย', undefined], ['ชาย', undefined], ['0001', undefined],
+])('CUS-02/S72 %s finds the main file once, and says by which file: %s', async (typed, foundAs) => {
+  const store = await filled()
+  await store.keep(sent({ version: 'v2', customers: [family] }))
+  expect(await store.customers.find(here, sees, typed)).toEqual({ is: 'searched', asOf: start, isMore: false, customers: [{ key: 'k1', name: 'สมชาย สมมติ', phoneEnd: '0001', ...(foundAs && { foundAs }) }] })
+})
+test('CUS-02/S73 CUS-02/S74 files that are wrong are not kept, and the others go with the list: not for who may not see them, not after 30 days and not for another device', async () => {
+  const store = await filled()
+  expect(await store.keep(sent({ version: 'v2', customers: [{ ...family, files: [one(4, 'ก', '12')] }] }))).toEqual({ is: 'refused', because: 'wrong', where: '.customers.0.files.0.phone' })
+  const left = async () => JSON.stringify(await store.db.table('customers').toArray()).includes('ชายเก่า')
+  for (const go of [async () => { at(keptFor); await store.customers.tidy() }, () => store.belongTo({ ...here, deviceId: 8 })]) {
+    at(0)
+    await store.keep(sent({ version: 'v2', customers: [family] }))
+    expect([await store.customers.find(here, ['sell'], 'ชายเก่า'), await left()]).toEqual([{ is: 'no_right' }, true])
+    await go()
+    expect([await store.names('ชายเก่า'), await left()]).toEqual([noList, false])
+  }
 })

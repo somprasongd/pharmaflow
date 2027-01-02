@@ -5,8 +5,8 @@ import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { personKeys } from './use-keys'
 
-/** All keys of the page to sell on, and the place to change them, for everybody who may sell. */
-export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focusAfter: () => HTMLElement | null; onClose: () => void }) {
+/** All keys of the page to sell on, and the place to change them, for everybody who may sell. seesCustomers: without it the key for them does nothing, and this says so. */
+export function KeysDialog({ keys, seesCustomers = false, focusAfter, onClose }: { keys: SaleKeys; seesCustomers?: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
   /** What waits for its new key. */
   const [asked, setAsked] = useState<SaleAction>()
   const [told, setTold] = useState('')
@@ -42,7 +42,7 @@ export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focu
           <ul className="flex flex-col gap-1">
             {actions.map((does) => (
               <li key={does} className="flex items-center justify-between gap-3">
-                <span>{saleActions[does]}</span>
+                <span>{saleActions[does]}{does === 'customer' && !seesCustomers && <span className="block text-sm text-muted-foreground">คนที่ใช้เครื่องอยู่ไม่มีสิทธิ์ดูลูกค้า</span>}</span>
                 <Button
                   data-takes-key={asked === does || undefined} size="sm" variant={asked === does ? 'secondary' : 'outline'} className="min-w-24" aria-label={asked === does ? `กดคีย์ใหม่ของ ${saleActions[does]}` : `${saleActions[does]} ${keys[does]} กดเพื่อเปลี่ยน`}
                   onClick={() => { setAsked(does); setTold('') }} onKeyDown={(event) => hear(event, does)} onBlur={() => setAsked(undefined)}

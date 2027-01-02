@@ -13,12 +13,12 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { isWhole } from '@/local/phone'
 
-type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
+type AddCustomerProps = { focusAfter: () => HTMLElement | null; onCancel: () => void; /** They may not see customers any more. */ onBarred: () => void; onOpen: (customer: Pick<CustomerInList, 'key' | 'name'>, isNew: boolean) => void }
 type Message = { kind: 'block' | 'unknown'; title: string; text: string | undefined }
 
 const unsure = 'ไม่ทราบว่าบันทึกแล้วหรือยัง'
 
-export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) {
+export function AddCustomer({ focusAfter, onCancel, onBarred, onOpen }: AddCustomerProps) {
   /** The same for every press, so what is sent again is no second file. */
   const [key] = useState(() => newKey())
   const [name, setName] = useState('')
@@ -49,13 +49,16 @@ export function AddCustomer({ focusAfter, onCancel, onOpen }: AddCustomerProps) 
     if (!same && isWhole(phone)) {
       const answer = await findCustomers({ q: phone }, { signal: inTime() }).catch(() => undefined)
       if (isGone.current) return
-      if (answer?.status !== 200) return setMessage({ kind: 'block', title: `${notSaved} เพราะตรวจเบอร์ซ้ำไม่ได้`, text: resultOf(answer).problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การเพิ่มลูกค้าต้องต่อกับเซิร์ฟเวอร์' })
+      const { problem } = resultOf(answer)
+      if (problem.code === 'forbidden') return onBarred()
+      if (answer?.status !== 200) return setMessage({ kind: 'block', title: `${notSaved} เพราะตรวจเบอร์ซ้ำไม่ได้`, text: problem.message ?? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ การเพิ่มลูกค้าต้องต่อกับเซิร์ฟเวอร์' })
       // The file of this form is there when only the answer was lost.
       const customers = answer.data.customers.filter((each) => each.key !== key)
       if (customers.length > 0) return setSame({ ...answer.data, customers })
     }
     const { isDone, isUnsure: isLost, problem } = resultOf(await addCustomer({ key, name, phone: phone.trim() || null }, { signal: inTime() }).catch(() => undefined))
     if (isDone) return onOpen({ key, name }, true)
+    if (problem.code === 'forbidden') return onBarred()
     if (isLost) setIsUnsure(true)
     if (isLost) return setMessage({ kind: 'unknown', title: unsure, text: 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ จะไม่ได้แฟ้มซ้ำ' })
     setWrong(problem.fields ?? [])
