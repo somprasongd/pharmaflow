@@ -121,10 +121,10 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     setLeft({})
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
-  /** Whoever was just chosen stays. */
+  /** Whoever was just chosen from the files stays. A name that was only typed goes (LBL-01/S27). */
   function startAnew() {
     onAnew()
-    run(what, (now, around) => (isMoved && cart.receiver ? askAgain(now, around) : askAnew(now, around, isMoved || cart.buyer ? isForAnother : null)))
+    run(what, (now, around) => (isMoved && cart.customer ? askAgain(now, around) : askAnew(now, around, isMoved || cart.buyer ? isForAnother : null)))
     setTyped({})
     setUnnamed([])
     setLeft({})
