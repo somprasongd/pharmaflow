@@ -10,12 +10,13 @@ import { mostApprovals, reasonsToSend, toSend, type Proven } from './approval'
 import { approveAs, toApprove } from './approve'
 import type { KeptBill } from './bill'
 import { billStore } from './bill-store'
-import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
+import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrescription, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { keepSendingCustomers } from './event-send'
 import { keepForgetting } from './forget'
 import { lostCustomers, newCustomerStore } from './new-customer'
 import type { OtherPaid } from './paid'
+import { sealed, sealOf } from './prescription'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -828,4 +829,64 @@ test('CUS-02/S52 a server that was installed anew: who was not sent goes, the nu
   expect(await addCustomer(page)).toMatchObject({ is: 'saved' })
   await page.take({ epoch: 'b', installation: uuid(92) })
   expect([await page.db.table('newCustomers').count(), localStorage.getItem(lostCustomers), await page.db.table('bills').count()]).toEqual([0, '1', 1])
+})
+
+const patient = { patientName: 'ผู้ป่วยสมมติ', patientYears: 40, patientMonths: null, patientAddress: 'ที่อยู่ผู้ป่วยสมมติ', prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: 'ที่ทำงานสมมติ', prescriptionNo: 'สมมติ/1234567' }
+const takes = (takesPrescriptions?: boolean) => ({ settings: { ...set().settings, takesPrescriptions } })
+/** With a bill that has one and a bill after it that has none. */
+async function prescribed(more: Partial<SaleSet> = {}) {
+  const page = open()
+  await page.take({ ...takes(true), ...more })
+  await page.give('A')
+  const its = await sealed(uuid(1), patient)
+  const it = await ready2pay(page, 1, (cart, around) => ok(setPrescription(things(1)(cart, around), around, its, [1])))
+  const row = async () => (await page.db.table('bills').get(uuid(1))) as KeptBill
+  return { page, its, it, row }
+}
+test('POS-07/S100 POS-07/S101 POS-07/S102 the prescription waits next to its bill, and goes once the server has the bill, and no page of before sends that bill', async () => {
+  const { page, its, it, row } = await prescribed()
+  await page.take({ position: 6, ...takes() })
+  expect(await page.bills.sell(it), 'S103').toEqual({ is: 'refused', because: 'data_changed' })
+  await page.take({ position: 7, ...takes(true) })
+  expect(await page.bills.sell(it)).toMatchObject({ is: 'sold' })
+  const { prescription, content } = await row()
+  const { salt, lines, ...said } = prescription!
+  expect([names(prescription), content.prescribed, lines, said]).toEqual([names(file.prescription), { lines: [1], seal: its.seal }, [1], patient])
+  expect(content.prescribed!.seal).toBe(await sealOf(uuid(1), salt, said))
+  for (const secret of [salt, ...Object.values(patient).filter((x) => typeof x === 'string')]) expect(JSON.stringify(content)).not.toContain(secret)
+  for (const why of ['not_kept', 'server_error'] as const) {
+    await page.bills.mark(here, uuid(1), 'stuck', noon, { why })
+    expect((await row()).prescription, why).toEqual(prescription)
+  }
+  const before = await row()
+  for (const [state, why] of [['sent'], ['settled'], ['stuck', 'kept'], ['stuck', 'other']] as const) {
+    await page.db.table('bills').put(before)
+    expect(await page.bills.mark(here, uuid(1), state, noon, why && { why })).toEqual({ is: 'marked' })
+    expect(await page.dump(), `${state} ${why}`).not.toMatch(/ผู้ป่วยสมมติ|สมมติ\/1234567|"prescription"|"salt"/)
+  }
+  const old = openStore({ name: page.name, versions: versions.slice(0, -1) })
+  expect(await old.inOne('r', [old.db.table('bills')], () => old.db.table('bills').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
+})
+test('POS-07/S102 once this browser is of another device, or of none, the prescription goes and its bill stays, and until then it is counted', async () => {
+  const others = { revoked: async (page: Page) => page.sale.belongTo(null), device: async (page: Page) => page.take({ deviceId: 8 }), installed: async (page: Page) => page.take({ epoch: 'b', installation: uuid(92) }) }
+  for (const [what, leave] of Object.entries(others)) {
+    const { page, it, row } = await prescribed({ installation: uuid(91) })
+    await page.bills.sell(it)
+    const before = await row()
+    await page.take({ ...takes(true), installation: uuid(91), epoch: 'a2' }) // the same device, after the server was put back
+    expect([(await row()).prescription, await page.bills.queue()], what).toMatchObject([before.prescription, { unsent: 1, withPrescriptions: 1, withReasons: 0 }])
+    await leave(page)
+    expect([(await page.dump()).includes('ผู้ป่วยสมมติ'), (await row()).content, await page.bills.queue()], what).toMatchObject([false, before.content, { withPrescriptions: 0 }])
+  }
+})
+test('POS-07/S105 a tab that still holds a bill that another one had sent does not send it without its prescription, nor makes it wait again', async () => {
+  const { page, it, row } = await prescribed()
+  await page.bills.sell(it)
+  const held = await row()
+  expect(await page.bills.isNext(held)).toBe(true)
+  await open(page.name).bills.mark(here, uuid(1), 'sent', noon, { epoch: 'a' })
+  expect([await page.bills.isNext(held), await page.bills.mark(held, uuid(1), 'stuck', noon, { why: 'server_error', epoch: 'a' }), (await row()).state]).toEqual([false, { is: 'marked' }, 'sent'])
+  const { prescription: _, ...without } = held
+  await page.db.table('bills').put(without)
+  expect([await page.bills.isNext(held), await page.bills.isNext(without)], 'it went with the data of the device, which signed in again').toEqual([false, true])
 })

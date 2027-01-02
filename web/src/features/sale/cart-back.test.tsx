@@ -8,6 +8,7 @@ import type { KeptBill } from '@/local/bill'
 import type { billStore } from '@/local/bill-store'
 import type { Cart } from '@/local/cart'
 import { openBills, type OpenBill } from '@/local/open-bill'
+import { sealed } from '@/local/prescription'
 import { every } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
@@ -625,4 +626,24 @@ test.each([[1], [2]])('PAY-01/S31 after a lock while the bill is being kept, %d 
   expect([dialog(), text().includes(atPay)]).toEqual(['', true])
   await click(button('ยังไม่ได้รับเงิน กลับมาขายต่อ'))
   expect(text()).not.toContain(atPay)
+})
+
+test('POS-07/S106 a cart comes back without its prescription, and says so until somebody knows, with nothing of who is in it on the disk', async () => {
+  const page = await open()
+  await scan(codeOf(1))
+  await isKept()
+  const { cart } = page.bills.of(till) as OpenBill
+  const its = await sealed(cart.id, { patientName: 'ผู้ป่วยสมมติ', patientYears: 40, patientMonths: null, patientAddress: null, prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: null, prescriptionNo: null })
+  await act(async () => page.bills.keep(till, { cart: { ...cart, prescription: { ...its, keys: [1] } }, names: new Map() }))
+  const { carts } = database()
+  await shows(async () => expect(await carts.toArray()).toMatchObject([{ hadPrescription: true }]))
+  expect(JSON.stringify(await carts.toArray())).not.toMatch(new RegExp(`ผู้ป่วยสมมติ|ผู้สั่งสมมติ|${its.seal}|${its.salt}`))
+  await page.close()
+  const words = 'ใบสั่งยาที่กรอกไว้หายแล้ว'
+  const next = await open()
+  await see(words)
+  await shows(async () => expect(await carts.toArray()).toMatchObject([{ hadPrescription: true }])) // also for the time after this one
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent === 'รับทราบ' && each.parentElement?.parentElement?.textContent.includes(words))!)
+  await shows(async () => { expect(text()).not.toContain(words); expect(await carts.toArray()).toMatchObject([{ hadPrescription: false }]) })
+  await next.close()
 })

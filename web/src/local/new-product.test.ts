@@ -8,6 +8,7 @@ import { addProduct, newCart, setPrescription, type Around, type Cart } from './
 import { checkCart } from './cart-check'
 import bills from '../../../test/cases/sent-bill.json'
 import { barcodeIn, classesToState, classText, isAdded, isNew, newId, numbersFor, numbersIn, sentOf, uuidOf, type NewProduct } from './new-product'
+import { sealed as sealedFor } from './prescription'
 import { onDay, type ProductInShop } from './sale-data'
 
 // Every name and number is made up.
@@ -70,12 +71,12 @@ test('POS-03/S41 a cart goes on with what the server made of each new product, b
   expect(withReal(both, after.products).lines.map(({ productId }) => productId)).toEqual([1, a.id, 3, c.id, 2])
 })
 
-test('POS-02/S193 POS-07/S80 a prescription is not for what the server made of a new product until somebody says so, nor for a new one that it was before', () => {
+test('POS-02/S193 POS-07/S80 a prescription is not for what the server made of a new product until somebody says so, nor for a new one that it was before', async () => {
   const [a, special] = [one(), { ...ofServer(1).product, kind: 'drug', legalClass: 'special' } as const]
-  const [before, after] = [[ofServer(1)], [ofServer(1), ofServer(2, { tillId: uuidOf(a.id), product: special })]].map((all) => aroundOf(withAdded(all, [a])))
+  const [before, after] = [[ofServer(1)], [ofServer(1), ofServer(2, { tillId: uuidOf(a.id), product: special })]].map((all) => ({ ...aroundOf(withAdded(all, [a])), takesPrescriptions: true }))
   const cart = [1, a.id].reduce((now, id) => addProduct(now, before!, id, id === 1 ? 10 : id).cart, newCart('made-up', before!))
   const nobody = { patientName: null, patientYears: null, patientMonths: null, patientAddress: null, prescriberPlace: null, prescriptionNo: null }
-  const its = { ...nobody, prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', billId: cart.id, salt: '0a'.repeat(32), seal: '0b'.repeat(32) }
+  const its = await sealedFor(cart.id, { ...nobody, prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician' })
   const turned = withReal(setPrescription(cart, before!, its, [1, 2]).cart, after!.products)
   const gate5 = (now: Cart) => checkCart(now, after!).checked.findings.filter((f) => f.gate === 5).map((f) => [f.because, f.lines])
   expect([turned.lines.map((l) => l.productId), turned.prescription?.keys, gate5(turned)]).toEqual([[1, 2], [1], [['not_on_prescription', [1]]]])

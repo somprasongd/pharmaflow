@@ -30,7 +30,7 @@ const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'recei
 const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
 const general = { ...thing(11, 'Demo Drug B (สมมติ)'), product: { ...drug.product, legalClass: 'general' as const } }
 /** sellsDrugs: with a general drug too, and with what drugs are checked with. session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[]; sellsDrugs?: boolean; hasPicture?: boolean }
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[]; sellsDrugs?: boolean; hasPicture?: boolean; takes?: boolean }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
@@ -44,7 +44,7 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (server.sellsDrugs && path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)'), drug, general], [lot(1, 1), lot(10, 10), lot(11, 11)]), ...till, serverTime: Date.now(), productCount: 3, lotCount: 3 } }
   if (server.sellsDrugs && path.startsWith('/api/sale-set/drugs')) return { status: 200, body: drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), ...Object.entries(regulated).map(([id, nameEn]) => made(Number(id), { nameEn }))], products: [1, 10, 11].map((id) => ({ id, ingredientsKnown: id === 1 ? 'none' : 'complete', ingredientIds: id === 1 ? [] : [1], area: id === 1 ? null : 'systemic', isChecked: true })) } }) }
   if (server.hasPicture && path === '/api/sale-set') return { status: 200, body: { ...setOf([{ ...thing(1, 'Demo Alpha (สมมติ)'), pictureId: 70 }], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
-  if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)', { labelKey: null })], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
+  if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)', { labelKey: null })], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1, ...(server.takes && { settings: { ...setOf().settings, takesPrescriptions: true } }) } }
   if (path === '/api/label-prints') return { status: 200, body: { results: (body as { prints: string[] }).prints.map(() => 'ok') } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
@@ -187,6 +187,36 @@ test('LBL-04/S61 all that this device sends by itself goes while nobody gave the
   }
   // One that is new comes here only when somebody presses for it, or when it is done in the name of who unlocked. Anything else has to be in ofDevice (gate.tsx).
   expect(held).toEqual(['copyCentralItems', 'findCentralItems', 'getFile', 'getOfflineUnlock', 'issuePinCode', 'liftPinPause', 'listProductPrices', 'returnGoods', 'setPin', 'setProductPrice', 'signOutDevice'])
+})
+test('POS-07/S104 who is in a prescription is in what is sent with the bill, and in nothing else that this device sends by itself, shows, keeps apart or logs', async () => {
+  server.takes = true
+  await offline()
+  await push('รับช่วงบิลนี้มาขายต่อ')
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  await press('Enter')
+  const said = ['ผู้ป่วยสมมติ', 'ที่อยู่สมมติ', 'ผู้สั่งสมมติ', 'ที่ทำงานสมมติ', 'สมมติ/1234567', '0a'.repeat(32)]
+  const [patientName, patientAddress, prescriberName, prescriberPlace, prescriptionNo, salt] = said
+  const has = (its: string) => said.some((each) => its.includes(each))
+  const row = (await db().table<KeptBill>('bills').toArray())[0]!
+  await db().table('bills').put({ ...row, content: { ...row.content, prescribed: { lines: [1], seal: '0b'.repeat(32) } }, prescription: { lines: [1], patientName, patientYears: 40, patientMonths: null, patientAddress, prescriberName, prescriberProfession: 'physician', prescriberPlace, prescriptionNo, salt } })
+  const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => vi.spyOn(console, name))
+  const asks = vi.spyOn(globalThis, 'fetch')
+  onTestFinished(() => { for (const spy of [...logs, asks]) spy.mockRestore() })
+  await push('บิลของเครื่องนี้')
+  await shows(() => expect(document.querySelector('[aria-label=บิลของเครื่องนี้] button')?.textContent).toContain(row.no))
+  await click(find('[aria-label=บิลของเครื่องนี้] button'))
+  await see('ยอดบิล')
+  expect(has(document.documentElement.outerHTML)).toBe(false)
+  server.noLock = true
+  await net(true)
+  await shows(() => expect(server.bills).toHaveLength(1))
+  for (let i = 0; i < 3; i++) { await press('a'); await pass(31_000) }
+  await act(settled)
+  const sent = await Promise.all(asks.mock.calls.map(async ([path, options]) => [String(path), options?.body instanceof Blob ? await options.body.text() : String(options?.body)] as const))
+  expect(sent.filter(([path, body]) => has(path) || has(decodeURIComponent(path)) || has(body)).map(([path]) => path.split('?')[0])).toEqual(['/api/bills'])
+  expect([has(JSON.stringify(logs.map((spy) => spy.mock.calls))), has(JSON.stringify({ ...localStorage })), has(document.documentElement.outerHTML)]).toEqual([false, false, false])
+  for (const { name } of db().tables) expect(has(JSON.stringify(await db().table(name).toArray())), name).toBe(false)
 })
 const isPicture = (path: unknown) => String(path).startsWith('/api/files/')
 test('OFF-01/S412 whoever unlocked without the server loads no picture, also when it is back', async () => {
