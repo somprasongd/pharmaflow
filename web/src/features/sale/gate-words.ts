@@ -121,7 +121,7 @@ export const reasons: Record<string, Words> = {
   patient_unknown: ['มีเรื่องของคนใช้ยาที่ยังไม่ได้ถาม ไม่ทราบ หรือเทียบกับข้อมูลยาไม่ได้', askPharmacist],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
-  no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
+  no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา', 'ใส่ใบสั่งยาตามใบสั่งตัวจริง หรือเอายานี้ออกจากบิล'],
   not_on_prescription: ['ยาควบคุมพิเศษนี้ไม่อยู่ในใบสั่งยาของบิล', 'ดูใบสั่งตัวจริง ถ้ามียานี้ให้เลือกในใบสั่งของบิล ถ้าไม่มีให้เอายานี้ออกจากบิล'],
   no_prescriber: ['ใบสั่งยาขาดเรื่องผู้สั่ง จึงยังขายยาควบคุมพิเศษไม่ได้', 'ดูใบสั่งตัวจริงแล้วเติมในใบสั่งของบิล หรือเอายานี้ออกจากบิล'],
   prescriber_not_allowed: ['ยาควบคุมพิเศษต้องมีใบสั่งของแพทย์ ทันตแพทย์ หรือสัตวแพทย์ชั้นหนึ่ง', 'ดูวิชาชีพในใบสั่งตัวจริง ถ้าไม่ใช่สามวิชาชีพนี้ให้เอายานี้ออกจากบิล'],
@@ -146,7 +146,7 @@ export const reasons: Record<string, Words> = {
 }
 
 /** Of a reason that has more than one cause: what it is, and what helps. */
-export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit' | 'no_place'
+export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit' | 'no_place' | 'old_server' | 'not_covered'
 const causes: Record<Cause, Words> = {
   drug: ['คิดยอดไม่ได้: ร้านไม่ได้เปิดส่วนลดรายการของยา', normal],
   infant_formula: ['คิดยอดไม่ได้: นมผงทารกลดราคาไม่ได้', normal],
@@ -162,6 +162,8 @@ const causes: Record<Cause, Words> = {
   bill_unreadable: ['อ่านข้อมูลของบิลไม่ได้', 'เริ่มบิลใหม่', true],
   day_or_lots_unreadable: ['อ่านวันของเครื่องหรือรายการ Lot ไม่ได้', `ตั้งวันและเวลาของเครื่องนี้ให้ถูก ถ้าถูกแล้ว ${getNew}`, true],
   on_credit: [reasons.not_built![0], 'ไม่ขายบิลนี้เป็น Credit', true],
+  old_server: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และเซิร์ฟเวอร์ยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล และแจ้งผู้ดูแลร้านให้อัปเดตเซิร์ฟเวอร์'],
+  not_covered: reasons.not_on_prescription!,
   no_place: ['ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กด', takeOut],
 }
 

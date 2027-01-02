@@ -1,9 +1,9 @@
-import { LayoutGrid, Pause, X } from 'lucide-react'
+import { FileText, LayoutGrid, Pause, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import { areOfAnother, areOfThisOne, askAgain, isAsked, setCustomer, setPrescription, type CartLine } from '@/local/cart'
+import { areOfAnother, areOfThisOne, askAgain, isAsked, isPrescribedToAnother, setCustomer, setPrescription, type CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -32,6 +32,7 @@ import { NewProductDialog, type Central, type ToCreate } from './new-product-dia
 import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
 import { PictureDialog, pictureSlot } from './picture-dialog'
+import { PrescriptionDialog, PrescriptionRow, what as prescribed } from './prescription-dialog'
 import { QuickButtons, quickOf, quickSlot, useFolded } from './quick-buttons'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
@@ -223,13 +224,17 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     void parkNow.current(sale.nextId)
   }
   /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
-  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; /** By whom: nobody else sees who was found. */ customer?: number; create?: ToCreate & { trouble?: number }; picture?: { line: number; blob: Blob; of: string | undefined } }>()
+  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; /** By whom: nobody else sees who was found. */ customer?: number; prescription?: true; create?: ToCreate & { trouble?: number }; picture?: { line: number; blob: Blob; of: string | undefined } }>()
   /** Which picture a line has now. */
   const pictureOf = (line?: CartLine) => line && pictures?.(line.productId)?.queryKey.join(' ')
   const compared = asking?.picture && cart.lines.find(({ key }) => key === asking.picture!.line)
   if (asking && (asking.bill !== cart.id || payment || (asking.picture && pictureOf(compared) !== asking.picture.of) || (asking.customer !== undefined && (!customers || asking.customer !== around.person.id)))) setAsking(undefined)
   const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
   const askCustomer = () => { if (customers) setAsking({ bill: cart.id, since: sale.nextId, customer: around.person.id }) }
+  /** Without a server that takes one there is no button either. */
+  const mayPrescribe = result.takesPrescriptions && result.isSeller && cart.lines.length > 0
+  const askPrescription = () => { if (mayPrescribe && !payment) setAsking({ bill: cart.id, since: sale.nextId, prescription: true }) }
+  const openPrescription = () => { if (!isCovered()) askPrescription() }
   function chooseCustomer(its: Chosen | null, isBuyer: boolean) {
     const who = isBuyer ? 'ผู้ซื้อ' : 'ลูกค้า'
     // No name: it is beside the cart, and there only for whoever may see it.
@@ -343,9 +348,12 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const coverage = useMemo(() => coverageIn(result), [result])
   const total = cart.lines.length ? priced?.totalSatang : 0
   // Over the search: beside the total they would take a line of the bill on a narrow page (POS-02/S145), and the button to pay stays where it is.
-  const parking = canPark && <>
+  const parking = <>
+    {mayPrescribe && <Button size="sm" variant="outline" busy={!!payment} onMouseDown={(event) => event.preventDefault()} onClick={() => { takeTyped(); openPrescription() }}><FileText className="size-4" />{cart.prescription ? 'มีใบสั่ง' : 'ใบสั่งยา'}</Button>}
+    {canPark && <>
     {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
     {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
+    </>}
   </>
   const quick = useMemo(() => { const shown = new Set(shownOf(around.products).map(({ id }) => id)); return quickOf(set.products).filter((id) => !around.products.has(id) || shown.has(id)) }, [set.products, around.products])
   const [isFolded, fold] = useFolded()
@@ -386,7 +394,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && customers && isCustomerLost && !cart.customer && !cart.buyerCustomer && result.isSeller && <Notice kind="warn" title="ให้เลือกลูกค้าใหม่" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.seeLostCustomer() }}>รับทราบ</Button>}>ลูกค้าที่เลือกไว้กับบิลนี้ไม่ได้เก็บในเครื่อง</Notice>}
-        {!payment && cart.isPrescriptionGone && result.isSeller && <Notice kind="warn" title="ใบสั่งยาที่กรอกไว้หายแล้ว" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run('ใบสั่งยา', (its, now) => setPrescription(its, now, null)) }}>รับทราบ</Button>}>ถ้าบิลนี้ขายตามใบสั่งยา ให้กรอกใหม่</Notice>}
+        {!payment && cart.isPrescriptionGone && result.isSeller && <Notice kind="warn" title="ใบสั่งยาที่กรอกไว้หายแล้ว" actions={<>{mayPrescribe && <Button size="sm" variant="outline" onClick={openPrescription}>กรอกใหม่</Button>}<Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run(prescribed, (its, now) => setPrescription(its, now, null)) }}>รับทราบ</Button></>}>ถ้าบิลนี้ขายตามใบสั่งยา ให้กรอกใหม่</Notice>}
+        {!payment && isPrescribedToAnother(cart) && mayPrescribe && <Notice kind="warn" title="ชื่อผู้ป่วยในใบสั่งไม่ตรงกับผู้รับยาของบิล" actions={<Button size="sm" variant="outline" onClick={openPrescription}>ดูใบสั่ง</Button>}>ดูว่าเป็นใบสั่งของคนที่รับยาครั้งนี้</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         {!payment && areOfAnother(cart) && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<>{cart.receiver && <Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run('คำตอบซักประวัติ', areOfThisOne) }}>เป็นคำตอบของคนนี้แล้ว</Button>}<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button></>} />}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
@@ -397,6 +406,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         <div className={beside}>
           <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={customers && (() => { if (!isCovered()) askCustomer() })} />
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
+          {cart.prescription && mayPrescribe && <PrescriptionRow sale={sale} isPaying={!!payment} onOpen={openPrescription} />}
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
           {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current} />}
           {cart.lines.length > 0 && <FoundLine result={result} hasDrugs={!!coverage} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
@@ -419,12 +429,13 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} checkPin={props.checkPin} staters={props.pins?.classify} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
       {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PictureDialog>}
       {asking?.customer !== undefined && customers && <CustomerDialog sale={sale} customers={customers} onChoose={chooseCustomer} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CustomerDialog>}
-      {asking && !asking.labels && !asking.create && !asking.picture && asking.customer === undefined && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking?.prescription && <PrescriptionDialog sale={sale} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PrescriptionDialog>}
+      {asking && !asking.labels && !asking.create && !asking.picture && !asking.prescription && asking.customer === undefined && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} seesCustomers={!!customers} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} noDuty={noDuty} taken={takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
-          onAsk={() => { setChecking(null); askHistory(true) }} onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
+          onAsk={() => { setChecking(null); askHistory(true) }} onPrescription={() => { setChecking(null); askPrescription() }} onCover={(more) => sale.run(prescribed, (its, now) => setPrescription(its, now, its.prescription, [...its.prescription?.keys ?? [], ...more]))} onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
     </div>

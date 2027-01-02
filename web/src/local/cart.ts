@@ -163,6 +163,8 @@ const takerIn = (cart: Cart): Person => ({ key: cart.customer?.key ?? null, name
 const buyerIn = (cart: Cart): Person => ({ key: cart.buyerCustomer?.key ?? null, name: cart.buyer?.trim() || null, isForAnother: false })
 /** A name may get its file later, and whoever had no name may get one (POS-04/S12), but not by going to the place of the other one. Nobody else is the same one. */
 const isOf = (was: Cart['askedOf'], now: Person) => was !== null && was !== 'several' && (was.key !== null ? was.key === now.key : was.isForAnother === now.isForAnother && (was.name === null || (now.name !== null && nameKey(was.name) === nameKey(now.name))))
+/** The prescription names another one than who takes the drug. A name that nobody knows is no other one. */
+export const isPrescribedToAnother = ({ prescription, receiver }: Cart) => !!prescription?.patientName && !!receiver?.trim() && nameKey(prescription.patientName) !== nameKey(receiver)
 /** Some of the answers were not given of who takes the drug now. */
 export const areOfAnother = (cart: Cart) => isAsked(cart) && cart.askedOf !== null && !isOf(cart.askedOf, takerIn(cart))
 /** Whoever takes the drug while an answer changes is who it is of. With the first name or file that somebody gets, they are nobody else any more. */
@@ -227,9 +229,9 @@ export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAno
     return did({ ...next, receiver: next.customer?.name ?? (receiver === now.receiver ? next.receiver : receiver), buyer: next.buyerCustomer?.name ?? (buyer === now.buyer ? next.buyer : buyer) })
   })
 }
-/** For somebody else. What is in the bill stays, and nothing went that the screen would have to say (areAnswersCleared). */
+/** For somebody else. What is in the bill stays, and no answer went that the screen would have to say (areAnswersCleared). A prescription did: nobody pressed for that. */
 export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null = null) => byTheSeller(cart, around, (now) => did({
-  ...now, ...notAsked, isForAnother,
+  ...now, ...notAsked, ...noPrescription(now), isForAnother,
   // Whoever it is said for just now stays.
   ...(isForAnother && now.buyer && { buyerCustomer: now.buyerCustomer, buyer: now.buyer, ownAnswers: now.ownAnswers }), ...(isForAnother === false && now.customer && { customer: now.customer, receiver: now.receiver }),
 }))
@@ -247,7 +249,7 @@ export function setCustomer(cart: Cart, around: Around, its: { key: string | nul
     if (isBuyer) return did({ ...now, buyer: name, buyerCustomer: file })
     const isSame = now.customer ? now.customer.key === file?.key : !!its || !now.receiver
     const buys = now.isForAnother && { isForAnother: true, buyer: now.buyer, buyerCustomer: now.buyerCustomer, ownAnswers: now.ownAnswers }
-    return did({ ...now, ...(!isSame && notAsked), ...buys, customer: file, receiver: name })
+    return did({ ...now, ...(!isSame && { ...notAsked, ...noPrescription(now) }), ...buys, customer: file, receiver: name })
   })
 }
 /** The only way in. its: as prescription.ts sealed it for this bill just now, or the one of the cart. keys: of the lines that it is for, which may change without another seal. null: there is none, and somebody knows. */

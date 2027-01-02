@@ -56,9 +56,15 @@ export async function sealed(billId: string, typed: PrescriptionSaid): Promise<S
   return its
 }
 
-/** Whether it may be for this product. One of a profession that the server cannot read is for nothing but what gate 5 stops and says why (isSpecial in the rules), so no bill that has it can be paid. */
-export const mayBeFor = ({ prescriberProfession: of }: PrescriptionSaid, { legalClass, needsPharmacist, namedLikeDrug }: ProductToSell) =>
-  of === null || ['physician', 'dentist', 'veterinarian'].includes(of) || (legalClass === 'special' && needsPharmacist === false && namedLikeDrug === false)
+/** As isSpecial in the rules, for which gate 5 stops. */
+export const needsPrescription = ({ legalClass, needsPharmacist, namedLikeDrug }: ProductToSell) => legalClass === 'special' && needsPharmacist === false && namedLikeDrug === false
+/** Whether both say the same, whatever their seals. */
+export const saysSame = (one: PrescriptionSaid, two: PrescriptionSaid) => names.every((name) => one[name] === two[name])
+/** What was known before is so still, and there may be more: the same paper, filled in further. */
+export const isSamePaper = (was: PrescriptionSaid, now: PrescriptionSaid) => names.every((name) => was[name] === null || was[name] === now[name])
+/** Whether it may be for this product. One of a profession that the server cannot read is for nothing but what gate 5 stops and says why, so no bill that has it can be paid. */
+export const mayBeFor = ({ prescriberProfession: of }: PrescriptionSaid, product: ProductToSell) =>
+  of === null || ['physician', 'dentist', 'veterinarian'].includes(of) || needsPrescription(product)
 /** What the rules get of it: nothing that anybody typed, but for the code of the profession. */
 export function forRules(its: PrescriptionOfCart): OfPrescription {
   const is: Record<PrescriptionField, unknown> = { ...its, patientAge: its.patientYears ?? its.patientMonths }
