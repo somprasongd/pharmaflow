@@ -6,7 +6,7 @@ import { countOf, inTime, loaded, plainText, problemOf, resultOf, withDigits } f
 import { Button } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { EditForm, type Draft } from '@/ui/edit-form'
-import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
+import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { paperNames, professions } from '@/ui/prescription-words'
@@ -107,6 +107,13 @@ async function doubt(draft: Draft<Name>, paper: Paper) {
   return long.length ? { kind: 'warn' as const, title: 'มีเลขยาวที่อาจมาจากเครื่องยิง Barcode', lines: [`ดูว่าตรงกับใบสั่ง: ${long.map((name) => names[name]).join(' · ')}`], confirm: 'บันทึกตามที่พิมพ์' } : undefined
 }
 
+/** What was filled in before the one that the bill was sold with came, until somebody saves again. */
+function Differs({ paper }: { paper: Paper }) {
+  const was = wordsOf(paper.fills.at(-1)?.fields ?? nothing)
+  const lines = wordsOf(paper.sold).flatMap(([name, value], i) => { const old = was[i]?.[1]; return value === UNKNOWN || old === UNKNOWN || old === value ? [] : [`${name}: เคยเติมว่า ${old} ใบที่มาเป็น ${value}`] })
+  return lines.length > 0 && <Notice kind="warn" quiet title="ที่เคยเติมต่างจากใบสั่งที่มากับบิล ใช้ตามใบที่มา">{lines.map((line) => <p key={line}>{line}</p>)}</Notice>
+}
+
 type OpenedProps = Omit<Props, 'paper'> & { mayFill: boolean; onTold: (text: string) => void; onBarred: () => void }
 
 /** Nothing of it is kept anywhere: it goes with this. */
@@ -116,12 +123,27 @@ function Opened({ billId, no, glance, lines, mayFill, onChanged, onTold, onBarre
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false,
   })
   const [editing, setEditing] = useState<Paper>()
+  /** What was sent and got no answer, and after how many fills. */
+  const lost = useRef<{ n: number; fields: Fields }>(undefined)
+  const [isKept, setKept] = useState(false)
   const isBarred = problemOf(error).code === 'forbidden'
   useEffect(() => { if (isBarred) onBarred() }, [isBarred, onBarred])
+  async function look() {
+    const now = await again()
+    if (!now.isSuccess) return undefined
+    const [{ fills }, its] = [now.data, lost.current]
+    const at = its ? fills.findIndex(({ fields }, i) => i >= its.n && `${wordsOf(fields)}` === `${wordsOf(its.fields)}`) : -1
+    setKept(at >= 0 && at < fills.length - 1)
+    lost.current = undefined
+    return now.data
+  }
   const again = () => { onChanged(); return refetch() }
   async function send(draft: Draft<Name>, seen: Paper) {
+    setKept(false)
+    lost.current = { n: seen.fills.length, fields: fieldsOf(Object.fromEntries(Object.entries(draft).map(([name, typed]) => [name, asKept(name as Name, typed)])) as Draft<Name>, seen) }
     const answer = await fillBillPrescription(billId, { fillsSeen: seen.fills.length, fields: fieldsOf(draft, seen) }, { signal: inTime() })
-    const { problem } = resultOf(answer)
+    const { isUnsure, problem } = resultOf(answer)
+    if (!isUnsure) lost.current = undefined
     if (problem.code === 'forbidden') onBarred()
     // What the form calls it when the server has something else by now.
     return problem.code === 'prescription_filled' || problem.code === 'prescription_has_it' ? { status: answer.status, data: { ...problem, code: 'changed' } } : answer
@@ -137,6 +159,7 @@ function Opened({ billId, no, glance, lines, mayFill, onChanged, onTold, onBarre
       {error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดใบสั่งยาไม่ได้</Notice>}
       {shown && sold && <>
         {shown.isVoid && <Notice kind="warn" quiet title="บิลนี้ยกเลิกทั้งใบแล้ว" />}
+        <Differs paper={shown} />
         <p>{shown.lines.length ? `ครอบ ${shown.lines.map((n) => goodsOf(lines)(n).name).join(' · ')}` : `${UNKNOWN}ว่าครอบรายการใด`}</p>
         <List rows={wordsOf(shown.fields).map(([name, value], i) => [name, value !== UNKNOWN && sold[i]?.[1] === UNKNOWN ? `${value} · เติมหลังขาย` : value])} />
         {shown.fills.length > 0 && <><h4 className="font-semibold">การเติมหลังขาย</h4><ul className="flex list-disc flex-col gap-2 pl-5">{shown.fills.map(({ staffId, staffName, deviceName, at, fields }, i) => {
@@ -147,16 +170,16 @@ function Opened({ billId, no, glance, lines, mayFill, onChanged, onTold, onBarre
       </>}
       {editing && mayFill && (
         <EditForm title={`เติมใบสั่งยา ${no}`} confirm="บันทึก" names={names} seen={editing} valuesOf={valuesOf} asKept={asKept} check={(draft) => problemsOf(draft, data ?? editing)} doubt={doubt} send={send}
-          look={async () => { const now = await again(); return now.isSuccess ? now.data : undefined }}
+          look={look}
           onDone={() => { setEditing(undefined); onTold('บันทึกที่เติมแล้ว'); void again() }} onCancel={(isOld) => { setEditing(undefined); if (isOld) void again() }}>
-          {(draft, put, errorOf) => <Blanks paper={data ?? editing} draft={draft} put={put} errorOf={errorOf} />}
+          {(draft, put, errorOf) => <Blanks paper={data ?? editing} isKept={isKept} draft={draft} put={put} errorOf={errorOf} />}
         </EditForm>
       )}
     </>
   )
 }
 
-function Blanks({ paper, draft, put, errorOf }: { paper: Paper; draft: Draft<Name>; put: (part: Partial<Draft<Name>>) => void; errorOf: (name: Name) => string | undefined }) {
+function Blanks({ paper, isKept, draft, put, errorOf }: { paper: Paper; /** What got no answer was saved, and somebody changed it since. */ isKept: boolean; draft: Draft<Name>; put: (part: Partial<Draft<Name>>) => void; errorOf: (name: Name) => string | undefined }) {
   const isTyped = Object.entries(valuesOf(paper)).some(([name, value]) => draft[name as Name] !== value)
   // The page itself is closed or loaded again.
   useEffect(() => {
@@ -170,10 +193,12 @@ function Blanks({ paper, draft, put, errorOf }: { paper: Paper; draft: Draft<Nam
   return (
     <>
       <p className="text-sm text-muted-foreground">กรอกตามใบสั่งตัวจริง ไม่รู้เว้นว่างไว้ · โปรแกรมเก็บชื่อคุณ เวลา และค่าเดิมไว้ทุกครั้ง</p>
+      {isKept && <Notice kind="warn" title="ที่คุณส่งครั้งก่อนบันทึกแล้ว แต่มีคนแก้ต่อจากนั้น" />}
+      <Differs paper={paper} />
       {came.length > 0 && <><p className="text-sm">ช่องเหล่านี้มากับบิล แก้ไม่ได้ เพราะเป็นหลักฐานของตอนขาย</p><List rows={came} /></>}
       <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
         {field('prescriberName')}
-        {!cameWith(paper, 'prescriberProfession') && <RadioField label={names.prescriberProfession} hint="วิชาชีพอื่นโปรแกรมยังไม่เก็บ" options={[...professions.map(([, word]): [string, string] => [word, word]), ['', UNKNOWN]]} value={draft.prescriberProfession} error={errorOf('prescriberProfession')} onChange={(to) => put({ prescriberProfession: to })} />}
+        {!cameWith(paper, 'prescriberProfession') && <SelectField label={names.prescriberProfession} hint="วิชาชีพอื่นโปรแกรมยังไม่เก็บ" options={[['', UNKNOWN], ...professions.map(([, word]): [string, string] => [word, word])]} value={draft.prescriberProfession} error={errorOf('prescriberProfession')} onChange={(to) => put({ prescriberProfession: to })} />}
         {field('prescriptionNo')}
         {!cameWith(paper, 'hasNoNumber') && <CheckboxField label={names.hasNoNumber} hint="เลือกเมื่อดูใบสั่งตัวจริงแล้ว" checked={!!draft.hasNoNumber} error={errorOf('hasNoNumber')} onChange={(is) => put({ hasNoNumber: is ? 'ใช่' : '' })} />}
         {field('patientName')}
