@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import { areOfAnother, areOfThisOne, askAgain, isAsked, setCustomer, type CartLine } from '@/local/cart'
+import { areOfAnother, areOfThisOne, askAgain, isAsked, setCustomer, setPrescription, type CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -386,6 +386,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && customers && isCustomerLost && !cart.customer && !cart.buyerCustomer && result.isSeller && <Notice kind="warn" title="ให้เลือกลูกค้าใหม่" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.seeLostCustomer() }}>รับทราบ</Button>}>ลูกค้าที่เลือกไว้กับบิลนี้ไม่ได้เก็บในเครื่อง</Notice>}
+        {!payment && cart.isPrescriptionGone && result.isSeller && <Notice kind="warn" title="ใบสั่งยาที่กรอกไว้หายแล้ว" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run('ใบสั่งยา', (its, now) => setPrescription(its, now, null)) }}>รับทราบ</Button>}>ถ้าบิลนี้ขายตามใบสั่งยา ให้กรอกใหม่</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         {!payment && areOfAnother(cart) && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<>{cart.receiver && <Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run('คำตอบซักประวัติ', areOfThisOne) }}>เป็นคำตอบของคนนี้แล้ว</Button>}<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button></>} />}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
