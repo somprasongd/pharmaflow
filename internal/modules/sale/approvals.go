@@ -52,7 +52,8 @@ type approved struct {
 	Lines     []approvedLine `json:"lines"`
 	Discount  *Discount      `json:"discount"`
 	Total     *int64         `json:"total"`
-	Seal      string         `json:"seal,omitzero"` // as in Prescribed. Empty: the bill had no prescription then, or the device cannot say
+
+	Prescribed *Prescribed `json:"prescribed,omitzero"` // as in the bill, of the lines here. Nil: it had no prescription then, or the device cannot say
 }
 
 type approvedLine struct {
@@ -109,7 +110,10 @@ func areGates(gates []int) bool {
 
 // read gives what was approved. Not right: some of it cannot be read, or is more than there can be.
 func (a Approval) read() (of approved, isRight bool) {
-	isRight = a.Staff != nil && idOf(a.Event).Valid && areGates(a.Gates) && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && areGates(of.Gates) && (of.Seal == "" || hex64.MatchString(of.Seal))
+	isRight = a.Staff != nil && idOf(a.Event).Valid && areGates(a.Gates) && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && areGates(of.Gates)
+	if p := of.Prescribed; p != nil {
+		isRight = isRight && hex64.MatchString(p.Seal) && areLines(p.Lines) && int(slices.Max(p.Lines)) <= len(of.Lines)
+	}
 	return of, isRight
 }
 
@@ -265,26 +269,28 @@ func (of approved) holds(gate int, b Bill, products []*catalog.ToPrice) bool {
 		}
 		return reflect.DeepEqual([]any{of.Lines, of.Discount, of.Total}, []any{lines, b.Discount, b.Total})
 	}
-	if of.Seal != b.seal() {
+	if of.Prescribed.sealed() != b.Prescribed.sealed() {
 		return false // another prescription than somebody saw, or one that nobody did
 	}
 	type product struct {
 		id  int64
 		new string
+		// Its lines can change places, and then the prescription may be for another product than somebody saw it for.
+		isPrescribed bool
 	}
 	left := map[product]int64{} // of each product, in its base unit
-	for _, l := range of.Lines {
+	for i, l := range of.Lines {
 		its := inBase(l.Qty, l.Factor)
 		if its == nil {
 			return false // an amount that cannot be is none that somebody approved
 		}
-		left[product{l.Product, l.NewProduct}] += int64(*its)
+		left[product{l.Product, l.NewProduct, of.Prescribed.covers(i + 1)}] += int64(*its)
 	}
 	for i, l := range b.Lines {
 		if isPlain(products[i]) {
 			continue
 		}
-		its, one := inBase(l.Qty, l.Factor), product{l.Product, l.NewProduct}
+		its, one := inBase(l.Qty, l.Factor), product{l.Product, l.NewProduct, b.Prescribed.covers(i + 1)}
 		if its == nil || left[one] < int64(*its) {
 			return false
 		}

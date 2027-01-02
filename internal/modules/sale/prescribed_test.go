@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,9 +72,10 @@ func TestTheSealOfAPrescription(t *testing.T) {
 	}
 	equal(t, "POS-07/S71 the example", readPrescription(example.Prescription).seal(idOf(example.BillEvent)), readPrescribed([]json.RawMessage{example.Prescribed}).Seal)
 
+	equal(t, "POS-07/S71 the lines are not in it", madeUp(2).seal(idOf(event(1))), madeUp(1, 2).seal(idOf(event(1))))
 	seals := map[string]string{"": "nothing"}
 	for what, change := range map[string]func(*prescription){
-		"as it is": func(*prescription) {}, "a line": func(p *prescription) { p.Lines = []int32{1} }, "lines": func(p *prescription) { p.Lines = []int32{12} }, "name": func(p *prescription) { p.PatientName = nil },
+		"as it is": func(*prescription) {}, "name": func(p *prescription) { p.PatientName = nil },
 		"no name": func(p *prescription) { p.PatientName = new("") }, "years": func(p *prescription) { p.PatientYears = new(int32(4)) }, "months": func(p *prescription) { p.PatientMonths = new(int32(0)) },
 		"years for months": func(p *prescription) { p.PatientYears, p.PatientMonths = nil, p.PatientYears }, "address": func(p *prescription) { p.PatientAddress = new("x") }, "who": func(p *prescription) { p.PrescriberName = nil },
 		"profession": func(p *prescription) { p.Profession = new("dentist") }, "place": func(p *prescription) { p.Place = nil }, "number": func(p *prescription) { p.No = nil }, "salt": func(p *prescription) { p.Salt = &saltB },
@@ -157,10 +159,13 @@ func TestGate5WithAPrescription(t *testing.T) {
 	unsaid := func(n int) Bill { return with(special(n, 4), looked(6, 7, 8, 25, 26)) }
 	equal(t, "POS-07/S61 nobody is sure of the class", s.finds(t, SoldWith{}, n+4, unsaid(n+4), ""), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
 	equal(t, "POS-07/S60 and it has one", s.finds(t, SoldWith{}, n+5, madeUp(1, 2).in(unsaid(n+5), n+5), body(madeUp(1, 2))), "")
+	bare := madeUp(1, 2)
+	bare.Profession = nil
+	equal(t, "POS-07/S61 nor of who prescribed, whatever the terminal looked at", s.finds(t, SoldWith{}, n+6, bare.in(special(n+6, 4), n+6), body(bare)), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
 	s.run(t, "update catalog.product set needs_pharmacist = false, legal_class = 'dangerous' where id = 1")
-	equal(t, "POS-07/S64 of a dangerous drug", s.finds(t, SoldWith{}, n+6, madeUp(1, 2).in(special(n+6, 4), n+6), body(madeUp(1, 2))), "")
+	equal(t, "POS-07/S64 of a dangerous drug", s.finds(t, SoldWith{}, n+7, madeUp(1, 2).in(special(n+7, 4), n+7), body(madeUp(1, 2))), "")
 	equal(t, "POS-07/S66 a bill of before says nothing of it", s.rows(t, fmt.Sprintf("select (content->'prescribed' is null)::text from sale.sale where event_id = '%s'", event(5))), "true")
-	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+6))
+	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+7))
 	s.tellsNobody(t, "POS-07/S72")
 }
 
@@ -168,7 +173,7 @@ func TestWhoSawThePrescription(t *testing.T) {
 	s := setup(t)
 	s.run(t, ofSpecial+has("ING-90004"))
 	const rules = "1:drug_rules_unchecked 2:drug_rules_unchecked"
-	other := func(of *approved) { of.Seal = strings.Repeat("c", 64) }
+	other := func(of *approved) { of.Prescribed = &Prescribed{[]int32{1, 2}, strings.Repeat("c", 64)} }
 	heard := map[string]bool{}
 	for i, one := range []struct {
 		what, result string
@@ -178,10 +183,11 @@ func TestWhoSawThePrescription(t *testing.T) {
 	}{
 		{"POS-07/S67 as it was sold", "right", nil, false, ""},
 		{"POS-07/S68 another one", "right", other, false, "0:approval_other " + rules},
-		{"POS-07/S68 none", "right", func(of *approved) { of.Seal = "" }, false, "0:approval_other " + rules},
+		{"POS-07/S68 none", "right", func(of *approved) { of.Prescribed = nil }, false, "0:approval_other " + rules},
 		{"POS-07/S68 and the bill has none", "right", other, true, "0:approval_other 1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
 		{"POS-07/S61 POS-07/S70 neither has one, and no PIN goes past gate 5", "right", nil, true, "1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
-		{"POS-07/S70 what is no seal", "right", func(of *approved) { of.Seal = ofPatient }, false, "0:approval_unreadable " + rules},
+		{"POS-07/S70 what is no seal", "right", func(of *approved) { of.Prescribed = &Prescribed{[]int32{1, 2}, ofPatient} }, false, "0:approval_unreadable " + rules},
+		{"POS-07/S70 a line that it does not have", "right", func(of *approved) { of.Prescribed = &Prescribed{[]int32{1, 4}, of.Prescribed.Seal} }, false, "0:approval_unreadable " + rules},
 		{"POS-07/S69 a wrong PIN", "wrong", nil, false, "0:approval_pin_wrong"},
 		{"POS-07/S69 nobody can tell", "unknown", nil, false, "0:approval_pin_unknown"},
 		{"POS-07/S69 in a pause", "waiting", nil, false, "0:approval_in_pause"},
@@ -221,9 +227,96 @@ func TestWhoSawThePrescription(t *testing.T) {
 		equal(t, fmt.Sprint("POS-07/S68 gate ", gate), fmt.Sprint(of.holds(gate, b, products), was.holds(gate, b, products)), fmt.Sprint(true, gate == ofDiscount))
 	}
 	b.Prescribed = nil
-	if old := body(asSeen(event(1), b, 4, ofControlled)); strings.Contains(old, "seal") || !says([]byte(old), new(approved)) {
+	if old := body(asSeen(event(1), b, 4, ofControlled)); strings.Contains(old, "prescribed") || !says([]byte(old), new(approved)) {
 		t.Errorf("POS-07/S70 it says more than before, or cannot be read: %s", old)
 	}
+}
+
+func TestAPharmacistSawWhatThePrescriptionIsFor(t *testing.T) {
+	household, no := "household", false
+	plain := &catalog.ToPrice{Kind: &household, HasIngredient: &no}
+	// of reads "sA*C": soap, A with the prescription and C without.
+	of := func(text string) (b Bill, products []*catalog.ToPrice) {
+		b.Prescribed = &Prescribed{Seal: saltA}
+		for _, one := range text {
+			if one == '*' {
+				b.Prescribed.Lines = append(b.Prescribed.Lines, int32(len(b.Lines))) // #nosec G115 -- a few
+				continue
+			}
+			products = append(products, nil) // nobody knows what it was, so it counts as a drug
+			if b.Lines = append(b.Lines, pieces(int64(one), 1)); one == 's' {
+				products[len(products)-1] = plain
+			}
+		}
+		return b, products
+	}
+	for _, one := range []struct{ approved, holds, not string }{
+		{"A*", "A* sA* A*s s*A*", "C* CA* A*C C*A* A*C* A*A* AA*"},
+		{"sA*", "A* sA* A*s", "s*A C*"},
+		{"A*s", "A* sA*", "A*C"},
+		{"s*A*", "A* A*s", "s*A"},
+		{"A*C", "A* CA* A*C sA*", "C* C*A A*C* C*A*"},
+		{"CA*", "A* A*C", "C* C*A AC*"},
+		{"A*C*", "A* C* C*A*", "A*C CA* AC*"},
+		{"A*A", "A* AA*", "A*A* A*AA"},
+		{"AA*", "A* A*A", "A*A* AAA*"},
+	} {
+		was, _ := of(one.approved)
+		for _, sent := range strings.Fields(one.holds + " | " + one.not) {
+			b, products := of(strings.Trim(sent, "|"))
+			if its := asSeen(event(1), was, 4, ofControlled); sent != "|" && its.holds(ofControlled, b, products) != slices.Contains(strings.Fields(one.holds), sent) {
+				t.Errorf("POS-07/S68 BIL-01/S174 approved %s, sold %s: wrong", one.approved, sent)
+			}
+		}
+	}
+
+	s := setup(t)
+	s.run(t, ofSpecial+has("ING-90004")+`; insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, legal_class, needs_pharmacist, has_ingredient, updated_at) values (1, 'Made-up C', 'drug', 1, '2026-01-01Z', 'special', false, true, '2026-01-01Z');
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 3, 'เม็ด', 1, true)`)
+	a, c, soap := pieces(1, 1), pieces(3, 1), soaps(1, 1000)
+	c.Unit = 4
+	sells := func(n int, line int32, lines ...Line) Bill {
+		return madeUp(line).in(with(bill(n, lines...), func(b *Bill) { b.SoldAt, b.Seller = june, new(int64(3)); looked(claimable...)(b) }), n)
+	}
+	for i, one := range []struct {
+		what      string
+		was, sold Bill
+		line      int32
+		want      string
+	}{
+		{"POS-07/S68 the soap above it is gone", sells(1, 2, soap, a), sells(1, 1, a), 1, ""},
+		{"POS-07/S68 the drug above is gone, and the line stayed", sells(2, 1, a, c), sells(2, 1, c), 1, "0:approval_other 1:drug_rules_unchecked"},
+		{"POS-07/S68 they changed places, and the line stayed", sells(3, 1, a, c), sells(3, 1, c, a), 1, "0:approval_other 1:drug_rules_unchecked 2:drug_rules_unchecked 2:no_prescription"},
+		{"POS-07/S68 the soap is gone, and the drug is merged into another", sells(4, 2, soap, c), sells(4, 1, c), 1, ""},
+	} {
+		n := i + 1
+		if n == 4 {
+			s.run(t, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 3, 1, 1, 1, 1)")
+		}
+		its := asSeen(event(n), one.was, 4, ofControlled)
+		s.entered(t, n, 4, june, "right", false, body(its))
+		one.sold.Approvals = its.with(n)
+		equal(t, one.what, s.finds(t, SoldWith{}, n, one.sold, body(madeUp(one.line))), one.want)
+	}
+}
+
+func TestAPrescriptionThatIsNotKeptIsNone(t *testing.T) {
+	s := setup(t)
+	s.run(t, ofSpecial+has("ING-90004"))
+	for n := range mostPrescriptions {
+		p := madeUp(1, 2)
+		p.No = new(fmt.Sprint(paperNo, n))
+		s.send(t, 1, event(1), "1", `{"prescription":`+body(p)+`}`)
+	}
+	p := madeUp(1, 2)
+	equal(t, "POS-07/S57 POS-07/S63 there are too many", s.finds(t, SoldWith{}, 1, p.in(special(1, 4), 1), body(p)), "0:prescription_other 1:drug_rules_unchecked 2:drug_rules_unchecked")
+	equal(t, "POS-07/S57 and what is kept", s.rows(t, "select concat_ws(' ', count(*) filter (where is_readable), count(*) filter (where not is_readable)) from sale.sale_prescription"), "10 1")
+	p.No = new(fmt.Sprint(paperNo, 3))
+	for n := range mostPrescriptions {
+		p.Place = new(fmt.Sprint(atWork, n))
+		s.send(t, 1, event(2), "2", `{"prescription":`+body(p)+`}`)
+	}
+	equal(t, "POS-07/S60 one of those that are", s.finds(t, SoldWith{}, 2, p.in(special(2, 4), 2), body(p)), "")
 }
 
 func TestThePrescriptionCanBeProvenLater(t *testing.T) {

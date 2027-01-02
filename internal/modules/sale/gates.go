@@ -126,7 +126,7 @@ func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []cat
 			if paper.has(gate, line+1) {
 				return false
 			}
-			if !isTold {
+			if !isTold || gate == 5 && paper.isBare {
 				return true
 			}
 			its := b.Checked.Lines[line]

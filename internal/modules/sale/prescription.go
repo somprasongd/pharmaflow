@@ -156,29 +156,39 @@ func readPrescription(said json.RawMessage) *prescription {
 	return &p
 }
 
+// hash is what tells p from the others of its bill.
+func (p prescription) hash() []byte {
+	content, _ := json.Marshal(p) // of numbers and texts, which cannot fail
+	sum := sha256.Sum256(content)
+	return sum[:]
+}
+
+// canKeep gives what is left of p when its bill has too many already: one that nobody can read. No gate may go by what cannot be shown later. The caller holds the lock of the device.
+func canKeep(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *prescription) (*prescription, error) {
+	if p == nil {
+		return nil, nil
+	}
+	isFull, err := saledb.New(tx).IsFullOfPrescriptions(ctx, saledb.IsFullOfPrescriptionsParams{Most: mostPrescriptions, ContentHash: p.hash(), Shop: tx.Actor().Shop, Bill: event})
+	if isFull {
+		p = &prescription{}
+	}
+	return p, err
+}
+
 // keepPrescription writes what came with a bill, or with what is none yet. The caller holds the lock of the device. seller is as the bill says, and nobody when that is one of others.
 func keepPrescription(ctx context.Context, tx *db.Tx, event pgtype.UUID, p *prescription, seller *int64, others []int64, isNew bool) error {
 	if p == nil || !event.Valid { // without an event nobody could find it, and no device of ours sends that
 		return nil
 	}
-	hash := func() []byte {
-		content, _ := json.Marshal(p) // of numbers and texts, which cannot fail
-		sum := sha256.Sum256(content)
-		return sum[:]
-	}
-	q, shop := saledb.New(tx), tx.Actor().Shop
-	isFull, err := q.IsFullOfPrescriptions(ctx, saledb.IsFullOfPrescriptionsParams{Most: mostPrescriptions, ContentHash: hash(), Shop: shop, Bill: event})
+	p, err := canKeep(ctx, tx, event, p)
 	if err != nil {
 		return err
-	}
-	if isFull {
-		p = &prescription{}
 	}
 	if seller != nil && slices.Contains(others, *seller) {
 		seller = nil
 	}
-	return q.AddPrescription(ctx, saledb.AddPrescriptionParams{
-		Bill: event, Staff: seller, ContentHash: hash(), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
-		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, IsNew: isNew, Shop: shop,
+	return saledb.New(tx).AddPrescription(ctx, saledb.AddPrescriptionParams{
+		Bill: event, Staff: seller, ContentHash: p.hash(), Lines: p.Lines, PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress,
+		PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No, SealSalt: p.Salt, IsNew: isNew, Shop: tx.Actor().Shop,
 	})
 }

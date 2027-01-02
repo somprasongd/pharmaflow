@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -23,7 +22,7 @@ import (
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // seal is that of p in the bill with this event. Each part has its length before it, so that no letter can go from one to the next, and what is not known
-// has the largest length there is. What goes in is what sale.sale_prescription keeps.
+// has the largest length there is. What goes in is what sale.sale_prescription keeps, but for the lines: their numbers change with the bill, which says them itself.
 func (p prescription) seal(event pgtype.UUID) string {
 	hash := sha256.New()
 	add := func(part *string) {
@@ -40,7 +39,7 @@ func (p prescription) seal(event pgtype.UUID) string {
 		}
 		return new(fmt.Sprint(*n))
 	}
-	for _, part := range []*string{p.Salt, new(event.String()), new("prescription"), new(strings.Trim(strings.ReplaceAll(fmt.Sprint(p.Lines), " ", ","), "[]")),
+	for _, part := range []*string{p.Salt, new(event.String()), new("prescription"),
 		p.PatientName, number(p.PatientYears), number(p.PatientMonths), p.PatientAddress, p.PrescriberName, p.Profession, p.Place, p.No} {
 		add(part)
 	}
@@ -61,20 +60,26 @@ func areLines(lines []int32) bool {
 	return len(sorted) > 0 && len(sorted) <= mostParts && sorted[0] > 0 && len(slices.Compact(sorted)) == len(lines)
 }
 
-// seal is that of the prescription that the bill says it was sold with. Empty: it says none, or nobody can read it.
-func (b Bill) seal() string {
-	if b.Prescribed == nil {
+// sealed is the seal that p says. Empty: it says none, or nobody can read it.
+func (p *Prescribed) sealed() string {
+	if p == nil {
 		return ""
 	}
-	return b.Prescribed.Seal
+	return p.Seal
+}
+
+// covers says whether p is for a line, from 1.
+func (p *Prescribed) covers(line int) bool {
+	return p != nil && slices.Contains(p.Lines, int32(line)) // #nosec G115 -- a bill has at most mostParts, and so has what somebody approved of one
 }
 
 // paper is what the gates go by.
 type paper struct {
-	why    string  // of the whole bill: PrescriptionMissing, PrescriptionOther or nothing
-	lines  []int32 // of which NoPrescription would be wrong or said twice: there is a prescription, or why says what became of it
-	isGood bool    // the lines have one that came, is of this bill and says who prescribed
-	isSeen bool    // and a pharmacist saw that one: see seenBy
+	why    string      // of the whole bill: PrescriptionMissing, PrescriptionOther or nothing
+	of     *Prescribed // the lines of which NoPrescription would be wrong or said twice: there is a prescription, or why says what became of it
+	isGood bool        // the lines have one that came, is of this bill and says who prescribed
+	isBare bool        // one came, and does not say who prescribed: whatever the terminal says that it looked at
+	isSeen bool        // and a pharmacist saw that one: see seenBy
 }
 
 // ofPaper compares both. Nothing of it hangs on what the products are or on when the bill was sold, so it holds for every bill.
@@ -85,15 +90,15 @@ func ofPaper(b Bill, event pgtype.UUID, p *prescription) (of paper) {
 		}
 		return of
 	}
-	of.lines = b.Prescribed.Lines
-	lines := slices.Sorted(slices.Values(of.lines))
+	of.of = b.Prescribed
+	lines := slices.Sorted(slices.Values(b.Prescribed.Lines))
 	switch {
 	case p == nil && len(lines) > 0:
 		of.why = PrescriptionMissing
 	case p == nil || len(lines) == 0 || !slices.Equal(lines, p.Lines) || int(lines[len(lines)-1]) > len(b.Lines) || p.Salt == nil || p.seal(event) != b.Prescribed.Seal:
 		of.why = PrescriptionOther
 	case p.PrescriberName == nil || p.Profession == nil: // then it is none (docs/design/02-flows-rules.md section 1)
-		of.lines = nil
+		of.of, of.isBare = nil, true
 	default:
 		of.isGood = true
 	}
@@ -111,5 +116,5 @@ func (of paper) seenBy(b Bill, event pgtype.UUID, seller org.Was, products []*ca
 
 // has: nothing is left to look at of the gate in a line, from 1.
 func (of paper) has(gate, line int) bool {
-	return (gate == 5 || gate == 10 && of.isSeen) && slices.Contains(of.lines, int32(line)) // #nosec G115 -- a bill has at most mostParts
+	return (gate == 5 || gate == 10 && of.isSeen) && of.of.covers(line)
 }
