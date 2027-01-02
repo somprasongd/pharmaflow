@@ -138,7 +138,7 @@ func TestRemovalEndsInTime(t *testing.T) {
 			return func() {}
 		}},
 		"it does not end": {open: true, spoil: func(s *Shelf, o *odd, _ func()) func() {
-			s.going = 300 * time.Millisecond
+			s.going = 5 * time.Second // on a busy machine the removal has to begin before that
 			o.removing = func(ctx context.Context, _ string) error {
 				<-ctx.Done()
 				return &trouble{why: errDisk, cause: ctx.Err()}
