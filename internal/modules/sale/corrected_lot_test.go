@@ -56,10 +56,10 @@ func lotsSaid(l saleapi.BillLine) string {
 func TestWhatACorrectedLotWasWhenItWasTaken(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 2, 50, nil, nil)
-	sells := func(no, at int) {
-		b := bill(no, soaps(1, 1000))
+	sells := func(no byte, at int) {
+		b := bill(int(no), soaps(1, 1000))
 		b.SoldAt = hour(1).Format(time.RFC3339) // all of them by the device, as without the server
-		s.record(t, till, byte(no), b)
+		s.record(t, till, no, b)
 		s.tookAt(t, hour(at))
 	}
 	says := func(what string, bill int64, want string) {
