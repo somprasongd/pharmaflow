@@ -31,7 +31,7 @@ const whoIs = (one: AlikeCustomer) => `“${one.name}” ${phoneOf(one)}${one.fo
 const idOf = ({ by, phoneEnd, customers }: AlikeGroup) => JSON.stringify([by, phoneEnd, customers.map(({ key, version, foundAs }) => [key, version, foundAs]).toSorted()])
 
 /** For who may not do this any more, and may have sent something just before. */
-export const mayBeSaved = 'ถ้าเพิ่งกดตอบ ถอนคำตอบ หรือรวมไป ไม่ทราบว่าบันทึกแล้วหรือยัง ให้เภสัชกรดูในรายการ'
+export const mayBeSaved = 'ถ้าเพิ่งกดตอบ ถอนคำตอบ หรือรวมไป ไม่ทราบว่าบันทึกแล้วหรือยัง ให้เภสัชกรดูในรายการหรือที่แฟ้มลูกค้า'
 
 /** Only for who may see customers and is a pharmacist. onBarred: they may not see customers any more. */
 export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
@@ -80,9 +80,10 @@ export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
       <OnlyTheSame />
       <div ref={place} role="status" tabIndex={-1} className="flex flex-col gap-2 rounded-md">
         {told && (told.kind === 'done' ? <p className="wrap-anywhere"><span className="font-semibold">{told.title}</span> {told.text}</p> : <Notice quiet kind={told.kind} title={told.title}>{told.text}</Notice>)}
-        {told?.added && <div {...guard}><Button variant="outline" size="sm" onClick={() => { keepFocus(); opener.current = document.activeElement; setWithdrawing(told.added) }}>ถอนคำตอบครั้งนี้</Button></div>}
         <p className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังโหลดค่าตอนนี้…' : 'กำลังโหลด…') : groups && !error && `แสดง ${groups.length} กลุ่ม ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
       </div>
+      {/* Not in there: a dialog that closes would give the focus to the button, and not to what came of the press. */}
+      {told?.added && <div {...guard}><Button variant="outline" size="sm" onClick={() => { keepFocus(); opener.current = document.activeElement; setWithdrawing(told.added) }}>ถอนคำตอบครั้งนี้</Button></div>}
       {error && (
         <Notice kind={groups ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>
           {isFetchNextPageError ? 'ยังมีกลุ่มอีก แต่โหลดต่อไม่ได้' : groups ? 'ที่เห็นอาจเป็นค่าเก่า' : 'จึงไม่ทราบว่ามีแฟ้มที่อาจเป็นคนเดียวกันหรือไม่'}
