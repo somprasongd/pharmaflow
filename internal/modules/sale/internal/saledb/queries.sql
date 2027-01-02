@@ -712,6 +712,15 @@ select sqlc.arg(bill), sqlc.narg(staff), sqlc.narg(lines)::integer[] is not null
     or exists (select from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) and p.is_readable)
 on conflict do nothing;
 
+-- name: PrescribedBill :one
+-- only_of: as in ListBills. All of content, as PostgreSQL reads nothing of one with \u0000 in it.
+select s.event_id, s.content, exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.sale_id = s.id and r.is_void) as is_void
+from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+
+-- name: PrescriptionsOf :many
+-- All that came for a bill, by the number that its device gave it. It names people: only for sheetOf.
+select p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) order by p.id;
+
 -- name: AddBillCustomer :exec
 insert into sale.sale_customer (sale_id, role, customer_key) values (sqlc.arg(sale), sqlc.arg(role), sqlc.arg(key));
 

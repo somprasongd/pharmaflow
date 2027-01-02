@@ -90,11 +90,10 @@ func ofPaper(b Bill, event pgtype.UUID, p *prescription) (of paper) {
 		return of
 	}
 	of.of = b.Prescribed
-	lines := slices.Sorted(slices.Values(b.Prescribed.Lines))
 	switch {
-	case p == nil && len(lines) > 0:
+	case p == nil && len(b.Prescribed.Lines) > 0:
 		of.why = PrescriptionMissing
-	case p == nil || len(lines) == 0 || !slices.Equal(lines, p.Lines) || int(lines[len(lines)-1]) > len(b.Lines) || p.Salt == nil || p.seal(event) != b.Prescribed.Seal:
+	case p == nil || !p.isOf(b, event):
 		of.why = PrescriptionOther
 	case p.PrescriberName == nil || p.Profession == nil: // then it is none (docs/design/02-flows-rules.md section 1)
 		of.of = nil
@@ -102,6 +101,15 @@ func ofPaper(b Bill, event pgtype.UUID, p *prescription) (of paper) {
 		of.isGood = true
 	}
 	return of
+}
+
+// isOf says whether p is the one that b was sold with: its seal and the lines that it is for are those in the bill.
+func (p prescription) isOf(b Bill, event pgtype.UUID) bool {
+	if b.Prescribed == nil || len(b.Prescribed.Lines) == 0 || p.Salt == nil {
+		return false
+	}
+	lines := slices.Sorted(slices.Values(b.Prescribed.Lines))
+	return slices.Equal(lines, p.Lines) && int(lines[len(lines)-1]) <= len(b.Lines) && p.seal(event) == b.Prescribed.Seal
 }
 
 // seenBy says whether a pharmacist saw the prescription: in what was approved for gate 4, or as who sold. Whether the PIN was right, or who gave it might, is not asked here:
