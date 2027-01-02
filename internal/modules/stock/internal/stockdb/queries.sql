@@ -304,6 +304,21 @@ select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.
   exists (select from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id) as is_corrected
 from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
 
+-- name: TakenLots :many
+-- What these lines of bills took from each lot and when, in the base unit of the line as in SoldLots, and the lot as it is now. is_later: it filled a backorder since. What was undone is not there. An empty text: not known.
+select f.ref, f.lot_id, f.at::timestamptz as at, f.is_later, sum(f.qty)::integer as qty, l.lot_no, coalesce(l.exp_date::text, '')::text as expires,
+  exists (select from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id) as is_corrected
+from (select m.ref, m.lot_id, (m.backorder_id is not null)::boolean as is_later, min(m.created_at) filter (where m.type = 'sale') as at, -sum(m.qty_delta / m.backorder_factor) as qty
+  from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and (m.type = 'sale' or m.backorder_id is not null)
+  group by m.ref, m.lot_id, m.backorder_id, m.filled_by having sum(m.qty_delta) <> 0) f
+join stock.lot l on l.shop_id = sqlc.arg(shop)::bigint and l.id = f.lot_id
+group by f.ref, f.lot_id, f.at, f.is_later, l.lot_no, l.exp_date, l.shop_id, l.id order by f.is_later, f.lot_id, f.at;
+
+-- name: ChangesOfLots :many
+-- Every correction of these lots, the first one first. An empty text: not known.
+select c.lot_id, c.created_at, coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_exp_date::text, '')::text as old_expires, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.exp_date::text, '')::text as expires
+from stock.lot_change c where c.shop_id = sqlc.arg(shop)::bigint and c.lot_id = any (sqlc.arg(lots)::bigint[]) order by c.lot_id, c.version;
+
 -- name: LockLots :exec
 select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) order by l.id for no key update;
 

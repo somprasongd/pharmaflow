@@ -1046,6 +1046,27 @@ export interface ClassSaid {
   saidBy: string | null;
 }
 
+/**
+ * What it was when the line took it. Null: nobody knew it then. Not there: nobody can tell, as it is not known whether that was before or after a correction
+ */
+export interface BillLotWas {
+  /** @nullable */
+  lotNo: string | null;
+  /** @nullable */
+  expiresOn: string | null;
+}
+
+/**
+ * That the number or the last day is, or may be, another one than when the line took the lot. Not there: both are the same
+ */
+export interface BillLotChange {
+  /** When the server took it from the stock. A bill that was sold without the server came later, and does not say what the device showed */
+  takenAt: string;
+  /** When somebody last corrected the number or the last day */
+  correctedAt: string;
+  was?: BillLotWas;
+}
+
 export interface BillLot {
   lotId: number;
   /**
@@ -1062,6 +1083,9 @@ export interface BillLot {
   isCorrected: boolean;
   /** In the base unit */
   qty: number;
+  /** When the line got it, for what it lacked when the bill came. Only for who sees costs. Not there: it took it when the bill came */
+  filledAt?: string;
+  change?: BillLotChange;
 }
 
 /**
@@ -1097,7 +1121,7 @@ export interface BillLine {
   classSaid?: ClassSaid;
   /** True: the device did not know all that is in it, so it could not compare it with the history of who takes it. That is not nothing found. Not there: it could, there was nothing to compare, or the bill does not say */
   isNotCompared?: boolean;
-  /** What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known */
+  /** What it took from the stock, and after that what filled the rest since (filledAt). Without those, together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known */
   lots: BillLot[];
 }
 

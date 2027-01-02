@@ -836,42 +836,6 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 	return items, nil
 }
 
-const billLots = `-- name: BillLots :many
-select l.position, t.lot_id, t.qty_base from sale.sale_line l join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
-where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position, t.lot_id
-`
-
-type BillLotsParams struct {
-	Shop int64
-	Sale int64
-}
-
-type BillLotsRow struct {
-	Position int32
-	LotID    int64
-	QtyBase  int32
-}
-
-func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsRow, error) {
-	rows, err := q.db.Query(ctx, billLots, arg.Shop, arg.Sale)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []BillLotsRow
-	for rows.Next() {
-		var i BillLotsRow
-		if err := rows.Scan(&i.Position, &i.LotID, &i.QtyBase); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const billOfLabels = `-- name: BillOfLabels :one
 select exists (select from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2) as has_come,
