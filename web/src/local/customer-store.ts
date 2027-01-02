@@ -51,6 +51,7 @@ const keyOf = (name: string) => name.normalize('NFKC').toLowerCase().replaceAll(
 export interface AskedCustomers { mark: number | null | 'unread'; version: string | null }
 /** As SavedDrugs (drug-store.ts). */
 export type SavedCustomers = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
+export type FoundCustomer = CustomerInList
 /** searched: asOf is when the server last said that these are the customers, by its clock. Nobody in it: not on this device, and another shop may have a file. no_list: nothing was
  *  searched, so nobody knows, but of who was added on this device. not_come: there are none yet, or not any more (keptFor). unread: they cannot be read. not_enough: as the server refuses it. no_right: say nothing of anybody. */
 export type CustomersHere = { is: 'searched'; customers: CustomerInList[]; isMore: boolean; asOf: number } | { is: 'no_list'; because: 'not_come' | 'unread'; added?: CustomerInList[] } | { is: 'not_enough' | 'no_right' }
@@ -67,13 +68,18 @@ export function customerStore(store: Store) {
   const [rows, customers, origin] = [db.table<TillRow, string>('sale'), db.table<HeadRow | ListRow, string>('customers'), originTables(db)]
   const both = async () => (await customers.bulkGet(['head', 'list'])) as [HeadRow | undefined, ListRow | undefined]
 
+  // Whatever waits for the customers never holds what the page sells with meanwhile (POS-04/S24), so the two are read one after the other.
+
   /** Takes them away once they are too old, of another device or not to be read, whatever page is shown. It never reads the list. Failed: they may still be here. */
   async function tidyList(): Promise<Failed | null> {
-    const look = () => inOne('r', [rows, customers, origin.server], async () => {
-      const [till, from, count] = [await rows.get('till'), await originOf(origin), await customers.count()]
-      const head = count ? ((await customers.get('head')) as HeadRow | undefined) : undefined
-      return { is: 'looked' as const, count, head: till && head && isSameHere(head, { shopId: till.shopId, deviceId: till.deviceId, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt }) ? head : null }
-    }, false)
+    const look = async () => {
+      const kept = await inOne('r', [customers], async () => ({ is: 'read' as const, count: await customers.count(), head: (await customers.get('head')) as HeadRow | undefined }), false)
+      if (kept.is === 'failed') return kept
+      const here = await inOne('r', [rows, origin.server], async () => ({ is: 'read' as const, till: await rows.get('till'), from: await originOf(origin) }), false)
+      if (here.is === 'failed') return here
+      const [{ count, head }, { till, from }] = [kept, here]
+      return { is: 'looked' as const, count, mark: head?.mark, head: till && head && isSameHere(head, { shopId: till.shopId, deviceId: till.deviceId, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt }) ? head : null }
+    }
     let its = await look()
     if (its.is === 'failed' && its.because === 'storage') its = await look()
     if (its.is === 'failed' && its.because !== 'storage') return its
@@ -81,7 +87,12 @@ export function customerStore(store: Store) {
     if (its.is === 'looked' && !its.count) return null
     const isGone = !head || isOver(head, now)
     if (!isGone && now - head.seen < noteEvery) return null
-    const done = await inOne('rw', [customers], async () => { await (isGone ? customers.clear() : db.table<HeadRow, string>('customers').update('head', { seen: now })); return null }, false)
+    const done = await inOne('rw', [customers], async () => {
+      // Others may have come since it looked.
+      if (its.is === 'looked' && ((await customers.get('head')) as HeadRow | undefined)?.mark !== its.mark) return null
+      await (isGone ? customers.clear() : db.table<HeadRow, string>('customers').update('head', { seen: now }))
+      return null
+    }, false)
     return isGone ? done : null
   }
 
@@ -99,11 +110,12 @@ export function customerStore(store: Store) {
     const own = await added.of(set)
     const mine = 'is' in own ? [] : own.filter(isIt)
     const noList = (because: 'not_come' | 'unread'): CustomersHere => ({ is: 'no_list', because, ...(mine.length && { added: inShort(mine) }) })
-    const kept = await inOne('r', [rows, customers], async () => ({ is: 'read' as const, till: await rows.get('till'), both: await both() }), false)
-    if (kept.is === 'failed') return noList('unread')
+    const kept = await inOne('r', [customers], async () => ({ is: 'read' as const, both: await both() }), false)
+    const sells = await inOne('r', [rows], async () => ({ is: 'read' as const, till: await rows.get('till') }), false)
+    if (kept.is === 'failed' || sells.is === 'failed') return noList('unread')
     const [head, its] = kept.both
     // What could not be cleared is still there.
-    if (!head || !isSame(kept.till, set) || !isSameHere(head, set) || hasToGo(head) || isOver(head, Date.now())) return noList('not_come')
+    if (!head || !isSame(sells.till, set) || !isSameHere(head, set) || hasToGo(head) || isOver(head, Date.now())) return noList('not_come')
     if (!isWhole(head, its)) return noList('unread')
     const listed = new Set(its.customers.map(({ key }) => key))
     const found = [...its.customers.filter(isIt), ...mine.filter(({ key }) => !listed.has(key))]
