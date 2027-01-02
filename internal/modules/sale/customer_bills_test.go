@@ -95,14 +95,13 @@ func TestABillSaysWhomItIsFor(t *testing.T) {
 func TestABillAgainAfterAnUpdate(t *testing.T) {
 	s := setup(t)
 	said := `"customer":"` + patient + `","buyerCustomer":"` + buyer + `",`
-	plain := result(t, s.send(t, 1, event(99), "99", body(bill(99, pieces(1, 1)))))
 	older := func(n int, text string) {
 		t.Helper()
-		equal(t, "the first time", result(t, s.send(t, 1, event(n), fmt.Sprint(n), text)), plain)
-		s.run(t, fmt.Sprintf(`alter table sale.sale disable trigger keep; alter table sale.sale_sent disable trigger keep; alter table sale.sale_customer disable trigger keep; alter table sale.sale_check disable trigger keep;
-			delete from sale.sale_customer c using sale.sale s where s.id = c.sale_id and s.event_id = '%[1]s'; update sale.sale set content = content - 'customer' - 'buyerCustomer' where event_id = '%[1]s';
-			update sale.sale_sent set why = 'unknown_fields', body = convert_to('%[2]s', 'UTF8') where event_id = '%[1]s'; insert into sale.sale_check (shop_id, sale_id, why) select shop_id, id, 'unknown_fields' from sale.sale where event_id = '%[1]s';
-			alter table sale.sale enable trigger keep; alter table sale.sale_sent enable trigger keep; alter table sale.sale_customer enable trigger keep; alter table sale.sale_check enable trigger keep`, event(n), text))
+		// What it understood it kept as the bill, and all of it beside.
+		if got := result(t, s.send(t, 1, event(n), fmt.Sprint(n), strings.Replace(text, said, "", 1))); !strings.HasPrefix(got, "recorded ") {
+			t.Fatal(got)
+		}
+		s.run(t, fmt.Sprintf(`alter table sale.sale_sent disable trigger keep; update sale.sale_sent set why = 'unknown_fields', body = convert_to('%[2]s', 'UTF8') where event_id = '%[1]s'; alter table sale.sale_sent enable trigger keep`, event(n), text))
 	}
 	again := func(what string, n int, text, want string) {
 		t.Helper()
