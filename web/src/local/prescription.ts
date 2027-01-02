@@ -1,4 +1,4 @@
-import { isText, type OfPrescription, type PrescriptionField, type SaleBill } from '@pharmaflow/rules'
+import { isText, type OfPrescription, type PrescriptionField, type ProductToSell, type SaleBill } from '@pharmaflow/rules'
 import type { CheckedCart } from './cart-check'
 
 // The prescription of a bill on this device, and the seal that ties the bill and the PIN of the pharmacist to it (test/scenarios/POS-07.md, from S80 on). internal/modules/sale/prescribed.go
@@ -20,7 +20,6 @@ export interface SentPrescription extends PrescriptionSaid { lines: number[]; sa
 const most: Record<keyof PrescriptionSaid, number> = { patientName: 200, patientYears: 150, patientMonths: 11, patientAddress: 500, prescriberName: 200, prescriberProfession: 200, prescriberPlace: 500, prescriptionNo: 100 }
 const names = Object.keys(most) as (keyof PrescriptionSaid)[]
 export const sealedFields = [...names, 'billId', 'salt', 'seal'] as const
-const professions: unknown[] = ['physician', 'dentist', 'veterinarian']
 const isHex = (x: unknown) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
 /** What is blank is not known, and has to be null before it is sealed. */
 export const isSealed = (x: unknown): x is SealedPrescription => {
@@ -29,7 +28,6 @@ export const isSealed = (x: unknown): x is SealedPrescription => {
     const said = its![name]
     if (said === null) return true
     if (name === 'patientYears' || name === 'patientMonths') return Number.isInteger(said) && (said as number) >= 0 && (said as number) <= most[name]
-    if (name === 'prescriberProfession') return professions.includes(said)
     return isText(said) && !said.includes('\0') && [...said].length <= most[name]
   }
   return typeof its === 'object' && its !== null && typeof its.billId === 'string' && isHex(its.salt) && isHex(its.seal) && names.every(isRight)
@@ -58,6 +56,9 @@ export async function sealed(billId: string, typed: PrescriptionSaid): Promise<S
   return its
 }
 
+/** Whether it may be for this product. One of a profession that the server cannot read is for nothing but what gate 5 stops and says why (isSpecial in the rules), so no bill that has it can be paid. */
+export const mayBeFor = ({ prescriberProfession: of }: PrescriptionSaid, { legalClass, needsPharmacist, namedLikeDrug }: ProductToSell) =>
+  of === null || ['physician', 'dentist', 'veterinarian'].includes(of) || (legalClass === 'special' && needsPharmacist === false && namedLikeDrug === false)
 /** What the rules get of it: nothing that anybody typed, but for the code of the profession. */
 export function forRules(its: PrescriptionOfCart): OfPrescription {
   const is: Record<PrescriptionField, unknown> = { ...its, patientAge: its.patientYears ?? its.patientMonths }

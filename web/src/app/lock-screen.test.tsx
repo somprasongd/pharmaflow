@@ -196,10 +196,10 @@ test('POS-07/S104 who is in a prescription is in what is sent with the bill, and
   await see('เริ่มบิลใหม่')
   await press('Enter')
   const said = ['ผู้ป่วยสมมติ', 'ที่อยู่สมมติ', 'ผู้สั่งสมมติ', 'ที่ทำงานสมมติ', 'สมมติ/1234567', '0a'.repeat(32)]
-  const [patientName, patientAddress, prescriberName, prescriberPlace, prescriptionNo, salt] = said
+  const [patientName, patientAddress, prescriberName, prescriberPlace, prescriptionNo, random] = said
   const has = (its: string) => said.some((each) => its.includes(each))
   const row = (await db().table<KeptBill>('bills').toArray())[0]!
-  await db().table('bills').put({ ...row, content: { ...row.content, prescribed: { lines: [1], seal: '0b'.repeat(32) } }, prescription: { lines: [1], patientName, patientYears: 40, patientMonths: null, patientAddress, prescriberName, prescriberProfession: 'physician', prescriberPlace, prescriptionNo, salt } })
+  await db().table('bills').put({ ...row, content: { ...row.content, prescribed: { lines: [1], seal: '0b'.repeat(32) } }, prescription: { lines: [1], patientName, patientYears: 40, patientMonths: null, patientAddress, prescriberName, prescriberProfession: 'physician', prescriberPlace, prescriptionNo, salt: random } })
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => vi.spyOn(console, name))
   const asks = vi.spyOn(globalThis, 'fetch')
   onTestFinished(() => { for (const spy of [...logs, asks]) spy.mockRestore() })

@@ -105,13 +105,21 @@ test('POS-02/S192 POS-07/S100 nothing of it is in what is kept on the device or 
   for (const wrong of [{ ...its, keys: 'x' }, { ...its, keys: [2], note: 'x' }, { ...its, seal: 'x', keys: [2] }, 'x']) expect(readCart({ ...cart, prescription: wrong }).cart).toBeNull()
 })
 
-test('POS-07/S107 only what was sealed just now gets in, for other lines without another seal, and never of a profession that the server cannot read', async () => {
+test('POS-07/S107 only what was sealed just now gets in, for other lines without another seal, and one of a profession that the server cannot read never goes with a bill', async () => {
   const cart = withIt(2)
   const { keys: _, ...inCart } = cart.prescription!
   expect([tried({ ...its }).refused, setPrescription(cart, around, inCart, [2, 3]).cart.prescription]).toEqual(['prescription_wrong', { ...its, keys: [2, 3] }])
   for (const name of Object.keys(said)) expect(setPrescription(cart, around, { ...inCart, [name]: null, ...(said[name as keyof PrescriptionSaid] === null && { [name]: 7 }) }, [2]).refused, name).toBe('prescription_wrong')
   expect(() => Object.assign(its, { patientName: 'คนอื่นสมมติ' })).toThrow()
-  expect([tried(await sealed(empty.id, { ...said, prescriberProfession: 'nurse' })).refused, tried(await sealed(empty.id, { ...said, prescriberProfession: null })).refused]).toEqual(['prescription_wrong', null])
+  const other = await sealed(empty.id, { ...said, prescriberProfession: 'nurse' })
+  const looked = (keys: number[], more: object = {}) => {
+    const { cart: { lines }, refused } = tried(other, keys)
+    const products = new Map([...around.products].map(([id, each]) => [id, id === 5 ? { ...each, product: { ...each.product, ...more } } : each]))
+    const { bill, mayPay, checked } = checkCart({ ...tried(other, keys).cart, lines }, { ...around, products })
+    return [refused, bill.prescription?.profession, mayPay, checked.findings.filter((f) => f.gate === 5 && f.lines.includes(1)).map((f) => f.because)]
+  }
+  expect([looked([1]), looked([1, 2])]).toEqual([[null, undefined, false, ['no_prescription']], [null, 'nurse', false, ['prescriber_not_allowed']]])
+  for (const more of [{ legalClass: 'general' }, { needsPharmacist: true }, { namedLikeDrug: true }]) expect(looked([2], more).slice(0, 2), JSON.stringify(more)).toEqual([null, undefined])
 })
 test.each([undefined, false])('POS-07/S103 while the server does not say that it takes one (%s) none gets in, one that is there counts for nothing, and it can be taken out', (takesPrescriptions) => {
   const older = { ...around, takesPrescriptions }
