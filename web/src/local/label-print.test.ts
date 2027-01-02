@@ -14,6 +14,7 @@ import { checkCart } from './cart-check'
 import { thaiTime } from './clock'
 import { keepSendingLabels, sendLast } from './event-send'
 import { mostPrints, printKept, printStore, spotsIn, spotsOf, withPrints, type Print } from './label-print'
+import { sealed } from './prescription'
 import { openBills, type OpenBills } from './open-bill'
 import { onDay } from './sale-data'
 import { lostLabels, saleStore, type Asked } from './sale-store'
@@ -695,6 +696,22 @@ test.each(['sold', 'thrown away'].flatMap((how) => [false, true].flatMap((isAske
     await until(async () => expect(await page.rows()).toEqual([]))
     expect(await told()).toEqual([])
   }
+})
+
+test('LBL-04/S47 POS-07/S106 a label of a cart with a prescription is too old as well, also when somebody changes the cart before the page looks', async () => {
+  const { its, page, show, name, print, told } = await onScreen(1)
+  const paper = await sealed(its.cart.id, { patientName: null, patientYears: null, patientMonths: null, patientAddress: null, prescriberName: 'ผู้สั่งสมมติ', prescriberProfession: 'physician', prescriberPlace: null, prescriptionNo: null })
+  show({ ...asked(its.cart), prescription: { ...paper, keys: [] } })
+  await name('ก สมมติ')
+  await print('ก สมมติ')
+  await pass(25 * hour)
+  show(addProduct(its.cart, page.around(), 2, 2).cart)
+  await settled()
+  const bill = await page.sell(its.cart, its.bills)
+  await page.mark(bill.id)
+  start()
+  await pass(1000)
+  expect(await told()).toEqual([bill.no])
 })
 
 const ends = ['another name', 'cleared', 'loaded again and another name'] as const

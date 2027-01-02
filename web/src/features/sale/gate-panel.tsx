@@ -26,6 +26,10 @@ type GatePanelProps = Names & {
   onAccept: (shown: readonly Change[]) => Refusal | null
   /** Goes to where the person who takes the drug is asked. */
   onAsk?: () => void
+  /** Opens the prescription. */
+  onPrescription?: (() => void) | undefined
+  /** Whoever sells says that these lines are on the prescription of the bill too. */
+  onCover?: ((keys: readonly number[]) => void) | undefined
   /** Whoever is at the device now sells the bill of somebody else on. */
   onTakeOver?: () => void
   /** Where the focus goes when it closes. Without it that is where it was before. */
@@ -82,7 +86,7 @@ const none: readonly Approver[] = []
 const ready = readyReasons.map(({ words }) => words)
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, noDuty, checkPin, whyNobody, reasons = ready, productName, staffName, onAccept, onAsk, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, noDuty, checkPin, whyNobody, reasons = ready, productName, staffName, onAccept, onAsk, onPrescription, onCover, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -155,6 +159,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     setAccepted(isTaken ? result : undefined)
     setRefused(isTaken ? '' : not)
   }
+  function cover({ lines }: Finding) {
+    keepFocus()
+    onCover?.(lines.map((i) => shown.cart.lines[i]!.key))
+    took(true, '')
+  }
   function sayInDate(pays: boolean) {
     keepFocus()
     took(!!onInDate?.(shown, pays), 'ยังไม่ได้ยืนยันของในมือ')
@@ -220,6 +229,10 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
             {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
             {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
             {item.finding?.because === 'warfarin_not_asked' && shown.isSeller && onAsk && <Button size="sm" variant="outline" className="my-1.5 mr-2 min-h-control text-foreground" busy={!isReady} onClick={onAsk}>ไปถาม</Button>}
+            {item.finding && shown.isSeller && shown.takesPrescriptions && [5, 10].includes(item.finding.gate ?? 0) && <div className="my-1.5 flex flex-wrap gap-2">
+              {shown.cart.prescription && ['no_prescription', 'not_on_prescription'].includes(item.finding.because) && onCover && <Button size="sm" variant="outline" className="min-h-control text-foreground" busy={!isRested} onClick={() => cover(item.finding!)}>อยู่ในใบสั่งนี้{item.finding.lines.length > 1 && `ทั้ง ${item.finding.lines.length} รายการ`}</Button>}
+              {onPrescription && <Button size="sm" variant="outline" className="min-h-control text-foreground" busy={!isReady} onClick={onPrescription}>{shown.cart.prescription ? 'แก้ใบสั่ง' : 'ใส่ใบสั่งยา'}</Button>}
+            </div>}
             {item.finding && item.behind && <Behind lines={item.behind} isOfPatient={!!item.finding.patient || isOfTaker(item.finding)} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
             {item.next && <p>ทางไปต่อ: {item.next}</p>}
             {item.who && <p>{item.who}</p>}

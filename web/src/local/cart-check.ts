@@ -46,6 +46,8 @@ export interface CheckedCart {
   costs: { costSatang: number | null; profitSatang: number | null }[] | null
   /** This device has the cost of a product, and whoever sells this bill may see it. False says no more than that one of the two is not so. */
   knowsCosts: boolean
+  /** As in Around: false, and no prescription can be put in now. */
+  takesPrescriptions: boolean
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
@@ -87,7 +89,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
   return {
     cart: isTheirs ? better(cart, around) : cart, bill, checked, facts, stops, listed, changes, raised, wrongLots, lots: taken, costs: facts.seesCost ? costsOf(bill, checked) : null,
     knowsCosts: facts.seesCost === true && [...around.products.values()].some(({ cost }) => cost),
-    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, heldLots, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
+    takesPrescriptions: !!around.takesPrescriptions, isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, heldLots, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }
 
