@@ -48,7 +48,7 @@ type prescription struct {
 	isOver         bool    // nothing of it is left because its device sent too many for the bill, and not because nobody could read it
 
 	Pictures []string `json:"pictures,omitzero"` // as pictureHash makes each. Nil: none
-	device   int64    // that sent it, of one that was kept
+	files    []int64  // of one that was kept, one for each of Pictures. 0: it has not come
 }
 
 // fieldOf finds where one of names is a field in what is no JSON, or in a text that has JSON in it, also when its letters or quotes are written as \u0070, and with blanks (isBlank) around it.

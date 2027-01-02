@@ -3231,45 +3231,11 @@ func (q *Queries) PrescriptionFills(ctx context.Context, arg PrescriptionFillsPa
 	return items, nil
 }
 
-const prescriptionPictures = `-- name: PrescriptionPictures :many
-select p.pictures[c.n]::text as picture, c.file_id from sale.sale_prescription_picture c join sale.sale_prescription p on p.shop_id = c.shop_id and p.id = c.prescription_id
-where p.shop_id = $1::bigint and p.device_id = $2::bigint and p.bill_event_id = $3
-`
-
-type PrescriptionPicturesParams struct {
-	Shop   int64
-	Device int64
-	Bill   pgtype.UUID
-}
-
-type PrescriptionPicturesRow struct {
-	Picture string
-	FileID  int64
-}
-
-// Those that came of what one device sent for a bill, each as its prescription names it.
-func (q *Queries) PrescriptionPictures(ctx context.Context, arg PrescriptionPicturesParams) ([]PrescriptionPicturesRow, error) {
-	rows, err := q.db.Query(ctx, prescriptionPictures, arg.Shop, arg.Device, arg.Bill)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PrescriptionPicturesRow
-	for rows.Next() {
-		var i PrescriptionPicturesRow
-		if err := rows.Scan(&i.Picture, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const prescriptionsOf = `-- name: PrescriptionsOf :many
-select p.bill_event_id, p.device_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt, p.pictures from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
+select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt, p.pictures,
+  array(select coalesce((select c.file_id from sale.sale_prescription q join sale.sale_prescription_picture c on c.shop_id = q.shop_id and c.prescription_id = q.id and q.pictures[c.n] = one.name
+    where q.shop_id = p.shop_id and q.bill_event_id = p.bill_event_id and q.device_id = p.device_id order by c.id limit 1), 0) from unnest(p.pictures) with ordinality one (name, n) order by one.n)::bigint[] as files
+from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = any ($2::uuid[]) order by p.id
 `
 
 type PrescriptionsOfParams struct {
@@ -3279,7 +3245,6 @@ type PrescriptionsOfParams struct {
 
 type PrescriptionsOfRow struct {
 	BillEventID          pgtype.UUID
-	DeviceID             int64
 	Lines                []int32
 	PatientName          *string
 	PatientYears         *int32
@@ -3291,9 +3256,10 @@ type PrescriptionsOfRow struct {
 	PrescriptionNo       *string
 	SealSalt             *string
 	Pictures             []string
+	Files                []int64
 }
 
-// All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
+// All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets. files: one for each of pictures, 0 for one that the device has not sent.
 func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]PrescriptionsOfRow, error) {
 	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bills)
 	if err != nil {
@@ -3305,7 +3271,6 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 		var i PrescriptionsOfRow
 		if err := rows.Scan(
 			&i.BillEventID,
-			&i.DeviceID,
 			&i.Lines,
 			&i.PatientName,
 			&i.PatientYears,
@@ -3317,6 +3282,7 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 			&i.PrescriptionNo,
 			&i.SealSalt,
 			&i.Pictures,
+			&i.Files,
 		); err != nil {
 			return nil, err
 		}

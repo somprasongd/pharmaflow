@@ -1207,7 +1207,7 @@ export interface BillDetails {
 }
 
 /**
- * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths. prescriptionNo is known too when hasNoNumber is true
+ * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths. prescriptionNo is not missing once one of the pictures came. prescriptionNo is known too when hasNoNumber is true
  */
 export type PrescriptionField = typeof PrescriptionField[keyof typeof PrescriptionField];
 

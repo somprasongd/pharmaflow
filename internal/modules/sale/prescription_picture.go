@@ -125,19 +125,18 @@ func (s *Service) TakePicture(ctx context.Context, who db.Actor, shelf *files.Sh
 	return err
 }
 
-// pictures are those that the prescription of the bill names, in its order. Of one that is not of the bill there are none.
-func (s sheet) pictures(ctx context.Context, r db.Reader) ([]saleapi.PrescriptionPicture, error) {
-	if len(s.its.Pictures) == 0 {
-		return nil, nil
+// pictures are those that the prescription of the bill names, in its order. Nil: it has none, or it is not of the bill.
+func (s sheet) pictures() *[]saleapi.PrescriptionPicture {
+	if len(s.its.files) == 0 {
+		return nil
 	}
-	came, err := saledb.New(r).PrescriptionPictures(ctx, saledb.PrescriptionPicturesParams{Shop: r.Actor().Shop, Device: s.its.device, Bill: s.EventID})
-	out := make([]saleapi.PrescriptionPicture, len(s.its.Pictures))
-	for i, name := range s.its.Pictures {
-		if at := slices.IndexFunc(came, func(one saledb.PrescriptionPicturesRow) bool { return one.Picture == name }); at >= 0 {
-			out[i].FileId = &came[at].FileID
+	out := make([]saleapi.PrescriptionPicture, len(s.its.files))
+	for i, file := range s.its.files {
+		if file > 0 {
+			out[i].FileId = &file
 		}
 	}
-	return out, err
+	return &out
 }
 
 // SeePicture says whether who may open this file of a prescription now: whoever may read the prescription of that bill, and only one that is of the bill. It saves that they looked, or nobody opens it.
@@ -160,10 +159,7 @@ func (s *Service) SeePicture(ctx context.Context, who db.Actor, file int64) (boo
 		if err != nil {
 			return err
 		}
-		its, err := of.pictures(ctx, tx)
-		if err != nil {
-			return err
-		} else if !slices.ContainsFunc(its, func(one saleapi.PrescriptionPicture) bool { return one.FileId != nil && *one.FileId == file }) {
+		if file <= 0 || !slices.Contains(of.its.files, file) {
 			return errNoPaper
 		}
 		return audit.Event(ctx, tx, paperPictureSeen, "", audit.Row{Table: "sale.sale", ID: bill})

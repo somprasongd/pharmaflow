@@ -56,7 +56,7 @@ func readSheets(ctx context.Context, r db.Reader, ask saledb.PrescribedBillsPara
 	}
 	for _, c := range came {
 		s := byEvent[c.BillEventID]
-		s.came = append(s.came, prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false, c.Pictures, c.DeviceID})
+		s.came = append(s.came, prescription{c.Lines, c.PatientName, c.PatientYears, c.PatientMonths, c.PatientAddress, c.PrescriberName, c.PrescriberProfession, c.PrescriberPlace, c.PrescriptionNo, c.SealSalt, false, c.Pictures, c.Files})
 	}
 	fills, err := q.PrescriptionFills(ctx, saledb.PrescriptionFillsParams{Shop: ask.Shop, Sales: slices.Collect(maps.Keys(byID))})
 	for _, f := range fills {
@@ -102,8 +102,12 @@ func (who viewer) sheetOf(ctx context.Context, r db.Reader, bill int64) (sheet, 
 	return its[0], nil
 }
 
-// missing is what the register needs and nobody knows.
-func (s sheet) missing() []saleapi.PrescriptionField { return lacks(s.now()) }
+// missing is what the register needs and nobody knows. With a picture that came the number is not missed (docs/design/02-flows-rules.md section 1): whoever needs it reads it there.
+func (s sheet) missing() []saleapi.PrescriptionField {
+	return slices.DeleteFunc(lacks(s.now()), func(one saleapi.PrescriptionField) bool {
+		return one == saleapi.PrescriptionNo && slices.Max(append(s.its.files, 0)) > 0
+	})
+}
 
 // lacks are the fields that f does not have, and the profession is one: without it this is no prescription (docs/design/02-flows-rules.md section 1). Years or months alone are an age (POS-07/S83).
 func lacks(f paperFields) []saleapi.PrescriptionField {
@@ -158,11 +162,7 @@ func (s *Service) seePaper(ctx context.Context, who db.Actor, bill int64) (out s
 		if out.Fills, err = of.told(ctx, tx); err != nil {
 			return err
 		}
-		if its, err := of.pictures(ctx, tx); err != nil {
-			return err
-		} else if its != nil {
-			out.Pictures = &its
-		}
+		out.Pictures = of.pictures()
 		return audit.Event(ctx, tx, paperSeen, "", audit.Row{Table: "sale.sale", ID: bill})
 	})
 	if err != nil {

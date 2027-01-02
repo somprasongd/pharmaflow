@@ -722,8 +722,11 @@ from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sql
 order by s.listed_at, s.id;
 
 -- name: PrescriptionsOf :many
--- All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets.
-select p.bill_event_id, p.device_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt, p.pictures from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = any (sqlc.arg(bills)::uuid[]) order by p.id;
+-- All that came for these bills, by the numbers that their devices gave them. It names people: only for readSheets. files: one for each of pictures, 0 for one that the device has not sent.
+select p.bill_event_id, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt, p.pictures,
+  array(select coalesce((select c.file_id from sale.sale_prescription q join sale.sale_prescription_picture c on c.shop_id = q.shop_id and c.prescription_id = q.id and q.pictures[c.n] = one.name
+    where q.shop_id = p.shop_id and q.bill_event_id = p.bill_event_id and q.device_id = p.device_id order by c.id limit 1), 0) from unnest(p.pictures) with ordinality one (name, n) order by one.n)::bigint[] as files
+from sale.sale_prescription p where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = any (sqlc.arg(bills)::uuid[]) order by p.id;
 
 -- name: PictureToCome :one
 -- The first prescription of this device for a bill that names the picture, where in it, and the file when it came before. No row: none does.
@@ -737,11 +740,6 @@ select exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bi
 -- name: AddPrescriptionPicture :execrows
 -- None: another request was first.
 insert into sale.sale_prescription_picture (prescription_id, n, file_id) values (sqlc.arg(prescription), sqlc.arg(n), sqlc.arg(file)) on conflict (shop_id, prescription_id, n) do nothing;
-
--- name: PrescriptionPictures :many
--- Those that came of what one device sent for a bill, each as its prescription names it.
-select p.pictures[c.n]::text as picture, c.file_id from sale.sale_prescription_picture c join sale.sale_prescription p on p.shop_id = c.shop_id and p.id = c.prescription_id
-where p.shop_id = sqlc.arg(shop)::bigint and p.device_id = sqlc.arg(device)::bigint and p.bill_event_id = sqlc.arg(bill);
 
 -- name: BillOfPicture :one
 -- No row: no prescription of a recorded bill has this file.
