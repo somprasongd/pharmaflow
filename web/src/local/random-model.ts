@@ -3,10 +3,8 @@
 
 /** What the shop sells: the price of one, by the number of the product. */
 export const prices: Record<number, number> = { 1: 1210, 2: 35, 3: 4999 }
-/** To what cash is rounded. */
-export const step = 50
-/** The shifts are cut at each odd hour, which is an even one in Thailand. */
-export const cutHours = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]
+export const step = 50 // to what cash is rounded
+export const cutHours = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22] // in Thailand. Elsewhere that is each odd hour.
 const [hour, thai] = [3_600_000, 7]
 /** The first of those after this time, and never that time itself. */
 const nextCut = (at: number) => (2 * Math.floor((at / hour + 1) / 2) + 1) * hour
@@ -28,16 +26,12 @@ export type Act = By & (
 export interface Sold { no: string; total: number; cash: number; transfer: number; paid: number; parts: Part[]; back: number[]; given: number; isKept: boolean; staff: number }
 /** by: who opened it. Null: the shop cut the one before. float: what was in the drawer at first. Null: nobody knows. last: when the last thing of it happened. Null: nothing did. n: how much did. */
 interface Shift { uid: number; at: number; by: number | null; float: number | null; net: number; last: number | null; n: number; cutAt?: number; moved: string[] }
-/** What has to be in each place of the order of this till, in satang. */
-export interface Placed { event: number; what: string }
-/** waits: shifts that were cut and not counted, the first one first. did: what is said when somebody presses the same again. customers: who added them, by name. */
-export interface Model { open: Shift | null; waits: Shift[]; log: Placed[]; sold: Map<string, Sold>; did: Map<string, string>; customers: Map<string, number>; period: string; n: number; uids: number }
+/** log: what has to be in each place of the order of this till. waits: shifts that were cut and not counted, the first one first. did: what is said when somebody presses the same again. customers: who added them, by name. */
+export interface Model { open: Shift | null; waits: Shift[]; log: { event: number; what: string }[]; sold: Map<string, Sold>; did: Map<string, string>; customers: Map<string, number>; period: string; n: number; uids: number }
 export const begin = (): Model => ({ open: null, waits: [], log: [], sold: new Map(), did: new Map(), customers: new Map(), period: '', n: 0, uids: 0 })
 export const copy = (m: Model): Model => ({ ...m, open: m.open && { ...m.open }, waits: [...m.waits], log: [...m.log], sold: new Map(m.sold), did: new Map(m.did), customers: new Map(m.customers) })
-
 const thaiMonth = (at: number) => { const day = new Date(at + thai * hour); return `${day.getUTCFullYear() + 543}-${String(day.getUTCMonth() + 1).padStart(2, '0')}` }
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
-
 /** What the customer gets for these: the price of all that came back so far, without what they got before. Cash goes up to a coin, but never over what they paid. */
 export function worthOf({ parts, back, given, paid }: Sold, more: number[], isCash: boolean) {
   const now = back.map((n, i) => n + more[i]!)
@@ -58,48 +52,38 @@ export function apply(m: Model, act: Act, event: number): string {
     if (!its || its.last === null) return false
     const cutAt = nextCut(Math.max(its.at, its.last))
     if (cutAt > act.at) return false
-    m.waits.push({ ...its, cutAt })
-    start(null, null, null)
-    note('cut')
+    m.waits.push({ ...its, cutAt }); start(null, null, null); note('cut')
     return true
   }
   /** What needs a shift opens one. */
   const opens = () => { cut(); if (!m.open) { start(act.staff, null, act.at); note(`open null ${act.staff}`) } }
-  const again = m.did.get(act.id)
-  if (again !== undefined) return again
+  if (m.did.has(act.id)) return m.did.get(act.id)!
   const does = (said: string, then = said) => { m.did.set(act.id, then); return said }
   switch (act.do) {
     case 'sell': {
       opens()
-      const total = sum(act.parts.map(([product, qty]) => prices[product]! * qty))
-      const owed = total - act.transfer
-      const cash = owed < step ? owed : owed - (owed % step)
-      const month = thaiMonth(act.at)
+      const [total, month] = [sum(act.parts.map(([product, qty]) => prices[product]! * qty)), thaiMonth(act.at)]
+      const cash = total - act.transfer - (total - act.transfer < step ? 0 : (total - act.transfer) % step)
       if (month > m.period) [m.period, m.n] = [month, 0]
       const no = `RX-${m.period}-A-${String(++m.n).padStart(6, '0')}`
       m.sold.set(act.id, { no, total, cash, transfer: act.transfer, paid: cash + act.transfer, parts: act.parts, back: act.parts.map(() => 0), given: 0, isKept: act.isKept, staff: act.staff })
-      note(`bill ${no} ${total} ${act.staff}`)
-      happened(cash)
+      note(`bill ${no} ${total} ${act.staff}`); happened(cash)
       return does(`sold ${no}`, `again ${no}`)
     }
     case 'give': {
       const its = m.sold.get(act.bill)
-      if (act.isThere) return 'server_there'
-      if (!its) return 'needs_server'
+      if (act.isThere || !its) return act.isThere ? 'server_there' : 'needs_server'
       const { now, worth, amount } = worthOf(its, act.back, act.isCash)
-      if (now.some((n, i) => n > its.parts[i]![1])) return 'too_many'
-      if (act.isVoid && now.some((n, i) => n < its.parts[i]![1])) return 'not_whole'
+      if (now.some((n, i) => n > its.parts[i]![1] || (act.isVoid && n < its.parts[i]![1]))) return now.some((n, i) => n > its.parts[i]![1]) ? 'too_many' : 'not_whole'
       if (act.amount !== worth && act.amount !== amount) return 'amount_changed'
       opens()
       m.sold.set(act.bill, { ...its, back: now, given: its.given + act.amount })
-      note(`return ${act.id} ${act.amount} ${act.staff}`)
-      happened(act.isCash ? -act.amount : 0)
+      note(`return ${act.id} ${act.amount} ${act.staff}`); happened(act.isCash ? -act.amount : 0)
       return does(`returned ${act.amount}`, `again ${act.amount}`)
     }
     case 'open':
       if (m.open) return 'is_open'
-      start(act.staff, act.amount, act.at)
-      note(`open ${act.amount} ${act.staff}`)
+      start(act.staff, act.amount, act.at); note(`open ${act.amount} ${act.staff}`)
       return does('added')
     case 'cash_in': case 'cash_out': case 'count': case 'close': case 'settle': {
       if (!m.open || m.open.uid !== act.seen?.uid) return 'not_open'
@@ -107,8 +91,7 @@ export function apply(m: Model, act: Act, event: number): string {
       if (!isMove && isCut) return 'not_open'
       if (act.do === 'settle' ? !m.waits.length : !isMove && m.waits.length) return act.do === 'settle' ? 'not_open' : 'waits'
       if ((act.do === 'close' || act.do === 'settle') && m.open.n !== act.seen.n) return 'changed'
-      const its = m.open
-      const expected = its.float === null ? null : its.float + its.net
+      const [its, expected] = [m.open, m.open.float === null ? null : m.open.float + m.open.net]
       note(`${act.do} ${act.amount} ${act.staff}`)
       if (act.do === 'settle' || (act.do === 'count' && its.float === null)) its.float = act.amount - its.net
       const moved = act.do === 'cash_in' ? act.amount : act.do === 'cash_out' ? -act.amount : act.do === 'settle' ? -act.removed : 0
@@ -119,12 +102,8 @@ export function apply(m: Model, act: Act, event: number): string {
       return act.do === 'count' ? does(`added ${expected}`, 'added undefined') : does('added')
     }
     case 'cut': return cut() ? 'cut' : 'not yet'
-    case 'customer':
-      m.customers.set(act.name, act.staff)
-      return 'saved'
-    default:
-      note(`${act.do} ${act.do === 'lock' ? null : act.staff}`)
-      return 'kept'
+    case 'customer': m.customers.set(act.name, act.staff); return 'saved'
+    default: note(`${act.do} ${act.do === 'lock' ? null : act.staff}`); return 'kept'
   }
 }
 
