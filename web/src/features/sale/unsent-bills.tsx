@@ -55,7 +55,7 @@ export function UnsentBills() {
 
 /** For the box to leave the shop account with: tries to send the bills once, and says what is left of them. */
 export function LeavingBills() {
-  const [its, setIts] = useState<{ unsent: number; withReasons: number } | null>()
+  const [its, setIts] = useState<{ unsent: number; withReasons: number; withPrescriptions: number } | null>()
   const [isTrying, setTrying] = useState(true)
   useEffect(() => {
     const [opened, gone] = [openStore(), new AbortController()]
@@ -70,6 +70,7 @@ export function LeavingBills() {
       {isTrying && <p>กำลังลองส่งอีกครั้ง…</p>}
       <p>ออกจากบัญชีแล้วบิลยังอยู่ในเบราว์เซอร์นี้ {inBrowser}</p>
       {its.withReasons > 0 && <p className="font-semibold">เหตุผลของเภสัชกรในบิล {its.withReasons.toLocaleString('en-US')} ใบจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอจนบิลส่งถึง</p>}
+      {its.withPrescriptions > 0 && <p className="font-semibold">ใบสั่งยาในบิล {its.withPrescriptions.toLocaleString('en-US')} ใบจะหายไป ถ้าไม่ต้องการให้หาย กด “ไม่ทำ” แล้วรอจนบิลส่งถึง</p>}
     </Notice>
   )
 }
