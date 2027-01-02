@@ -351,6 +351,60 @@ func (e PatientTopicKind) Valid() bool {
 	}
 }
 
+// Defines values for PrescriptionField.
+const (
+	PatientAddress       PrescriptionField = "patientAddress"
+	PatientAge           PrescriptionField = "patientAge"
+	PatientName          PrescriptionField = "patientName"
+	PrescriberName       PrescriptionField = "prescriberName"
+	PrescriberPlace      PrescriptionField = "prescriberPlace"
+	PrescriberProfession PrescriptionField = "prescriberProfession"
+	PrescriptionNo       PrescriptionField = "prescriptionNo"
+)
+
+// Valid indicates whether the value is a known member of the PrescriptionField enum.
+func (e PrescriptionField) Valid() bool {
+	switch e {
+	case PatientAddress:
+		return true
+	case PatientAge:
+		return true
+	case PatientName:
+		return true
+	case PrescriberName:
+		return true
+	case PrescriberPlace:
+		return true
+	case PrescriberProfession:
+		return true
+	case PrescriptionNo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PrescriptionState.
+const (
+	PrescriptionCame       PrescriptionState = "came"
+	PrescriptionNotArrived PrescriptionState = "not_arrived"
+	PrescriptionOther      PrescriptionState = "other"
+)
+
+// Valid indicates whether the value is a known member of the PrescriptionState enum.
+func (e PrescriptionState) Valid() bool {
+	switch e {
+	case PrescriptionCame:
+		return true
+	case PrescriptionNotArrived:
+		return true
+	case PrescriptionOther:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PriceType.
 const (
 	PriceMember PriceType = "member"
@@ -573,6 +627,9 @@ type BillDetails struct {
 	Lines          []BillLine    `json:"lines"`
 	Payments       []BillPayment `json:"payments"`
 
+	// Prescription All that who may not open getBillPrescription learns of it. Not there: the bill has none
+	Prescription *PrescriptionGlance `json:"prescription,omitempty"`
+
 	// Reasons All that nobody closed, first of the whole bill. People have to look at it when isWaiting is true. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
 	Reasons *[]BillQueueReason `json:"reasons,omitempty"`
 
@@ -767,6 +824,24 @@ type BillPayment struct {
 
 	// TenderedSatang What the buyer gave. Null also when it is not cash, as with changeSatang
 	TenderedSatang *int64 `json:"tenderedSatang"`
+}
+
+// BillPrescription defines model for BillPrescription.
+type BillPrescription struct {
+	// Fields Null: not known
+	Fields PrescriptionFields `json:"fields"`
+
+	// IsVoid All of the bill was voided. false: also when everything came back without that
+	IsVoid bool `json:"isVoid"`
+
+	// Lines Those that it is for, as the bill says, from 1. Empty: the bill does not say
+	Lines []int32 `json:"lines"`
+
+	// Missing Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else
+	Missing []PrescriptionField `json:"missing"`
+
+	// State came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
+	State PrescriptionState `json:"state"`
 }
 
 // BillQueueClose defines model for BillQueueClose.
@@ -1886,6 +1961,39 @@ type PayChannelInSet struct {
 	PromptpayId *string `json:"promptpayId"`
 }
 
+// PrescriptionField What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths
+type PrescriptionField string
+
+// PrescriptionFields Null: not known
+type PrescriptionFields struct {
+	PatientAddress *string `json:"patientAddress"`
+
+	// PatientMonths 0 to 11
+	PatientMonths  *int32  `json:"patientMonths"`
+	PatientName    *string `json:"patientName"`
+	PatientYears   *int32  `json:"patientYears"`
+	PrescriberName *string `json:"prescriberName"`
+
+	// PrescriberPlace The address of the prescriber, or where they work
+	PrescriberPlace *string `json:"prescriberPlace"`
+
+	// PrescriberProfession physician, dentist or veterinarian
+	PrescriberProfession *string `json:"prescriberProfession"`
+	PrescriptionNo       *string `json:"prescriptionNo"`
+}
+
+// PrescriptionGlance All that who may not open getBillPrescription learns of it. Not there: the bill has none
+type PrescriptionGlance struct {
+	// Missing How many of PrescriptionField are not known. 0 only when all seven are
+	Missing int64 `json:"missing"`
+
+	// State came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
+	State PrescriptionState `json:"state"`
+}
+
+// PrescriptionState came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it
+type PrescriptionState string
+
 // PriceInSet defines model for PriceInSet.
 type PriceInSet struct {
 	// IsCancelled What was to begin at startsAt does not
@@ -2617,6 +2725,9 @@ type ServerInterface interface {
 	// MergeBillLine Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
 	// (POST /api/bills/{id}/lines/{line}/merge)
 	MergeBillLine(c fiber.Ctx, id Id, line int32) error
+	// GetBillPrescription The prescription that one bill was sold with
+	// (GET /api/bills/{id}/prescription)
+	GetBillPrescription(c fiber.Ctx, id Id) error
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(c fiber.Ctx, id Id) error
@@ -3031,6 +3142,35 @@ func (siw *ServerInterfaceWrapper) MergeBillLine(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.MergeBillLine(c, id, line)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetBillPrescription operation middleware
+func (siw *ServerInterfaceWrapper) GetBillPrescription(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetBillPrescription(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3607,6 +3747,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id/gate-reasons", wrapper.GetGateReasons)
 
+	router.Get(options.BaseURL+"/api/bills/:id/prescription", wrapper.GetBillPrescription)
+
 	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
 
 	router.Post(options.BaseURL+"/api/offline-returns", wrapper.SendOfflineReturns)
@@ -3938,6 +4080,35 @@ type MergeBillLinedefaultJSONResponse struct {
 }
 
 func (response MergeBillLinedefaultJSONResponse) VisitMergeBillLineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetBillPrescriptionRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetBillPrescriptionResponseObject interface {
+	VisitGetBillPrescriptionResponse(ctx fiber.Ctx) error
+}
+
+type GetBillPrescription200JSONResponse BillPrescription
+
+func (response GetBillPrescription200JSONResponse) VisitGetBillPrescriptionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetBillPrescriptiondefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBillPrescriptiondefaultJSONResponse) VisitGetBillPrescriptionResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -4422,6 +4593,9 @@ type StrictServerInterface interface {
 	// MergeBillLine Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
 	// (POST /api/bills/{id}/lines/{line}/merge)
 	MergeBillLine(ctx context.Context, request MergeBillLineRequestObject) (MergeBillLineResponseObject, error)
+	// GetBillPrescription The prescription that one bill was sold with
+	// (GET /api/bills/{id}/prescription)
+	GetBillPrescription(ctx context.Context, request GetBillPrescriptionRequestObject) (GetBillPrescriptionResponseObject, error)
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
@@ -4791,6 +4965,33 @@ func (sh *strictHandler) MergeBillLine(ctx fiber.Ctx, id Id, line int32) error {
 		return err
 	} else if validResponse, ok := response.(MergeBillLineResponseObject); ok {
 		if err := validResponse.VisitMergeBillLineResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetBillPrescription operation middleware
+func (sh *strictHandler) GetBillPrescription(ctx fiber.Ctx, id Id) error {
+	var request GetBillPrescriptionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetBillPrescription(ctx.Context(), request.(GetBillPrescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBillPrescription")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBillPrescriptionResponseObject); ok {
+		if err := validResponse.VisitGetBillPrescriptionResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
