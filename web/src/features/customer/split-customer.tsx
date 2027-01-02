@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Customer, MergedCustomer, Problem } from '@/api/api.gen.schemas'
+import type { Customer, MergedCustomer } from '@/api/api.gen.schemas'
 import { splitCustomer } from '@/api/customer'
 import { useGone } from '@/ui/after-press'
 import { inTime, resultOf } from '@/ui/answers'
@@ -10,17 +10,7 @@ import { UNKNOWN } from '@/ui/unknown'
 /** It is below what a small screen shows. */
 const bringUp = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'nearest' })
 
-type SplitCustomerProps = {
-  one: MergedCustomer
-  main: Customer
-  onDone: () => void
-  /** Not as it is shown any more. */
-  onOld: (told: { title: string; text: string }) => void
-  onCancel: (isUnsure: boolean) => void
-  /** They may not do this any more. */
-  onRefused: (problem: Partial<Problem>) => void
-  onBarred: () => void
-}
+type SplitCustomerProps = { one: MergedCustomer; main: Customer; onDone: () => void; /** Not as it is shown any more. */ onOld: (told: { title: string; text: string }) => void; onCancel: (isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
 
 /** Says first what does not go back to where it was (test/scenarios/CUS-03.md, S24 and S25). */
 export function SplitCustomer({ one, main, onDone, onOld, onCancel, onRefused, onBarred }: SplitCustomerProps) {
@@ -37,7 +27,7 @@ export function SplitCustomer({ one, main, onDone, onOld, onCancel, onRefused, o
     setIsUnsure(isLost)
     if (isDone) return onDone()
     if (isLost) return
-    if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused(problem) : onBarred()
+    if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused() : onBarred()
     if (problem.code === 'changed') return onOld({ title: 'แฟ้มนี้ถูกแยกแล้วรวมใหม่ ครั้งนี้จึงยังไม่ได้แยก', text: 'ด้านล่างคือการรวมล่าสุด ดูก่อนว่าใครรวมเมื่อไร ถ้ายังต้องแยก ให้กด “แยก” อีกครั้ง' })
     if (problem.code === 'merge_not_found') return onOld({ title: 'ไม่พบการรวมนี้แล้ว', text: 'ด้านล่างคือแฟ้มตอนนี้ ดูว่ายังมีแฟ้มใดรวมอยู่ ถ้ายังต้องแยก ให้กด “แยก” ที่แฟ้มนั้น' })
     setWhy(problem.message)

@@ -31,18 +31,7 @@ async function doubt({ phone }: Typed, seen: Customer): Promise<Doubt | undefine
   }
 }
 
-type EditCustomerProps = {
-  seen: Customer
-  /** What somebody typed before this file became the main one of that. */
-  left: Left | undefined
-  /** What the server has now. */
-  look: () => Promise<Customer | undefined>
-  /** The file counts as another one. isHere: look gave that one already. */
-  onMerged: (left: Left, isHere: boolean) => void
-  onBarred: () => void
-  onDone: () => void
-  onCancel: (isOld: boolean) => void
-}
+type EditCustomerProps = { seen: Customer; /** What somebody typed before this file became the main one of that. */ left: Left | undefined; /** What the server has now. */ look: () => Promise<Customer | undefined>; /** The file counts as another one. isHere: look gave that one already. */ onMerged: (left: Left, isHere: boolean) => void; onBarred: () => void; onDone: () => void; onCancel: (isOld: boolean) => void }
 
 export function EditCustomer({ seen, left, look, onMerged, onBarred, onDone, onCancel }: EditCustomerProps) {
   const isGone = useGone()

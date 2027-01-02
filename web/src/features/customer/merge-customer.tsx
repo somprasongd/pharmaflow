@@ -36,16 +36,7 @@ function changesIn(before: Seen, now: Seen) {
   return lines.length > 0 ? lines : ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']
 }
 
-type MergeCustomerProps = {
-  /** The file that is open. */
-  of: Customer
-  onDone: (said: string) => void
-  /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */
-  onCancel: (isOld: boolean, isUnsure: boolean) => void
-  /** They may not do this any more. */
-  onRefused: (problem: Partial<Problem>) => void
-  onBarred: () => void
-}
+type MergeCustomerProps = { /** The file that is open. */ of: Customer; onDone: (said: string) => void; /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */ onCancel: (isOld: boolean, isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
 
 export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: MergeCustomerProps) {
   const [other, setOther] = useState<One>()
@@ -95,7 +86,7 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
       if (confirmed) setSeen(undefined)
       return setTold({ kind: 'unknown', title: seen && !confirmed ? 'ยังสลับแฟ้มหลักไม่ได้ ที่เห็นยังเป็นแบบเดิม' : 'ยังเทียบสองแฟ้มไม่ได้', lines: ['ยังไม่ได้รวม เพราะไม่ได้คำตอบจากเซิร์ฟเวอร์'], action: again(one, mainKey) })
     }
-    if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused(problem) : onBarred()
+    if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused() : onBarred()
     const { seen: mark, file, into } = problem as Partial<CustomerMergeRefused>
     if (mark && file && into) {
       const now = { seen: mark, mainKey, of: { [key]: file, [mainKey]: into } }
@@ -172,11 +163,9 @@ export function MergeCustomer({ of, onDone, onCancel, onRefused, onBarred }: Mer
 function Compared({ seen: { mainKey, of }, keys }: { seen: Seen; keys: [open: string, other: string] }) {
   return (
     <table aria-label="เทียบสองแฟ้ม" className="w-full table-fixed text-left">
-      <thead>
-        <tr className="align-top">
-          {keys.map((key, i) => <th key={key} scope="col" className="px-2 pb-2 font-semibold first:pl-0">{i ? 'แฟ้มที่เลือก' : 'แฟ้มที่เปิดอยู่'}<span className={`block text-sm ${key === mainKey ? 'text-link' : 'font-normal text-muted-foreground'}`}>{key === mainKey ? 'แฟ้มหลัก ใช้ต่อ' : 'รวมเข้าแฟ้มหลัก'}</span></th>)}
-        </tr>
-      </thead>
+      <thead><tr className="align-top">
+        {keys.map((key, i) => <th key={key} scope="col" className="px-2 pb-2 font-semibold first:pl-0">{i ? 'แฟ้มที่เลือก' : 'แฟ้มที่เปิดอยู่'}<span className={`block text-sm ${key === mainKey ? 'text-link' : 'font-normal text-muted-foreground'}`}>{key === mainKey ? 'แฟ้มหลัก ใช้ต่อ' : 'รวมเข้าแฟ้มหลัก'}</span></th>)}
+      </tr></thead>
       {topics.map(([topic, its, isOfPerson]) => {
         const both = keys.map((key) => (of[key] ? its(of[key]) : UNKNOWN))
         const isOther = isOfPerson && both[0] !== both[1] && !both.includes(UNKNOWN)
