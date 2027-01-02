@@ -70,7 +70,7 @@ func TestPicturesOfAPrescription(t *testing.T) {
 	gives("S180 another legal entity", device(2, 3), event(1), names[0], first, 409, `"bill_not_here"`)
 	gives("S180 nobody", &client{}, event(1), names[0], first, 401, `"signed_out"`)
 	gives("S173 other bytes", till, event(1), names[0], second, 409, `"picture_not_taken"`)
-	gives("S173 no number of a bill", till, "x", names[0], first, 400, `"malformed"`)
+	gives("S173 no number of a bill", till, "x", names[0], first, 400, `"bad_request"`)
 	gives("S174 a letter", till, event(1), names[2], string(madeUpPDF), 422, `"invalid"`)
 	gives("S172 while it is locked", till, event(1), names[0], first, 204, "")
 	gives("S172 again", till, event(1), names[0], first, 204, "")
@@ -107,13 +107,14 @@ func TestPicturesOfAPrescription(t *testing.T) {
 	// All places are taken.
 	product := f.add(t, files.ProductPicture, []byte(first))
 	var held sync.WaitGroup
+	defer held.Wait() // after the ends below
 	for range files.MostStored {
 		from, to := io.Pipe()
 		held.Go(func() {
 			_, _ = f.shelf.Add(t.Context(), db.Actor{Shop: 1, Staff: boss}, files.Logo, from, "file.added", "", nil)
 		})
 		_, _ = to.Write(madeUpPDF[:9]) // now it has its place
-		defer func() { _ = to.CloseWithError(io.ErrUnexpectedEOF); held.Wait() }()
+		defer func() { _ = to.CloseWithError(io.ErrUnexpectedEOF) }()
 	}
 	for range files.MostOpen {
 		if _, err := f.shelf.Open(t.Context(), db.Actor{Shop: 1, Staff: boss}, files.Prescription, 1); err != nil {
