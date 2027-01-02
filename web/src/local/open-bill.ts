@@ -166,6 +166,7 @@ export function openBills() {
   /** The bill that came back without the customer that somebody chose, until there is one again or somebody saw it. */
   let lostCustomer: string | null = null
   const hadCustomer = (cart: Cart) => hasCustomer(cart) || lostCustomer === cart.id
+  const toDisk = (here: Here, { cart, names }: OpenBill) => disk.keep(here, { cart, names, hadCustomer: hadCustomer(cart), round: cart.lines.length ? roundOf(cart.id) : undefined }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
   let leftOut: LeftOut | null = null
   let words: Words | null = null
   /** null: nobody can read which they are. */
@@ -298,7 +299,7 @@ export function openBills() {
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) && !disk.isAside(cart.id) ? { ...here, cart, names } : null
       lost = none
       if (cart.lines.length && last?.how === 'otherwise' && cart.id !== last.bill.id && (follows?.id !== cart.id || follows.bill.id !== last.bill.id)) follows = { id: cart.id, bill: last.bill }
-      if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep(here, { cart, names, hadCustomer: hadCustomer(cart), round: cart.lines.length ? roundOf(cart.id) : undefined }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
+      if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) toDisk(here, { cart, names })
       if (now() !== before || went.lines || follows !== followed || labels?.draft !== drafted || rounds.get(cart.id) !== whose) tell()
       return went
     },
@@ -455,7 +456,8 @@ export function openBills() {
     /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
     leaveWord(id: string, { kind, title, text }: Unsaid) { if (kind !== 'unknown') bills.seeDoubt(id); if (forgotten.has(id) || emptied === id || (its && its.cart.id !== id)) return; unsaid = { id, kind, title, text }; tell() },
     lostCustomer: () => lostCustomer,
-    seeLostCustomer() { lostCustomer = null; tell() },
+    /** Also for when the program opens again. */
+    seeLostCustomer() { lostCustomer = null; if (its && brought) toDisk(its, its); tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
     /** Whether goods in it may have been sold: nobody knows that of this bill, or it goes on after one that sold some. Then the numbers of its products stay, as only those tell which. */
     mayBeSold: (id: string) => unsure.has(id) || follows?.id === id || (last?.how === 'otherwise' && last.bill.id !== id),

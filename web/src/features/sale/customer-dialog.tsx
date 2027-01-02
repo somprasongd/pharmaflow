@@ -55,6 +55,12 @@ function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Prom
   return { its, nth, again: () => setRound((n) => n + 1) }
 }
 
+/** theirs: of the server, which may know that two of those here are one by now. That one stands where the first of them did. */
+function eachOnce(rows: FoundCustomer[], theirs: FoundCustomer[]) {
+  const all = rows.map((each) => theirs.find(({ key, mergedKeys }) => key === each.key || mergedKeys?.includes(each.key)) ?? each)
+  return all.filter(({ key }, i) => all.findIndex((each) => each.key === key) === i)
+}
+
 function useFound(customers: Customers, typed: string) {
   const text = typed.trim()
   const canAsk = isEnough(text) && !isTooLong(text) && !isOfScanner(text)
@@ -67,7 +73,7 @@ function useFound(customers: Customers, typed: string) {
   const [theirs, why] = [typeof server === 'object' ? server.customers : [], server === 'failed' ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้' : server === 'refused' ? 'เซิร์ฟเวอร์ยังค้นให้ไม่ได้' : '']
   // Those that are shown stay where they are, or somebody presses another one.
   const [first, then] = serverNth && serverNth < hereNth ? [theirs, mine] : [mine, theirs]
-  const rows = canAsk ? [...first, ...then.filter(({ key }) => !first.some((each) => each.key === key))].map((each) => theirs.find(({ key }) => key === each.key) ?? each) : []
+  const rows = canAsk ? eachOnce([...first, ...then], theirs) : []
   const isMore = (typeof here === 'object' && 'isMore' in here && !!here.isMore) || (typeof server === 'object' && server.isMore)
   function words() {
     if (!text || isOfScanner(text)) return ''
@@ -82,9 +88,9 @@ function useFound(customers: Customers, typed: string) {
   return { rows, words: words(), again: why ? again : undefined }
 }
 
-const Customer = ({ customer: { name, phoneEnd }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
+const Customer = ({ customer: { name, phoneEnd, foundAs }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
   <Button variant="outline" busy={isBusy} className="h-auto! min-h-control w-full shrink! justify-between! py-1.5 text-left whitespace-normal!" onClick={onPick}>
-    <span className="min-w-0 wrap-anywhere">{name}</span>{phoneEnd && <span className="shrink-0 text-sm font-normal">เบอร์ลงท้าย {phoneEnd}</span>}
+    <span className="min-w-0 wrap-anywhere">{name}{foundAs && <span className="block text-sm font-normal">พบจากแฟ้ม “{foundAs}” ที่รวมอยู่กับแฟ้มนี้</span>}</span>{phoneEnd && <span className="shrink-0 text-sm font-normal">เบอร์ลงท้าย {phoneEnd}</span>}
   </Button>
 )
 
