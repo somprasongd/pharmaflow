@@ -44,7 +44,7 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   const [isTried, setTried] = useState(false)
   const [failed, setFailed] = useState(false)
   const [isTouched, setTouched] = useState(false)
-  /** Fields into which a scanner typed. */
+  /** Fields in which a code of a scanner still is. The page takes most of them out again itself (use-scans.ts). */
   const [scanned, setScanned] = useState<readonly string[]>([])
   const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
   const last = useRef(noKeys)
@@ -66,7 +66,7 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   function type(of: keyof Typed, to: string) {
     setTouched(true)
     setTyped((now) => ({ ...now, [of]: to }))
-    setScanned((now) => [...now.filter((each) => each !== of), ...(to && (now.includes(of) || last.current.text.trim().length >= 6) ? [of] : [])])
+    setScanned((now) => [...now.filter((each) => each !== of), ...(hasCode(to) && (now.includes(of) || last.current.text.trim().length >= 6) ? [of] : [])])
   }
   const field = (of: keyof Typed, label: string, maxLength: number, more: { hint?: string; inputMode?: 'numeric' } = {}) => <TextField {...more} label={label} error={wrong[of]} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
 
