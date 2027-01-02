@@ -171,7 +171,7 @@ const shown = [
   column.display({ id: 'price', header: 'ราคาต่อหน่วย', meta: number, cell: ({ row: { original } }) => priceOf(original) }),
   column.accessor('totalSatang', { header: 'ยอด', meta: number, cell: ({ getValue }) => satang(getValue()) }),
   column.accessor('discountSatang', { header: 'ส่วนลดท้ายบิล', meta: number, cell: ({ getValue }) => satang(getValue()) }),
-  column.display({ id: 'lots', header: 'Lot', cell: ({ row: { original } }) => <span className="wrap-anywhere">{lotsOf(original).map((each, i) => <span key={i} className="block">{each}</span>)}</span> }),
+  column.display({ id: 'lots', header: 'Lot', cell: ({ row: { original } }) => <span className="flex flex-col gap-2 wrap-anywhere">{lotsOf(original).map((each, i) => <span key={i} className="block">{each}</span>)}</span> }),
 ]
 const columns = column.columns(shown)
 const withCosts = column.columns([...shown, column.display({ id: 'cost', header: 'ทุนทั้งบรรทัด', meta: number, cell: ({ row: { original } }) => <>{costOf(original.cost)}{costNotes(original.part).map((each) => <span key={each} className="block font-sans text-sm font-normal whitespace-normal">{each}</span>)}</> })])

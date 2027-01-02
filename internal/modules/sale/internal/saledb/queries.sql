@@ -347,10 +347,6 @@ select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.factor, l.
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position;
 
--- name: BillLots :many
-select l.position, t.lot_id, t.qty_base from sale.sale_line l join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
-where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position, t.lot_id;
-
 -- name: BillPayments :many
 -- Without the reference, which may tell of a customer.
 select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from sale.sale_payment m where m.shop_id = sqlc.arg(shop)::bigint and m.sale_id = sqlc.arg(sale) order by m.id;

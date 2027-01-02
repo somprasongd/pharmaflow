@@ -71,6 +71,7 @@ func TestWhatABillSays(t *testing.T) {
 	equal(t, "BIL-01/S128 BIL-01/S134 the lines", body(is.Lines), `[{"check":{"serverDiscountSatang":200,"serverTotalSatang":2000},"discountSatang":200,"line":1,`+lot(2)+`,"name":"Made-up","qty":2,"qtyBase":2,"setPriceSatang":null,"totalSatang":2000,"unitName":"ชิ้น"},`+
 		`{"check":{"serverDiscountSatang":40,"serverTotalSatang":400},"discountSatang":40,"line":2,`+lot(1)+`,"name":"Made-up","qty":1,"qtyBase":1,"setPriceSatang":400,"totalSatang":400,"unitName":"ชิ้น"}]`)
 	s.run(t, "select set_config('pf.staff_id', '1', true); insert into stock.lot_change (shop_id, lot_id, version, lot_no, exp_date, reason) values (1, 1, 1, 'สมมติ-2', '2098-11-30', 'สมมติ')")
+	s.run(t, "update stock.lot_change set created_at = created_at - interval '1 hour'") // before the sale, or it would say what the lot was (S312)
 	equal(t, "BIL-01/S128 a lot that somebody corrected", body(s.details(t, manager, 1).Lines[1].Lots), `[{"expiresOn":"2098-11-30","isCorrected":true,"lotId":1,"lotNo":"สมมติ-2","qty":1}]`)
 	equal(t, "BIL-01/S134 the costs", body(is.Costs), `["1000","500"]`)
 	cash := `{"amountSatang":%d,"changeSatang":1000,"channel":"เงินสด","confirmerId":null,"confirmerName":null,"method":"cash","tenderedSatang":%d}`

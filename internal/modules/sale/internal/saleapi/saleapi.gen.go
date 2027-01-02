@@ -704,7 +704,7 @@ type BillLine struct {
 	IsNotCompared *bool `json:"isNotCompared,omitempty"`
 	Line          int32 `json:"line"`
 
-	// Lots What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known
+	// Lots What it took from the stock, and after that what filled the rest since (filledAt). Without those, together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known
 	Lots []BillLot `json:"lots"`
 
 	// Name As it was printed
@@ -756,8 +756,14 @@ type BillLineMerge struct {
 
 // BillLot defines model for BillLot.
 type BillLot struct {
+	// Change That the number or the last day is, or may be, another one than when the line took the lot. Not there: both are the same
+	Change *BillLotChange `json:"change,omitempty"`
+
 	// ExpiresOn As it is now, such as 2026-12-31
 	ExpiresOn *string `json:"expiresOn"`
+
+	// FilledAt When the line got it, for what it lacked when the bill came. Only for who sees costs. Not there: it took it when the bill came
+	FilledAt *time.Time `json:"filledAt,omitempty"`
 
 	// IsCorrected Somebody corrected the lot since it came in, so its number or date may have been another one when it was sold
 	IsCorrected bool  `json:"isCorrected"`
@@ -768,6 +774,24 @@ type BillLot struct {
 
 	// Qty In the base unit
 	Qty int32 `json:"qty"`
+}
+
+// BillLotChange That the number or the last day is, or may be, another one than when the line took the lot. Not there: both are the same
+type BillLotChange struct {
+	// CorrectedAt When somebody last corrected the number or the last day
+	CorrectedAt time.Time `json:"correctedAt"`
+
+	// TakenAt When the server took it from the stock. A bill that was sold without the server came later, and does not say what the device showed
+	TakenAt time.Time `json:"takenAt"`
+
+	// Was What it was when the line took it. Null: nobody knew it then. Not there: nobody can tell, as it is not known whether that was before or after a correction
+	Was *BillLotWas `json:"was,omitempty"`
+}
+
+// BillLotWas What it was when the line took it. Null: nobody knew it then. Not there: nobody can tell, as it is not known whether that was before or after a correction
+type BillLotWas struct {
+	ExpiresOn *string `json:"expiresOn"`
+	LotNo     *string `json:"lotNo"`
 }
 
 // BillMadeProduct What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
