@@ -17,18 +17,18 @@ import { unfitText } from '@/ui/unfit-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
-import { ofScope } from './bill-words'
+import { ofScope, paperRights, type PaperRights } from './bill-words'
 import { cameWords, claimOf, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
 import { useReturns } from './use-returns'
 
 /** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. onShift: only for who may open the page of the shifts. */
-type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; /** Whose bills this person sees. Undefined: the server did not say. */ scope?: SalesScope | undefined; onQueue: () => void; onBackorders?: (() => void) | undefined; onShift: ((id: string) => void) | undefined }
+type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; me?: PaperRights['me']; /** Whose bills this person sees. Undefined: the server did not say. */ scope?: SalesScope | undefined; onQueue: () => void; onBackorders?: (() => void) | undefined; onShift: ((id: string) => void) | undefined }
 /** Who can be chosen. Everybody who gave or confirmed something is in every answer, and a seller of what another name stands on only with that row. */
 type Names = Record<'staffId' | 'overriderId' | 'confirmerId' | 'adderId' | 'sellerId', Record<string, string>>
 const nobody: Names = { staffId: {}, overriderId: {}, confirmerId: {}, adderId: {}, sellerId: {} }
 
 /** What the owner may look at afterwards. Nobody has to close any of it (docs/adr/0040-block-warn-or-review-later.md). */
-export function OwnerList({ title, search, onSearch, rights, scope, onQueue, onBackorders, onShift }: OwnerListProps) {
+export function OwnerList({ title, search, onSearch, rights, scope, me, onQueue, onBackorders, onShift }: OwnerListProps) {
   /** A day that somebody is still typing. */
   const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
   const [wrong, setWrong] = useState<Record<string, string>>({})
@@ -95,7 +95,7 @@ export function OwnerList({ title, search, onSearch, rights, scope, onQueue, onB
         </div>
         <Items asked={asked} rights={rights} scope={scope} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={rights.split(' ').includes('view-health')} paper={paperRights((right) => rights.split(' ').includes(right), me)} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
     </Page>
   )

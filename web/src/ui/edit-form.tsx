@@ -110,7 +110,7 @@ export function EditForm<Name extends string, Seen>({ title, confirm, names, see
       return setMessage({ kind: 'unknown', title: 'ไม่ทราบว่าบันทึกแล้วหรือยัง', lines: [look ? 'ที่พิมพ์ไว้ยังอยู่ โหลดค่าตอนนี้มาดูก่อน จึงจะบันทึกได้อีก' : 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ ถ้ามีชื่อนี้แล้วจะเปิดตัวเดิม ไม่เพิ่มซ้ำ'] })
     }
     if (problem.code === 'changed' && look) return compare(true)
-    const fields = (problem.fields ?? []).map((each) => ({ ...each, field: each.field.replace(/^details\./, '') }))
+    const fields = (problem.fields ?? []).map((each) => ({ ...each, field: each.field.replace(/^(details|fields)\./, '') }))
     setWrong(fields)
     const others = fields.filter(({ field }) => !(field in names)).map((each) => each.message)
     if (others.length > 0 || fields.length === 0) setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก', lines: others.length > 0 ? others : [problem.message ?? ''] })

@@ -10,7 +10,8 @@ import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { afterStray, english, hasCode, isLetterCode, keysWith, noKeys, useStray } from '@/ui/scan'
+import { knownOf, paperNames, professions as kept, saysNone } from '@/ui/prescription-words'
+import { afterStray, english, hasCode, isLikeCode, keysWith, noKeys, useStray } from '@/ui/scan'
 import { ageOf, mostWithMonths } from './history-dialog'
 import { codeWords } from './history-words'
 import type { Sale } from './use-sale'
@@ -20,9 +21,7 @@ import type { Sale } from './use-sale'
 type Typed = Record<'prescriberName' | 'prescriptionNo' | 'patientName' | 'years' | 'months' | 'patientAddress' | 'prescriberPlace', string>
 export const what = 'ใบสั่งยา'
 const other = 'other'
-const professions: [string, string][] = [['physician', 'แพทย์'], ['dentist', 'ทันตแพทย์'], ['veterinarian', 'สัตวแพทย์'], [other, 'อื่น']]
-/** What a slow scanner may have sent. Somebody may type such a number of a prescription too, so it is only to be looked at. */
-const isLikeCode = (run: string) => [run, english(run)].some((its) => /\d{8,}/.test(its) || isLetterCode(its))
+const professions: [string, string][] = [...kept, [other, 'อื่น']]
 const text = (its: string | number | null | undefined) => `${its ?? ''}`
 
 /** The first time with who takes the drug, as far as the bill knows. An age that was asked of somebody else is not theirs. */
@@ -58,17 +57,18 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
 
   const shown = lines.filter(({ key, productId }) => { const its = productOf(productId); return keys.includes(key) || !its || mayBeDrug(its) })
   const covered = keys.filter((key) => lines.some((l) => l.key === key))
-  const age = ageOf(typed.years, typed.months)
+  const age = ageOf(knownOf(typed.years), knownOf(typed.months))
   /** A number of a prescription may be as long as a barcode, so there it has to come as from a scanner, or end in one of the shop. */
   const endsInCode = (its: string) => [its, english(its)].some((each) => [8, 12, 13, 14].some((n) => isLikeBarcode(each.slice(-n)) && catalogue.scan(each.slice(-n)).is !== 'unknown'))
   const isCode = (of: keyof Typed) => scanned.includes(of) || (!!typed[of].trim() && ((of === 'prescriberName' || of === 'patientName') ? hasCode(typed[of]) : endsInCode(typed[of].trim())))
   const wrong: Partial<Record<keyof Typed, string>> = Object.fromEntries((Object.keys(typed) as (keyof Typed)[]).flatMap((of) => (isCode(of) ? [[of, codeWords]] : [])))
   if (age === undefined) wrong.years ??= 'ปี 0 ถึง 150 เดือน 0 ถึง 11'
-  if (isTried && !typed.prescriberName.trim()) wrong.prescriberName ??= 'ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'
+  if (saysNone(typed.prescriptionNo)) wrong.prescriptionNo ??= 'ใบสั่งไม่มีเลขให้เว้นช่องนี้ว่าง'
+  if (isTried && !knownOf(typed.prescriberName)) wrong.prescriberName ??= 'ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'
   const noProfession = isTried && !profession ? 'เลือกวิชาชีพตามใบสั่ง' : undefined
   const isOther = profession === other
   /** What is here now cannot be kept, and the one before still goes with the bill. Whoever sells has to say which it is to be. */
-  const hasToChoose = isSeller && lines.some(({ key }) => was?.keys.includes(key)) && (isOther || !covered.length || !typed.prescriberName.trim())
+  const hasToChoose = isSeller && lines.some(({ key }) => was?.keys.includes(key)) && (isOther || !covered.length || !knownOf(typed.prescriberName))
   const leave = () => (hasToChoose ? notice.current?.focus() : onClose())
 
   function type(of: keyof Typed, to: string) {
@@ -82,8 +82,8 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   async function save() {
     setTried(true)
     setFailed(false)
-    if (Object.keys(wrong).length || !typed.prescriberName.trim() || !profession || isOther || !covered.length) return
-    const orNull = (of: keyof Typed) => typed[of].trim() || null
+    if (Object.keys(wrong).length || !knownOf(typed.prescriberName) || !profession || isOther || !covered.length) return
+    const orNull = (of: keyof Typed) => knownOf(typed[of]) || null
     const said: PrescriptionSaid = {
       patientName: orNull('patientName'), patientYears: age?.years ?? null, patientMonths: age?.months ?? null, patientAddress: orNull('patientAddress'),
       prescriberName: orNull('prescriberName'), prescriberProfession: profession, prescriberPlace: orNull('prescriberPlace'), prescriptionNo: orNull('prescriptionNo'),
@@ -126,10 +126,10 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
               <DialogDescription className="text-sm text-muted-foreground">กรอกตามใบสั่งตัวจริง · อยู่ในเครื่องจนเซิร์ฟเวอร์รับบิล ปิดโปรแกรมก่อนขายต้องกรอกใหม่</DialogDescription>
               {approvals.some(({ gates }) => gates.some((gate) => gatesOfDrugs.includes(gate))) && <Notice kind="warn" title="เภสัชกรยืนยันบิลนี้แล้ว">แก้ใบสั่งหรือเพิ่มยาที่ครอบ ต้องยืนยันใหม่</Notice>}
               <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
-                {field('prescriberName', 'ชื่อผู้สั่งยา', 200)}
-                <RadioField label="วิชาชีพผู้สั่ง" options={professions} value={profession ?? ''} error={noProfession} onChange={(to) => { setTouched(true); setProfession(to) }} />
+                {field('prescriberName', paperNames.prescriberName, 200)}
+                <RadioField label={paperNames.prescriberProfession} options={professions} value={profession ?? ''} error={noProfession} onChange={(to) => { setTouched(true); setProfession(to) }} />
                 {isOther && <div className="sm:col-span-2"><Notice kind="block" title="โปรแกรมยังไม่เก็บใบสั่งของวิชาชีพอื่น">{hasToChoose ? 'บันทึกที่เลือกนี้ไม่ได้ ใบสั่งเดิมยังอยู่กับบิล' : 'ใบสั่งนี้จะไม่ไปกับบิล และใช้ขายยาควบคุมพิเศษไม่ได้'}</Notice></div>}
-                {field('prescriptionNo', 'เลขใบสั่ง', 100, { hint: 'ไม่มีเลขเว้นว่างได้' })}
+                {field('prescriptionNo', paperNames.prescriptionNo, 100, { hint: 'ไม่มีเลขเว้นว่างได้' })}
               </div>
               <fieldset className="flex flex-col gap-1">
                 <legend className="font-semibold">ยาที่อยู่ในใบสั่งนี้</legend>
@@ -138,13 +138,13 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
               </fieldset>
               <h3 className="font-semibold">ช่องของบัญชี ขย.12 <span className="text-sm font-normal text-muted-foreground">ไม่รู้เว้นว่างได้</span></h3>
               <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
-                {field('patientName', 'ชื่อผู้ป่วย', 200, !was && cart.receiver ? { hint: 'มาจากผู้รับยาของบิล ดูว่าตรงกับใบสั่ง' } : {})}
+                {field('patientName', paperNames.patientName, 200, !was && cart.receiver ? { hint: 'มาจากผู้รับยาของบิล ดูว่าตรงกับใบสั่ง' } : {})}
                 <div className="grid grid-cols-2 gap-3">
-                  {field('years', 'อายุ (ปี)', 14, { inputMode: 'numeric' })}
-                  {typed.years.trim() !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', 'เดือน', 14, { inputMode: 'numeric' })}
+                  {field('years', paperNames.patientYears, 14, { inputMode: 'numeric' })}
+                  {knownOf(typed.years) !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', paperNames.patientMonths, 14, { inputMode: 'numeric' })}
                 </div>
-                {field('patientAddress', 'ที่อยู่ผู้ป่วย', 500)}
-                {field('prescriberPlace', 'ที่อยู่หรือที่ทำงานผู้สั่ง', 500)}
+                {field('patientAddress', paperNames.patientAddress, 500)}
+                {field('prescriberPlace', paperNames.prescriberPlace, 500)}
               </div>
               <div ref={notice} tabIndex={-1} className="rounded-md empty:hidden">{hasToChoose && <Notice kind="warn" title="ใบสั่งเดิมยังอยู่กับบิล และยังใช้ขายได้">เลือกว่าจะเอาใบสั่งออก หรือเก็บใบเดิมไว้</Notice>}{failed && <Notice kind="block" title="ยังไม่ได้บันทึกใบสั่ง">เบราว์เซอร์นี้เข้ารหัสไม่ได้ เปิดโปรแกรมด้วย https หรือแจ้งผู้ดูแลร้าน</Notice>}</div>
             </>}

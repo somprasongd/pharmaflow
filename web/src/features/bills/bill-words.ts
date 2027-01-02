@@ -20,6 +20,10 @@ export function likely(q: string, isCode: boolean): LookFor {
 
 /** What a page says of whose bills it has: own to who sees only theirs, nothing to who sees all, and anybody when the server did not say which. */
 export const ofScope = (scope: SalesScope | undefined, own: string, anybody: string) => (scope === 'all' ? '' : scope === 'own' ? own : anybody)
+/** Of the prescription of a bill. sees: who may not is told how much is missing and nothing else. */
+export type PaperRights = { sees: boolean; fills: boolean; /** Who is here, and on which device. Not there: nobody knows. */ me?: { id: number; device: string } | undefined }
+/** As the server decides it. */
+export const paperRights = (has: (right: 'view-health' | 'open-health-when-needed' | 'edit-drug-register') => boolean, me?: PaperRights['me']): PaperRights => ({ me, sees: has('view-health') || has('open-health-when-needed'), fills: has('view-health') && has('edit-drug-register') })
 
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')

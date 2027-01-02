@@ -29,6 +29,8 @@ var onDevice = map[string]string{
 	"GET /api/sale-set/customers":    "the same device finds a customer without the server too, and has to have them before the net is away. Only who bought something in this shop or was added in it within 12 months, and of each only the key, the name and the phone: nothing about health, and no bill. The till shows them only to who may see customers, and forgets them after 30 days without the server (CUS-02/S20, S21, S23, S29, S31)",
 	"GET /api/sale-set/labels":       "the same device prints labels without the server too. Central data that is the same in every shop, which of it is for what the shop sells, and what the pharmacists of the legal entity wrote to be printed for customers: its labels and its warnings, without who wrote them. No cost, no price, and nothing about staff or customers (OFF-01/S360, S364, LBL-05/S16)",
 	"POST /api/sale-set/changes":     "the same, but only what is not as the device has it. It writes nothing (OFF-01/S75)",
+
+	"POST /api/prescription-pictures": "a picture of a prescription comes after its bill, also when nobody stands there. Only one that a prescription of the same device names, and the answer has nothing (POS-07/S172, S173)",
 }
 
 // Each of these answers anybody who unlocked the device, without a right, and only about themselves, this device or what the shop prints for its customers.

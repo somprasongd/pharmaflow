@@ -273,7 +273,7 @@ func TestPictureAfterASale(t *testing.T) {
 	at := db.New(f.db.App)
 	staff, goods, products := org.New(at), stock.New(at), catalog.New(at, drugref.New(), stock.HasMoved)
 	f.app = build(api.Spec, fstest.MapFS{}, func(fiber.Ctx) (org.Session, bool, error) { return f.who, f.who.Shop > 0, nil }, staff,
-		staff, products, sale.New(at, goods, products), uploadAPI{staff, products, f.shelf, sending})
+		staff, products, sale.New(at, goods, products), uploadAPI{staff, products, nil, f.shelf, sending})
 	drug := strings.Replace(madeUpDrug, `"general"`, `"dangerous"`, 1)
 	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products", drug); status != http.StatusCreated {
 		t.Fatal(status, text)

@@ -74,6 +74,8 @@ export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount
   asksPinAgain?: boolean | undefined
   /** Whether the server keeps a prescription apart from the bill. Anything but true: it may not, and none may be sent. */
   takesPrescriptions?: boolean | undefined
+  /** Whether that prescription may have pictures. As takesPrescriptions. No page sends one yet. */
+  takesPrescriptionPictures?: boolean | undefined
   /** Missing: the shop never said, or as blocksOverCeiling. Then there is no such time. */
   cutoffs?: Cutoffs | undefined
   /** Those in use, without cash. Missing as above, or none: firstChannels. method: as a newer server says it, one that this page does not know. */
@@ -145,7 +147,7 @@ const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: 
 const lot = fields<LotInSet>({ id, productId: id, lotNo: orNone(orNull(text)), expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
-const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), showPictures: orNone(yesOrNo), blocksOverCeiling: ifYesOrNo, asksPinAgain: ifYesOrNo, takesPrescriptions: ifYesOrNo, cutoffs: ifCutoffs, payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
+const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), showPictures: orNone(yesOrNo), blocksOverCeiling: ifYesOrNo, asksPinAgain: ifYesOrNo, takesPrescriptions: ifYesOrNo, takesPrescriptionPictures: ifYesOrNo, cutoffs: ifCutoffs, payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 

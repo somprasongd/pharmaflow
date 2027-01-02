@@ -55,7 +55,7 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ViewCustomers, org.Classify}, Count: customer.CountAlike}, // both, as merging two needs
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
-	{Kind: "bill.prescription_incomplete", Title: "ใบสั่งยาที่ขาดช่องของ ขย.12 หรือไม่มาถึง ในรอบหนึ่งปี", OpenAt: "/sale/bills", // the page that fills it in comes with #701
+	{Kind: "bill.prescription_incomplete", Title: "ใบสั่งยาที่ขาดช่องของ ขย.12 หรือไม่มาถึง ในรอบหนึ่งปี", OpenAt: "/sale/bills",
 		Needs: []org.Right{org.ViewHealth, org.EditRegister}, List: papers}, // both, as filling it in needs
 	{Kind: "shift.to_count_late", Title: "รอบขายที่ตัดยอดแล้ว รอนับเงินเกินเวลาที่ร้านตั้งไว้ · นับทั้งลิ้นชักครั้งเดียวที่เครื่องขายนั้น", OpenAt: "/sale/shifts?waiting=true", Urgent: true,
 		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(true, false)},

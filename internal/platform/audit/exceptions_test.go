@@ -65,7 +65,8 @@ var untraced = map[string]string{
 	"sale.sale_return_line: insert update delete":    "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
 	"sale.sale_return_payment: insert update delete": "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
 
-	"sale.sale_prescription_fill: insert update delete": "the row itself says who, when and on which device. The database refuses every later change, and an event says which bill (POS-07/S150, S156)",
+	"sale.sale_prescription_picture: insert update delete": "the row itself says which device and when. The database refuses every later change, and an event says each time who looks (POS-07/S178)",
+	"sale.sale_prescription_fill: insert update delete":    "the row itself says who, when and on which device. The database refuses every later change, and an event says which bill (POS-07/S150, S156)",
 
 	"platform.file_check: insert update delete":   "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
 	"platform.file_loose: insert update delete":   "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
