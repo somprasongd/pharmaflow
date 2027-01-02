@@ -14,6 +14,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlikeGroupBy.
+const (
+	Name  AlikeGroupBy = "name"
+	Phone AlikeGroupBy = "phone"
+)
+
+// Valid indicates whether the value is a known member of the AlikeGroupBy enum.
+func (e AlikeGroupBy) Valid() bool {
+	switch e {
+	case Name:
+		return true
+	case Phone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CustomerFromTillResult.
 const (
 	CustomerFailed  CustomerFromTillResult = "failed"
@@ -100,6 +118,51 @@ func (e HealthUse) Valid() bool {
 		return false
 	}
 }
+
+// AlikeCustomer defines model for AlikeCustomer.
+type AlikeCustomer struct {
+	// DifferentFrom The keys of those in customers of whom somebody said already that this is another person
+	DifferentFrom []openapi_types.UUID `json:"differentFrom"`
+
+	// FoundAs The name of a file that was merged into this one and has that phone or name, when this one does not. Say so
+	FoundAs *string `json:"foundAs,omitempty"`
+
+	// Key Of the main file
+	Key  openapi_types.UUID `json:"key"`
+	Name string             `json:"name"`
+
+	// PhoneEnd As in CustomerInList
+	PhoneEnd *string `json:"phoneEnd"`
+
+	// Version For DifferentCustomer
+	Version int32 `json:"version"`
+}
+
+// AlikeCustomers defines model for AlikeCustomers.
+type AlikeCustomers struct {
+	Groups []AlikeGroup `json:"groups"`
+
+	// Next For after. Missing: there are no more
+	Next *int64 `json:"next,omitempty"`
+}
+
+// AlikeGroup defines model for AlikeGroup.
+type AlikeGroup struct {
+	// By What all of them have in common
+	By AlikeGroupBy `json:"by"`
+
+	// Customers From 2 to 20. Who was compared with the fewest of the others comes first
+	Customers []AlikeCustomer `json:"customers"`
+
+	// IsMore true: there are more. They come once these are merged or said to be different
+	IsMore bool `json:"isMore"`
+
+	// PhoneEnd The last 4 digits of that phone. Missing: it is the name
+	PhoneEnd *string `json:"phoneEnd,omitempty"`
+}
+
+// AlikeGroupBy What all of them have in common
+type AlikeGroupBy string
 
 // ComparedCustomer defines model for ComparedCustomer.
 type ComparedCustomer struct {
@@ -303,6 +366,20 @@ type CustomersFromTillResults struct {
 	Results []CustomerFromTillResult `json:"results"`
 }
 
+// DifferentCustomer defines model for DifferentCustomer.
+type DifferentCustomer struct {
+	Key openapi_types.UUID `json:"key"`
+
+	// Version Of AlikeCustomer as it was shown
+	Version int32 `json:"version"`
+}
+
+// DifferentCustomers defines model for DifferentCustomers.
+type DifferentCustomers struct {
+	// Customers At least 2
+	Customers []DifferentCustomer `json:"customers"`
+}
+
 // FieldProblem defines model for FieldProblem.
 type FieldProblem struct {
 	// Field Where it is in the request, such as roles.0 or person.licenseNo
@@ -478,6 +555,12 @@ type Problem struct {
 	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
+// ListAlikeCustomersParams defines parameters for ListAlikeCustomers.
+type ListAlikeCustomersParams struct {
+	// After next of the answer before
+	After *int64 `form:"after,omitempty" json:"after,omitempty"`
+}
+
 // OpenCustomerHealthParams defines parameters for OpenCustomerHealth.
 type OpenCustomerHealthParams struct {
 	// About Ask for no more than what is shown
@@ -486,6 +569,9 @@ type OpenCustomerHealthParams struct {
 
 // AddCustomerJSONRequestBody defines body for AddCustomer for application/json ContentType.
 type AddCustomerJSONRequestBody = CustomerAdd
+
+// SayCustomersDifferJSONRequestBody defines body for SayCustomersDiffer for application/json ContentType.
+type SayCustomersDifferJSONRequestBody = DifferentCustomers
 
 // AddCustomersFromTillJSONRequestBody defines body for AddCustomersFromTill for application/json ContentType.
 type AddCustomersFromTillJSONRequestBody = CustomersFromTill
@@ -507,6 +593,12 @@ type ServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
 	// (POST /api/customers)
 	AddCustomer(c fiber.Ctx) error
+	// ListAlikeCustomers Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+	// (GET /api/customers/alike)
+	ListAlikeCustomers(c fiber.Ctx, params ListAlikeCustomersParams) error
+	// SayCustomersDiffer Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
+	// (POST /api/customers/different)
+	SayCustomersDiffer(c fiber.Ctx) error
 	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
 	// (POST /api/customers/from-till)
 	AddCustomersFromTill(c fiber.Ctx) error
@@ -544,6 +636,61 @@ func (siw *ServerInterfaceWrapper) AddCustomer(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.AddCustomer(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListAlikeCustomers operation middleware
+func (siw *ServerInterfaceWrapper) ListAlikeCustomers(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAlikeCustomersParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", query, &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter after: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListAlikeCustomers(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SayCustomersDiffer operation middleware
+func (siw *ServerInterfaceWrapper) SayCustomersDiffer(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SayCustomersDiffer(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -779,6 +926,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/customers", wrapper.AddCustomer)
 
+	router.Get(options.BaseURL+"/api/customers/alike", wrapper.ListAlikeCustomers)
+
+	router.Post(options.BaseURL+"/api/customers/different", wrapper.SayCustomersDiffer)
+
 	router.Post(options.BaseURL+"/api/customers/from-till", wrapper.AddCustomersFromTill)
 
 	router.Post(options.BaseURL+"/api/customers/search", wrapper.FindCustomers)
@@ -819,6 +970,63 @@ type AddCustomerdefaultJSONResponse struct {
 }
 
 func (response AddCustomerdefaultJSONResponse) VisitAddCustomerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListAlikeCustomersRequestObject struct {
+	Params ListAlikeCustomersParams
+}
+
+type ListAlikeCustomersResponseObject interface {
+	VisitListAlikeCustomersResponse(ctx fiber.Ctx) error
+}
+
+type ListAlikeCustomers200JSONResponse AlikeCustomers
+
+func (response ListAlikeCustomers200JSONResponse) VisitListAlikeCustomersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListAlikeCustomersdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListAlikeCustomersdefaultJSONResponse) VisitListAlikeCustomersResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SayCustomersDifferRequestObject struct {
+	Body *SayCustomersDifferJSONRequestBody
+}
+
+type SayCustomersDifferResponseObject interface {
+	VisitSayCustomersDifferResponse(ctx fiber.Ctx) error
+}
+
+type SayCustomersDiffer204Response struct {
+}
+
+func (response SayCustomersDiffer204Response) VisitSayCustomersDifferResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SayCustomersDifferdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SayCustomersDifferdefaultJSONResponse) VisitSayCustomersDifferResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1052,6 +1260,12 @@ type StrictServerInterface interface {
 	// AddCustomer Add the file of a customer, for all shops of the legal entity
 	// (POST /api/customers)
 	AddCustomer(ctx context.Context, request AddCustomerRequestObject) (AddCustomerResponseObject, error)
+	// ListAlikeCustomers Files that may be of the same customer, as they have the same phone or name. Nothing is merged
+	// (GET /api/customers/alike)
+	ListAlikeCustomers(ctx context.Context, request ListAlikeCustomersRequestObject) (ListAlikeCustomersResponseObject, error)
+	// SayCustomersDiffer Say that each of these files is of another person than each of the others. Nobody is asked again until a name or phone changes
+	// (POST /api/customers/different)
+	SayCustomersDiffer(ctx context.Context, request SayCustomersDifferRequestObject) (SayCustomersDifferResponseObject, error)
 	// AddCustomersFromTill Give the server the customers that somebody added on this device, also when it is locked
 	// (POST /api/customers/from-till)
 	AddCustomersFromTill(ctx context.Context, request AddCustomersFromTillRequestObject) (AddCustomersFromTillResponseObject, error)
@@ -1127,6 +1341,72 @@ func (sh *strictHandler) AddCustomer(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(AddCustomerResponseObject); ok {
 		if err := validResponse.VisitAddCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListAlikeCustomers operation middleware
+func (sh *strictHandler) ListAlikeCustomers(ctx fiber.Ctx, params ListAlikeCustomersParams) error {
+	var request ListAlikeCustomersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListAlikeCustomers(ctx.Context(), request.(ListAlikeCustomersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAlikeCustomers")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListAlikeCustomersResponseObject); ok {
+		if err := validResponse.VisitListAlikeCustomersResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SayCustomersDiffer operation middleware
+func (sh *strictHandler) SayCustomersDiffer(ctx fiber.Ctx) error {
+	var request SayCustomersDifferRequestObject
+
+	var body SayCustomersDifferJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SayCustomersDiffer(ctx.Context(), request.(SayCustomersDifferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SayCustomersDiffer")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SayCustomersDifferResponseObject); ok {
+		if err := validResponse.VisitSayCustomersDifferResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
