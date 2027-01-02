@@ -306,24 +306,31 @@ type one struct {
 	list             string
 }
 
-// told is what the scenarios say, word for word: the allergies, a condition, and what somebody takes. The merge is on day 3.
-func told(its []one, isMerged bool) string {
+// told is what the scenarios say, word for word: the allergies, a condition, and what somebody takes. merged has the day on which each file was merged, of the
+// main one the first. Nobody answers on such a day. Empty: there is one file, and it never was.
+func told(its []one, merged map[int]int) string {
 	some := func(is func(one) bool) bool { return slices.ContainsFunc(its, is) }
 	isLast := func(a one, of func(one) bool) bool { // on the same day a yes is the last
 		return of(a) && !some(func(b one) bool { return of(b) && (b.day > a.day || b.day == a.day && b.yes && !a.yes) })
 	}
-	all, isAfter := func(one) bool { return true }, func(a one) bool { return isMerged && a.day > 3 }
-	before := func(file int) func(one) bool { return func(a one) bool { return a.file == file && !isAfter(a) } }
-	isOfFile := func(a one) bool { return isLast(a, before(1)) || isLast(a, before(2)) }
-	stands := func(a one) bool {
-		return (isOfFile(a) || isAfter(a)) && !some(func(b one) bool { return isAfter(b) && b.day > a.day && b.yes != a.yes && b.isConfirmed })
+	all := func(one) bool { return true }
+	isAfter := func(b, a one) bool { return len(merged) > 0 && b.day > merged[a.file] && b.day > merged[b.file] } // the merge of both files
+	before := func(file int) func(one) bool {
+		return func(a one) bool { return a.file == file && !isAfter(a, a) }
 	}
-	takes := func(a one) bool { return isLast(a, isAfter) || !some(isAfter) && isOfFile(a) }
+	stands := func(a one) bool {
+		return (isAfter(a, a) || isLast(a, before(a.file))) && !some(func(b one) bool { return isAfter(b, a) && b.day > a.day && b.yes != a.yes && b.isConfirmed })
+	}
+	takes := func(a one) bool {
+		return isLast(a, func(b one) bool { return b.file == a.file || isAfter(b, a) })
+	}
 	said := func(isYes bool, is func(one) bool) bool {
 		return some(func(a one) bool { return a.yes == isYes && is(a) })
 	}
 	isAllergic := some(func(a one) bool {
-		return a.list == "on" || a.yes && a.list == "" && !some(func(b one) bool { return !b.yes && b.day > a.day && b.isConfirmed })
+		return a.list == "on" || a.yes && a.list == "" && !some(func(b one) bool {
+			return !b.yes && b.day > a.day && b.isConfirmed && (b.file == a.file || isAfter(b, a))
+		})
 	})
 	isLastNo := said(false, func(a one) bool { return isLast(a, all) })
 	return outcome(isAllergic, isLastNo, isLastNo) + outcome(said(true, stands), isLastNo, said(false, stands)) + outcome(said(true, takes), isLastNo, said(false, takes))
@@ -336,17 +343,17 @@ func outcome(isYes, isLastNo, isNone bool) string {
 	return map[bool]string{true: "none false, ", false: "not_asked false, "}[isNone]
 }
 
-// TestHealthInEveryOrder has up to three answers, each of every kind, in both files, before and after the merge, also on the same day.
+// TestHealthInEveryOrder has up to three answers, each of every kind, in every file, before and after each merge, also on the same day.
 func TestHealthInEveryOrder(t *testing.T) {
 	at := func(day int) pgtype.Timestamptz {
 		return pgtype.Timestamptz{Time: time.Unix(int64(day), 0), Valid: true}
 	}
-	check := func(its []one, isMerged bool) {
+	check := func(its []one, merged map[int]int) {
 		var all []answered
 		var rows []customerdb.ListAllergiesRow
-		isOn, merged := false, pgtype.Timestamptz{Time: at(3).Time, Valid: isMerged}
+		isOn := false
 		for i, a := range its {
-			all = append(all, answered{ID: int64(i), CustomerID: int64(a.file), IsYes: a.yes, AskedAt: at(a.day), IsConfirmed: a.isConfirmed, MergedAt: merged})
+			all = append(all, answered{ID: int64(i), CustomerID: int64(a.file), IsYes: a.yes, AskedAt: at(a.day), IsConfirmed: a.isConfirmed, MergedAt: pgtype.Timestamptz{Time: at(merged[a.file]).Time, Valid: len(merged) > 0}})
 			if isOn = isOn || a.list == "on"; a.list != "" {
 				rows = append(rows, customerdb.ListAllergiesRow{AskedID: &all[i].ID, IsEnded: a.list == "ended"})
 			}
@@ -355,21 +362,65 @@ func TestHealthInEveryOrder(t *testing.T) {
 		for _, a := range []Answer{allergyOf(all, rows), conditionOf(all), answerOf(medicinesOf(all))} {
 			text += fmt.Sprintf("%s %t, ", a.Is, a.IsConflict)
 		}
-		if want := told(its, isMerged); text != want || isOn && !strings.HasPrefix(text, "yes") {
-			t.Fatalf("CUS-01/S32 CUS-03/S40 CUS-03/S41 CUS-03/S42 merged %t, %+v: %s, want %s", isMerged, its, text, want)
+		if want := told(its, merged); text != want || isOn && !strings.HasPrefix(text, "yes") {
+			t.Fatalf("CUS-01/S32 CUS-03/S40 CUS-03/S41 CUS-03/S42 CUS-03/S45 merged %v, %+v: %s, want %s", merged, its, text, want)
 		}
 	}
-	var add func(its []one, isMerged bool)
-	add = func(its []one, isMerged bool) {
-		if check(its, isMerged); len(its) == 3 {
+	var add func(its []one, merged map[int]int, days ...int)
+	add = func(its []one, merged map[int]int, days ...int) {
+		if check(its, merged); len(its) == 3 {
 			return
 		}
-		for i := range 64 {
-			if a := (one{1 + i%2, []int{1, 2, 4, 5}[i/2%4], i >= 16, i/8%2 == 1, []string{"", "", "on", "ended"}[i/16]}); isMerged || a.file == 1 {
-				add(append(slices.Clone(its), a), isMerged)
+		for file := range max(1, len(merged)) {
+			for i := range 8 * len(days) {
+				add(append(slices.Clone(its), one{file + 1, days[i/8], i%4 > 0, i/4%2 == 1, []string{"", "", "on", "ended"}[i%4]}), merged, days...)
 			}
 		}
 	}
-	add(nil, false)
-	add(nil, true)
+	add(nil, nil, 1, 2, 4, 5)
+	add(nil, map[int]int{1: 3, 2: 3}, 1, 2, 4, 5)
+	add(nil, map[int]int{1: 3, 2: 3, 3: 6}, 1, 4, 7)
+}
+
+func TestHealthOfThreeFiles(t *testing.T) {
+	s, owner := ill(t)
+	on := func(merge int, day string) {
+		t.Helper()
+		change(t, owner, fmt.Sprintf("update customer.customer_merge set created_at = '2026-%s 12:00+07' where id = %d", day, merge))
+	}
+	no := func(day string) { // in the main file, by a pharmacist
+		t.Helper()
+		for _, about := range []string{"allergy", "made_up", "medicine"} {
+			says(t, owner, 2, about, false, day)
+			confirm(t, owner)
+		}
+	}
+	for _, file := range []int{1, 3} {
+		says(t, owner, file, "allergy", true, "02-01")
+		says(t, owner, file, "made_up", true, "02-01")
+		says(t, owner, file, "medicine", true, "02-01", fmt.Sprint("ยาสมมติ ", file))
+	}
+	yes := func(file int) string {
+		return fmt.Sprintf("allergy yes 02-01/4/1 conflict, made_up yes 02-01/4/1 conflict, medicine yes 02-01/4/1 conflict +ยาสมมติ %d 02-01/4/1", file)
+	}
+	none := func(day string) string {
+		return fmt.Sprintf("allergy none %[1]s/4/1, made_up none %[1]s/4/1, medicine none %[1]s/4/1", day)
+	}
+	no("03-01")
+	s.merges(t, 1, 2)
+	on(1, "04-01")
+	equal(t, "CUS-03/S40 CUS-03/S42 a no of the other file before the merge", s.health(t, 1), yes(1))
+	no("05-01")
+	equal(t, "CUS-03/S40 CUS-03/S42 and after it", s.health(t, 1), none("05-01"))
+	s.merges(t, 3, 2)
+	on(2, "06-01")
+	equal(t, "CUS-03/S45 that was before the merge of the third", s.health(t, 1), yes(3))
+	no("07-01")
+	equal(t, "CUS-03/S45 after all merges", s.health(t, 3), none("07-01"))
+	equal(t, "CUS-03/S46 split", s.splits(t, pharmacist, 3, 2)+s.health(t, 3), strings.ReplaceAll(yes(3), " conflict", ""))
+	s.merges(t, 3, 2)
+	on(3, "08-01")
+	equal(t, "CUS-03/S46 merged again", s.health(t, 2), yes(3))
+	no("09-01")
+	equal(t, "CUS-03/S46 and asked again", s.health(t, 2), none("09-01"))
 }

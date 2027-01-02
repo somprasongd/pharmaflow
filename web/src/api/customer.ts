@@ -27,6 +27,7 @@ import type {
   Customer,
   CustomerAdd,
   CustomerChange,
+  CustomerHealth,
   CustomerMerge,
   CustomerMergeRefused,
   CustomerNotChanged,
@@ -35,6 +36,7 @@ import type {
   CustomersFound,
   CustomersFromTill,
   CustomersFromTillResults,
+  OpenCustomerHealthParams,
   ProblemResponse
 } from './api.gen.schemas';
 
@@ -618,7 +620,162 @@ export const useChangeCustomer = <TError = CustomerNotChanged | ProblemResponse,
       > => {
       return useMutation(getChangeCustomerMutationOptions(options), queryClient);
     }
-    export type mergeCustomerResponse204 = {
+    export type openCustomerHealthResponse200 = {
+  data: CustomerHealth
+  status: 200
+}
+
+export type openCustomerHealthResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type openCustomerHealthResponseSuccess = (openCustomerHealthResponse200) & {
+  headers: Headers;
+};
+export type openCustomerHealthResponseError = (openCustomerHealthResponseDefault) & {
+  headers: Headers;
+};
+
+export type openCustomerHealthResponse = (openCustomerHealthResponseSuccess | openCustomerHealthResponseError)
+
+export const getOpenCustomerHealthUrl = (key: string,
+    params: OpenCustomerHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/customers/${key}/health?${stringifiedParams}` : `/api/customers/${key}/health`
+}
+
+/**
+ * Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not, and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+ * @summary The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+ */
+export const openCustomerHealth = async (key: string,
+    params: OpenCustomerHealthParams, options?: RequestInit): Promise<openCustomerHealthResponse> => {
+
+  const res = await fetch(getOpenCustomerHealthUrl(key,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: openCustomerHealthResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as openCustomerHealthResponse
+}
+
+
+
+
+
+export const getOpenCustomerHealthQueryKey = (key: string,
+    params?: OpenCustomerHealthParams,) => {
+    const queryKey = [
+    `/api/customers/${key}/health`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof openCustomerHealth>>, ProblemResponse>;
+    }
+
+
+export const getOpenCustomerHealthQueryOptions = <TData = Awaited<ReturnType<typeof openCustomerHealth>>, TError = ProblemResponse>(key: string,
+    params: OpenCustomerHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getOpenCustomerHealthQueryKey(key,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof openCustomerHealth>>> = ({ signal }) => openCustomerHealth(key,params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: key !== null && key !== undefined,  gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> }
+}
+
+export type OpenCustomerHealthQueryResult = NonNullable<Awaited<ReturnType<typeof openCustomerHealth>>>
+export type OpenCustomerHealthQueryError = ProblemResponse
+
+
+/**
+ * Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not, and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+ * @summary The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+ */
+export function useOpenCustomerHealth<TData = Awaited<ReturnType<typeof openCustomerHealth>>, TError = ProblemResponse>(
+ key: string,
+    params: OpenCustomerHealthParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof openCustomerHealth>>,
+          TError,
+          Awaited<ReturnType<typeof openCustomerHealth>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> }
+/**
+ * Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not, and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+ * @summary The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+ */
+export function useOpenCustomerHealth<TData = Awaited<ReturnType<typeof openCustomerHealth>>, TError = ProblemResponse>(
+ key: string,
+    params: OpenCustomerHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof openCustomerHealth>>,
+          TError,
+          Awaited<ReturnType<typeof openCustomerHealth>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> }
+/**
+ * Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not, and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+ * @summary The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+ */
+export function useOpenCustomerHealth<TData = Awaited<ReturnType<typeof openCustomerHealth>>, TError = ProblemResponse>(
+ key: string,
+    params: OpenCustomerHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> }
+/**
+ * Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not, and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+ * @summary The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+ */
+export function useOpenCustomerHealth<TData = Awaited<ReturnType<typeof openCustomerHealth>>, TError = ProblemResponse>(
+ key: string,
+    params: OpenCustomerHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openCustomerHealth>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> } {
+
+  const queryOptions = getOpenCustomerHealthQueryOptions(key,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof openCustomerHealth>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type mergeCustomerResponse204 = {
   data: void
   status: 204
 }
