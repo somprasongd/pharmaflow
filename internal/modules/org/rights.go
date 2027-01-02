@@ -38,15 +38,16 @@ const (
 
 // The rights that Go code names. The others are used by their text in openapi.yaml.
 const (
-	Sell       Right = "sell"
-	Dispense   Right = "dispense-controlled"
-	ViewCost   Right = "view-cost"
-	ManageShop Right = "manage-shop"
-	ViewHealth Right = "view-health"
-	OpenHealth Right = "open-health-when-needed"
-	Classify   Right = "classify-drugs"
-	EditGoods  Right = "edit-products"
-	EditPrices Right = "edit-prices"
+	Sell          Right = "sell"
+	Dispense      Right = "dispense-controlled"
+	ViewCost      Right = "view-cost"
+	ManageShop    Right = "manage-shop"
+	ViewHealth    Right = "view-health"
+	OpenHealth    Right = "open-health-when-needed"
+	ViewAllergies Right = "view-allergies"
+	Classify      Right = "classify-drugs"
+	EditGoods     Right = "edit-products"
+	EditPrices    Right = "edit-prices"
 
 	PriceOnReceipt Right = "price-on-receipt"
 	ExceedDiscount Right = "exceed-discount-limit" // and set a price for one line
@@ -115,7 +116,7 @@ var table = []line{
 	{"ดู เพิ่ม และแก้ชื่อกับเบอร์ของลูกค้า และดูประวัติซื้อเฉพาะลูกค้าที่ยินยอมเรื่องสุขภาพ ลงบันทึกทุกครั้งที่เปิดประวัติ (04 ข้อ 5)", []right{
 		{"view-customers", "ดู เพิ่ม และแก้ชื่อกับเบอร์ของลูกค้า ดูเลขบิล วันที่ และยอดของลูกค้าทุกคนถ้าดูบิลได้ และดูประวัติซื้อของลูกค้าที่ยินยอม", of(Owner, Pharmacist, Assistant), Logged}}},
 	{"ดูข้อมูลสุขภาพอื่น นอกจากประวัติซื้อ", []right{
-		{"view-allergies", "ดูแพ้ยา", of(Pharmacist, Assistant), 0},
+		{ViewAllergies, "ดูแพ้ยา", of(Pharmacist, Assistant), 0},
 		{ViewHealth, "ดูข้อมูลสุขภาพทั้งหมด", of(Pharmacist), 0},
 		{OpenHealth, "เปิดข้อมูลสุขภาพเมื่อจำเป็น ลงบันทึกทุกครั้ง", of(Owner), Logged}}},
 	{"บันทึกความยินยอมเรื่องสุขภาพ และรับการถอนหรือคำตอบว่าไม่ยินยอม ซึ่งมีผลทันที (04 ข้อ 5)", []right{

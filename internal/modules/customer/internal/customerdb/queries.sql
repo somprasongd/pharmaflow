@@ -73,3 +73,21 @@ left join (select unnest(sqlc.arg(keys)::uuid[]) as key, unnest(sqlc.arg(times):
 cross join lateral (select case when c.created_shop_id = sqlc.arg(shop)::bigint and c.created_at >= sqlc.arg(since)::timestamptz then c.created_at end as at) a
 where b.at is not null or a.at is not null
 order by greatest(a.at, b.at) desc, c.id desc limit sqlc.arg(most)::integer;
+
+-- name: LogHealthOpened :exec
+-- Before the rows are read, for every file. PostgreSQL adds who, when, where and on which device.
+insert into customer.health_access_log (customer_id, about) select unnest(sqlc.arg(ids)::bigint[]), sqlc.arg(about)::text;
+
+-- name: ListAsked :many
+-- What was asked of these files about allergies, or about everything else, the last one first. merged_at: since when the file counts as another one.
+select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed, m.created_at as merged_at
+from customer.customer_asked a left join customer.customer_merge m on m.customer_id = a.customer_id and m.undone_at is null
+where a.customer_id = any (sqlc.arg(ids)::bigint[]) and (a.about = 'allergy') = sqlc.arg(is_allergy)::boolean order by a.asked_at desc, a.id desc;
+
+-- name: ListAllergies :many
+-- Also those that a pharmacist ended.
+select a.asked_id, a.ingredient_id, a.drug_group, a.raw_text, (a.ended_at is not null)::boolean as is_ended
+from customer.customer_allergy a where a.customer_id = any (sqlc.arg(ids)::bigint[]) order by a.id desc;
+
+-- name: ListMedicines :many
+select m.asked_id, m.ingredient_id, m.raw_text from customer.customer_medicine m where m.asked_id = any (sqlc.arg(asked)::bigint[]) order by m.id;

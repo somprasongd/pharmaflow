@@ -1,8 +1,8 @@
 // Package customer looks after who the customers of a legal entity are: a name, and a phone when it is known. All its shops
 // share the files. For another legal entity there is no such file, and nothing tells it that there is one (ADR 0028).
 //
-// A name and a phone are in no log, no address of a request and no entry of the trace. Nothing about health is here yet: a
-// customer has to agree to that first (docs/design/04 section 5).
+// A name and a phone are in no log, no address of a request and no entry of the trace. What a file says about health is in health.go,
+// and nobody can write or use it yet: a customer has to agree to that first (docs/design/04 section 5).
 package customer
 
 import (
