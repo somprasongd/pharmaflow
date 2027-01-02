@@ -31,6 +31,7 @@ import type {
   BillPage,
   BillPrescription,
   BillQueueClose,
+  BillQueueClosedPage,
   BillQueueClosing,
   BillQueuePage,
   BillReturnConflict,
@@ -53,6 +54,7 @@ import type {
   LabelPrints,
   ListBillQueueParams,
   ListBillsParams,
+  ListClosedBillQueueParams,
   ListCustomerBillsParams,
   ListForOwnerParams,
   ListShiftsParams,
@@ -1908,6 +1910,153 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
   const queryOptions = getListBillQueueQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listClosedBillQueueResponse200 = {
+  data: BillQueueClosedPage
+  status: 200
+}
+
+export type listClosedBillQueueResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listClosedBillQueueResponseSuccess = (listClosedBillQueueResponse200) & {
+  headers: Headers;
+};
+export type listClosedBillQueueResponseError = (listClosedBillQueueResponseDefault) & {
+  headers: Headers;
+};
+
+export type listClosedBillQueueResponse = (listClosedBillQueueResponseSuccess | listClosedBillQueueResponseError)
+
+export const getListClosedBillQueueUrl = (params?: ListClosedBillQueueParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bill-queue/closed?${stringifiedParams}` : `/api/bill-queue/closed`
+}
+
+/**
+ * Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills. Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+ * @summary What people closed in the queue of bills of this shop and why, the last time first
+ */
+export const listClosedBillQueue = async (params?: ListClosedBillQueueParams, options?: RequestInit): Promise<listClosedBillQueueResponse> => {
+
+  const res = await fetch(getListClosedBillQueueUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listClosedBillQueueResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listClosedBillQueueResponse
+}
+
+
+
+
+
+export const getListClosedBillQueueQueryKey = (params?: ListClosedBillQueueParams,) => {
+    const queryKey = [
+    `/api/bill-queue/closed`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, ProblemResponse>;
+    }
+
+
+export const getListClosedBillQueueQueryOptions = <TData = Awaited<ReturnType<typeof listClosedBillQueue>>, TError = ProblemResponse>(params?: ListClosedBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListClosedBillQueueQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listClosedBillQueue>>> = ({ signal }) => listClosedBillQueue(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> }
+}
+
+export type ListClosedBillQueueQueryResult = NonNullable<Awaited<ReturnType<typeof listClosedBillQueue>>>
+export type ListClosedBillQueueQueryError = ProblemResponse
+
+
+/**
+ * Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills. Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+ * @summary What people closed in the queue of bills of this shop and why, the last time first
+ */
+export function useListClosedBillQueue<TData = Awaited<ReturnType<typeof listClosedBillQueue>>, TError = ProblemResponse>(
+ params: undefined |  ListClosedBillQueueParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listClosedBillQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listClosedBillQueue>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> }
+/**
+ * Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills. Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+ * @summary What people closed in the queue of bills of this shop and why, the last time first
+ */
+export function useListClosedBillQueue<TData = Awaited<ReturnType<typeof listClosedBillQueue>>, TError = ProblemResponse>(
+ params?: ListClosedBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listClosedBillQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listClosedBillQueue>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> }
+/**
+ * Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills. Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+ * @summary What people closed in the queue of bills of this shop and why, the last time first
+ */
+export function useListClosedBillQueue<TData = Awaited<ReturnType<typeof listClosedBillQueue>>, TError = ProblemResponse>(
+ params?: ListClosedBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> }
+/**
+ * Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills. Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+ * @summary What people closed in the queue of bills of this shop and why, the last time first
+ */
+export function useListClosedBillQueue<TData = Awaited<ReturnType<typeof listClosedBillQueue>>, TError = ProblemResponse>(
+ params?: ListClosedBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listClosedBillQueue>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> } {
+
+  const queryOptions = getListClosedBillQueueQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listClosedBillQueue>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -226,6 +226,12 @@ group by t.bill_id, t.entry
 having bool_or(t.closing_id is null and t.why <> 'short') and (sqlc.narg(before)::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null and t.why <> 'short'), t.entry) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_key)::text))
 order by since desc, key desc limit sqlc.arg(most)::integer;
 
+-- name: CountQueue :one
+-- How many rows ListQueue has on all pages together.
+select count(*) from (select from sale.queue_thing t
+  where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and (sqlc.narg(seller)::bigint is null or t.seller_id = sqlc.narg(seller)::bigint) and t.closing_id is null and t.why <> 'short'
+  group by t.bill_id, t.entry) w;
+
 -- name: QueueBills :many
 -- series: that of what recorded the bill. An empty text: it did not say one.
 select s.id, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total,
@@ -259,23 +265,40 @@ where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
 -- name: QueueKept :many
 -- What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
 -- tables from one transaction, and here once. body: only up to most_read bytes. A copy of a return that was recorded
--- after it came is return_other whatever kept it, so that nobody records it once more.
+-- after it came is return_other whatever kept it, so that nobody records it once more. parties: as they were when it came, without the numbers that stood for somebody else then.
 with kept as (
   select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null
       and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
     case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content'
       when t.why like 'return\_%' and exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id) then 'return_other' else t.why end as why,
-    t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
+    t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body, t.parties
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = sqlc.arg(shop)::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
-  union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
+  union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8'), o.parties from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
   where o.shop_id = sqlc.arg(shop)::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
-select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
+select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes, k.parties::bigint[] as parties,
   case when octet_length(k.body) <= sqlc.arg(most_read)::integer then k.body end::bytea as body
 from kept k where k.bill = any (sqlc.arg(bills)::bigint[]) or k.sent = any (sqlc.arg(sents)::bigint[]) order by k.created_at desc, k.bill, k.sent;
 
 -- name: QueueClosings :many
 select c.id, c.reason, c.is_by_party, c.created_at, c.created_by from sale.queue_closing c where c.shop_id = sqlc.arg(shop)::bigint and c.id = any (sqlc.arg(closings)::bigint[]);
+
+-- name: ListClosings :many
+-- One page of what people closed, the last first. before: the last of the page before. party: yes, no or unknown, or empty for all. whys: as the queue said them, so what differs in fields of both
+-- kinds is there once. bill: 0 when it is none, and body then is what came first of what was closed, up to most_read bytes.
+with page as materialized (
+  select c.id, c.reason, c.is_by_party, c.created_at, c.created_by from sale.queue_closing c
+  where c.shop_id = sqlc.arg(shop)::bigint and (sqlc.narg(before)::bigint is null or c.id < sqlc.narg(before)::bigint)
+    and (sqlc.arg(party)::text = '' or case when c.is_by_party then 'yes' when not c.is_by_party then 'no' else 'unknown' end = sqlc.arg(party)::text)
+  order by c.id desc limit sqlc.arg(most)::integer)
+select p.id, p.reason, p.is_by_party, p.created_at, p.created_by, coalesce(t.bill, 0)::bigint as bill, coalesce(s.bill_no, '')::text as bill_no, coalesce(t.whys, '{}')::text[] as whys, k.body
+from page p cross join lateral (
+  select max(q.bill_id) as bill, min(q.sent_id) as sent, array_agg(distinct q.why) filter (where q.why <> 'other_fields' or not exists (
+    select from sale.sale_other o where o.shop_id = q.shop_id and o.sale_id = q.bill_id and o.created_at = q.created_at)) as whys
+  from sale.queue_thing q where q.shop_id = sqlc.arg(shop)::bigint and q.closing_id = p.id) t
+left join sale.sale s on s.shop_id = sqlc.arg(shop)::bigint and s.id = t.bill
+left join sale.sale_sent k on k.shop_id = sqlc.arg(shop)::bigint and k.id = t.sent and t.bill is null and octet_length(k.body) <= sqlc.arg(most_read)::integer
+order by p.id desc;
 
 -- name: LockEntry :exec
 -- One person at a time closes it, until the transaction ends. Nobody who sends a bill waits for this.

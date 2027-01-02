@@ -1,4 +1,4 @@
-import type { BillCostPart, BillInList, BillLine, BillLot, BillPayment } from '@/api/api.gen.schemas'
+import type { BillCostPart, BillInList, BillLine, BillLot, BillPayment, SalesScope } from '@/api/api.gen.schemas'
 import { withDigits } from '@/ui/answers'
 import { formatDate, formatDateTime, isReady } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
@@ -17,6 +17,9 @@ export function likely(q: string, isCode: boolean): LookFor {
   if (/^\d{1,7}$/.test(text) || /^[A-Z\d-]*-\d{6,}$/i.test(text)) return 'no'
   return isCode || isNumber(text) ? 'barcode' : 'product'
 }
+
+/** What a page says of whose bills it has: own to who sees only theirs, nothing to who sees all, and anybody when the server did not say which. */
+export const ofScope = (scope: SalesScope | undefined, own: string, anybody: string) => (scope === 'all' ? '' : scope === 'own' ? own : anybody)
 
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')

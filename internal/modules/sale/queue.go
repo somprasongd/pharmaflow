@@ -72,6 +72,15 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			last := rows[onPage-1]
 			out.Next = new(fmt.Sprintf("%d.%s", last.Since.Time.UnixMicro(), last.Key))
 		}
+		if page == nil { // once is enough, as it looks at all that waits
+			total := int64(len(rows))
+			if out.Next != nil {
+				if total, err = q.CountQueue(ctx, saledb.CountQueueParams{Shop: who.Shop, Hidden: ask.Hidden, Seller: ask.Seller}); err != nil {
+					return err
+				}
+			}
+			out.Total = &total
+		}
 		bills, sents, closings, events := []int64{}, []int64{}, []int64{}, []pgtype.UUID{}
 		for _, row := range rows {
 			closings = append(closings, row.Closing)
@@ -162,7 +171,9 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		for _, k := range kept {
 			e := entries[thing{k.Bill, k.Sent}]
 			one := saleapi.BillQueueKept{Why: k.Why, ReceivedAt: k.CreatedAt.Time, DeviceId: k.DeviceID, DeviceName: devices[k.DeviceID], Series: orNull(k.Series), Seq: k.DeviceSeq, Bytes: k.Bytes}
-			glance(k.Body, &one)
+			if glance(k.Body, &one); one.SellerId != nil && !slices.Contains(k.Parties, *one.SellerId) {
+				one.SellerId = nil // it stood for somebody else when this came, and whoever has the number now did not sell it
+			}
 			if e.Kept = append(e.Kept, one); k.Bill == 0 && len(e.Kept) == 1 {
 				e.No, e.SoldAt, e.ReceivedAt, e.DeviceId, e.DeviceName, e.SellerId, e.Series, e.TotalSatang = one.No, one.SoldAt, one.ReceivedAt, one.DeviceId, one.DeviceName, one.SellerId, one.Series, one.TotalSatang
 			}

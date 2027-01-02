@@ -17,22 +17,22 @@ import (
 
 // Defines values for BillDetailsAsked.
 const (
-	All     BillDetailsAsked = "all"
-	None    BillDetailsAsked = "none"
-	Some    BillDetailsAsked = "some"
-	Unknown BillDetailsAsked = "unknown"
+	BillDetailsAskedAll     BillDetailsAsked = "all"
+	BillDetailsAskedNone    BillDetailsAsked = "none"
+	BillDetailsAskedSome    BillDetailsAsked = "some"
+	BillDetailsAskedUnknown BillDetailsAsked = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the BillDetailsAsked enum.
 func (e BillDetailsAsked) Valid() bool {
 	switch e {
-	case All:
+	case BillDetailsAskedAll:
 		return true
-	case None:
+	case BillDetailsAskedNone:
 		return true
-	case Some:
+	case BillDetailsAskedSome:
 		return true
-	case Unknown:
+	case BillDetailsAskedUnknown:
 		return true
 	default:
 		return false
@@ -60,6 +60,27 @@ func (e BillPayMethod) Valid() bool {
 	case PaidPromptpay:
 		return true
 	case PaidTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BillQueueParty.
+const (
+	BillQueuePartyNo      BillQueueParty = "no"
+	BillQueuePartyUnknown BillQueueParty = "unknown"
+	BillQueuePartyYes     BillQueueParty = "yes"
+)
+
+// Valid indicates whether the value is a known member of the BillQueueParty enum.
+func (e BillQueueParty) Valid() bool {
+	switch e {
+	case BillQueuePartyNo:
+		return true
+	case BillQueuePartyUnknown:
+		return true
+	case BillQueuePartyYes:
 		return true
 	default:
 		return false
@@ -883,6 +904,36 @@ type BillQueueClose struct {
 	Ref string `json:"ref"`
 }
 
+// BillQueueClosed defines model for BillQueueClosed.
+type BillQueueClosed struct {
+	At time.Time `json:"at"`
+
+	// BillId Null: it is no bill, also not by now
+	BillId *int64  `json:"billId"`
+	By     *string `json:"by"`
+	Id     int64   `json:"id"`
+
+	// IsByParty As in BillQueueClosing
+	IsByParty *bool `json:"isByParty"`
+
+	// No Without billId as the device said, and null also when that cannot be read
+	No *string `json:"no"`
+
+	// Reason As somebody typed it, so it may name a person
+	Reason string `json:"reason"`
+
+	// Whys Every kind of reason that was closed this time, once, in no order. As why in BillQueueReason and BillQueueKept
+	Whys []string `json:"whys"`
+}
+
+// BillQueueClosedPage defines model for BillQueueClosedPage.
+type BillQueueClosedPage struct {
+	Closings []BillQueueClosed `json:"closings"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+}
+
 // BillQueueClosing defines model for BillQueueClosing.
 type BillQueueClosing struct {
 	At time.Time `json:"at"`
@@ -908,7 +959,7 @@ type BillQueueEntry struct {
 	// Kept What came and is not the bill, the newest first
 	Kept []BillQueueKept `json:"kept"`
 
-	// LastClosing The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told
+	// LastClosing The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. What somebody typed as the reason is only in listClosedBillQueue
 	LastClosing *BillQueueClosing `json:"lastClosing"`
 
 	// LineCount How many lines something waits about. More than lines has: the bill is too large for a list, and of the others there is only what reasonCounts says
@@ -965,9 +1016,11 @@ type BillQueueKept struct {
 	ReceivedAt time.Time `json:"receivedAt"`
 
 	// ReturnedCashSatang Only of a return: what it says that the customer got in cash. It is in no shift. Not there also when that cannot be read
-	ReturnedCashSatang *int64  `json:"returnedCashSatang,omitempty"`
-	SellerId           *int64  `json:"sellerId"`
-	SellerName         *string `json:"sellerName"`
+	ReturnedCashSatang *int64 `json:"returnedCashSatang,omitempty"`
+
+	// SellerId As the device said. Null also when the number was of nobody, or of somebody else, when this came
+	SellerId   *int64  `json:"sellerId"`
+	SellerName *string `json:"sellerName"`
 
 	// Seq Its number in order in the series
 	Seq         *int64     `json:"seq"`
@@ -1004,7 +1057,13 @@ type BillQueuePage struct {
 
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
+
+	// Total How many entries all pages have for this person. Only on the first page
+	Total *int64 `json:"total,omitempty"`
 }
+
+// BillQueueParty Whether who closed it had a part in the bill: isByParty of BillQueueClosing, with unknown for null
+type BillQueueParty string
 
 // BillQueueReason defines model for BillQueueReason.
 type BillQueueReason struct {
@@ -2603,6 +2662,15 @@ type ListBillQueueParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListClosedBillQueueParams defines parameters for ListClosedBillQueue.
+type ListClosedBillQueueParams struct {
+	// Party Only those
+	Party *BillQueueParty `form:"party,omitempty" json:"party,omitempty"`
+
+	// Page next of the answer before, with the same party
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // GetKeptGateReasonsParams defines parameters for GetKeptGateReasons.
 type GetKeptGateReasonsParams struct {
 	// Ref ref of an entry without billId
@@ -2758,6 +2826,9 @@ type ServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(c fiber.Ctx) error
+	// ListClosedBillQueue What people closed in the queue of bills of this shop and why, the last time first
+	// (GET /api/bill-queue/closed)
+	ListClosedBillQueue(c fiber.Ctx, params ListClosedBillQueueParams) error
 	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/gate-reasons)
 	GetKeptGateReasons(c fiber.Ctx, params GetKeptGateReasonsParams) error
@@ -2886,6 +2957,50 @@ func (siw *ServerInterfaceWrapper) CloseBillQueueEntry(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.CloseBillQueueEntry(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListClosedBillQueue operation middleware
+func (siw *ServerInterfaceWrapper) ListClosedBillQueue(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListClosedBillQueueParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "party" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "party", query, &params.Party, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter party: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListClosedBillQueue(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -3846,6 +3961,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
+	router.Get(options.BaseURL+"/api/bill-queue/closed", wrapper.ListClosedBillQueue)
+
 	router.Get(options.BaseURL+"/api/bill-queue/labels", wrapper.GetKeptLabels)
 
 	router.Get(options.BaseURL+"/api/bill-queue/gate-reasons", wrapper.GetKeptGateReasons)
@@ -3928,6 +4045,35 @@ type CloseBillQueueEntrydefaultJSONResponse struct {
 }
 
 func (response CloseBillQueueEntrydefaultJSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListClosedBillQueueRequestObject struct {
+	Params ListClosedBillQueueParams
+}
+
+type ListClosedBillQueueResponseObject interface {
+	VisitListClosedBillQueueResponse(ctx fiber.Ctx) error
+}
+
+type ListClosedBillQueue200JSONResponse BillQueueClosedPage
+
+func (response ListClosedBillQueue200JSONResponse) VisitListClosedBillQueueResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListClosedBillQueuedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListClosedBillQueuedefaultJSONResponse) VisitListClosedBillQueueResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -4689,6 +4835,9 @@ type StrictServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(ctx context.Context, request CloseBillQueueEntryRequestObject) (CloseBillQueueEntryResponseObject, error)
+	// ListClosedBillQueue What people closed in the queue of bills of this shop and why, the last time first
+	// (GET /api/bill-queue/closed)
+	ListClosedBillQueue(ctx context.Context, request ListClosedBillQueueRequestObject) (ListClosedBillQueueResponseObject, error)
 	// GetKeptGateReasons Why a pharmacist went past a gate about the health of the patient in what is only in the queue, because nobody could read or record it
 	// (GET /api/bill-queue/gate-reasons)
 	GetKeptGateReasons(ctx context.Context, request GetKeptGateReasonsRequestObject) (GetKeptGateReasonsResponseObject, error)
@@ -4845,6 +4994,33 @@ func (sh *strictHandler) CloseBillQueueEntry(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(CloseBillQueueEntryResponseObject); ok {
 		if err := validResponse.VisitCloseBillQueueEntryResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListClosedBillQueue operation middleware
+func (sh *strictHandler) ListClosedBillQueue(ctx fiber.Ctx, params ListClosedBillQueueParams) error {
+	var request ListClosedBillQueueRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListClosedBillQueue(ctx.Context(), request.(ListClosedBillQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListClosedBillQueue")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListClosedBillQueueResponseObject); ok {
+		if err := validResponse.VisitListClosedBillQueueResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

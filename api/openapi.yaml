@@ -2927,6 +2927,26 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueuePage" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue/closed:
+    get:
+      tags: [sale]
+      operationId: listClosedBillQueue
+      x-permission: view-sales-report
+      summary: What people closed in the queue of bills of this shop and why, the last time first
+      description: >-
+        Once for each time that somebody closed something, so a bill can be here more than once. Only for who may see costs too, as what somebody typed may tell of them: 403 forbidden for who may not, and 403 own_bills_only for who sees only their own bills.
+        Nothing here can be opened again. What comes later for the same bill is in listBillQueue.
+      parameters:
+        - { name: party, in: query, schema: { $ref: "#/components/schemas/BillQueueParty" }, description: "Only those" }
+        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same party" }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillQueueClosedPage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-queue/labels:
     get:
       tags: [sale]
@@ -4244,6 +4264,7 @@ components:
         entries:
           type: array
           items: { $ref: "#/components/schemas/BillQueueEntry" }
+        total: { type: integer, format: int64, description: "How many entries all pages have for this person. Only on the first page" }
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
     BillQueueEntry:
       type: object
@@ -4253,7 +4274,7 @@ components:
         ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
         since: { type: string, format: date-time, description: "When the first of it came that nobody closed. The entries are in this order" }
         lastClosing:
-          description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
+          description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. What somebody typed as the reason is only in listClosedBillQueue"
           oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
         hasGateReasons: { type: boolean, description: "true: it is no bill, and the server has why somebody went past a gate about the health of the patient (getKeptGateReasons). Not there: it has none, or getBill tells it" }
@@ -4298,6 +4319,33 @@ components:
         at: { type: string, format: date-time }
         by: { type: [string, "null"] }
         isByParty: { type: [boolean, "null"], description: "Who closed it had sold the bill, given its discount, set a price in it or seen that its money came in, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did" }
+    BillQueueParty:
+      type: string
+      enum: ["yes", "no", unknown]
+      description: "Whether who closed it had a part in the bill: isByParty of BillQueueClosing, with unknown for null"
+    BillQueueClosedPage:
+      type: object
+      required: [closings]
+      properties:
+        closings:
+          type: array
+          items: { $ref: "#/components/schemas/BillQueueClosed" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    BillQueueClosed:
+      type: object
+      required: [id, at, by, isByParty, reason, billId, no, whys]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        by: { type: [string, "null"] }
+        isByParty: { type: [boolean, "null"], description: As in BillQueueClosing }
+        reason: { type: string, description: "As somebody typed it, so it may name a person" }
+        billId: { type: [integer, "null"], format: int64, description: "Null: it is no bill, also not by now" }
+        no: { type: [string, "null"], description: "Without billId as the device said, and null also when that cannot be read" }
+        whys:
+          type: array
+          description: "Every kind of reason that was closed this time, once, in no order. As why in BillQueueReason and BillQueueKept"
+          items: { type: string }
     BillQueueReason:
       type: object
       required: [why]
@@ -4340,7 +4388,7 @@ components:
         isReadable: { type: boolean, description: "false: it is not written as a bill is, or too large to look into for a list. What follows is null then" }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time }
-        sellerId: { type: [integer, "null"], format: int64 }
+        sellerId: { type: [integer, "null"], format: int64, description: "As the device said. Null also when the number was of nobody, or of somebody else, when this came" }
         sellerName: { type: [string, "null"] }
         totalSatang: { type: [integer, "null"], format: int64 }
         returnedCashSatang: { type: integer, format: int64, description: "Only of a return: what it says that the customer got in cash. It is in no shift. Not there also when that cannot be read" }
