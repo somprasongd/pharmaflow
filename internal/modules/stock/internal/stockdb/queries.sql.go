@@ -496,6 +496,53 @@ func (q *Queries) CameBackApart(ctx context.Context, arg CameBackApartParams) ([
 	return items, nil
 }
 
+const changesOfLots = `-- name: ChangesOfLots :many
+select c.lot_id, c.created_at, coalesce(c.old_lot_no, '')::text as old_lot_no, coalesce(c.old_exp_date::text, '')::text as old_expires, coalesce(c.lot_no, '')::text as lot_no, coalesce(c.exp_date::text, '')::text as expires
+from stock.lot_change c where c.shop_id = $1::bigint and c.lot_id = any ($2::bigint[]) order by c.lot_id, c.version
+`
+
+type ChangesOfLotsParams struct {
+	Shop int64
+	Lots []int64
+}
+
+type ChangesOfLotsRow struct {
+	LotID      int64
+	CreatedAt  pgtype.Timestamptz
+	OldLotNo   string
+	OldExpires string
+	LotNo      string
+	Expires    string
+}
+
+// Every correction of these lots, the first one first. An empty text: not known.
+func (q *Queries) ChangesOfLots(ctx context.Context, arg ChangesOfLotsParams) ([]ChangesOfLotsRow, error) {
+	rows, err := q.db.Query(ctx, changesOfLots, arg.Shop, arg.Lots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangesOfLotsRow
+	for rows.Next() {
+		var i ChangesOfLotsRow
+		if err := rows.Scan(
+			&i.LotID,
+			&i.CreatedAt,
+			&i.OldLotNo,
+			&i.OldExpires,
+			&i.LotNo,
+			&i.Expires,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const correctLot = `-- name: CorrectLot :exec
 insert into stock.lot_change (lot_id, version, lot_no, mfg_date, exp_date, reason)
 values ($1, $2, $3, $4::text::date, $5::text::date, $6)
@@ -2819,6 +2866,62 @@ func (q *Queries) TakenBySameLines(ctx context.Context, arg TakenBySameLinesPara
 			&i.FilledBy,
 			&i.Qty,
 			&i.Factor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const takenLots = `-- name: TakenLots :many
+select f.ref, f.lot_id, f.at::timestamptz as at, f.is_later, sum(f.qty)::integer as qty, l.lot_no, coalesce(l.exp_date::text, '')::text as expires,
+  exists (select from stock.lot_change c where c.shop_id = l.shop_id and c.lot_id = l.id) as is_corrected
+from (select m.ref, m.lot_id, (m.backorder_id is not null)::boolean as is_later, min(m.created_at) filter (where m.type = 'sale') as at, -sum(m.qty_delta / m.backorder_factor) as qty
+  from stock.stock_movement m where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and (m.type = 'sale' or m.backorder_id is not null)
+  group by m.ref, m.lot_id, m.backorder_id, m.filled_by having sum(m.qty_delta) <> 0) f
+join stock.lot l on l.shop_id = $1::bigint and l.id = f.lot_id
+group by f.ref, f.lot_id, f.at, f.is_later, l.lot_no, l.exp_date, l.shop_id, l.id order by f.is_later, f.lot_id, f.at
+`
+
+type TakenLotsParams struct {
+	Shop int64
+	Refs []string
+}
+
+type TakenLotsRow struct {
+	Ref         string
+	LotID       int64
+	At          pgtype.Timestamptz
+	IsLater     bool
+	Qty         int32
+	LotNo       *string
+	Expires     string
+	IsCorrected bool
+}
+
+// What these lines of bills took from each lot and when, in the base unit of the line as in SoldLots, and the lot as it is now. is_later: it filled a backorder since. What was undone is not there. An empty text: not known.
+func (q *Queries) TakenLots(ctx context.Context, arg TakenLotsParams) ([]TakenLotsRow, error) {
+	rows, err := q.db.Query(ctx, takenLots, arg.Shop, arg.Refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TakenLotsRow
+	for rows.Next() {
+		var i TakenLotsRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.LotID,
+			&i.At,
+			&i.IsLater,
+			&i.Qty,
+			&i.LotNo,
+			&i.Expires,
+			&i.IsCorrected,
 		); err != nil {
 			return nil, err
 		}

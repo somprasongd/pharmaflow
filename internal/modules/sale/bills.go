@@ -250,7 +250,7 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			out.Costs, out.CostParts = &all, &parts
 		}
 		var isPast bool
-		if out.Lines, out.Asked, isPast, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons); err != nil {
+		if out.Lines, out.Asked, isPast, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons, who.seesCosts); err != nil {
 			return err
 		}
 		if out.HasGateReasons, err = hasReasons(ctx, r, id, isPast); err != nil {
@@ -285,21 +285,17 @@ func waitsForLots(ctx context.Context, r db.Reader, q *saledb.Queries, id int64)
 }
 
 // linesOf reads the lines of a bill that this device sent. reasons: why people look at it. Nil: whoever asks does not see the queue.
-func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, isPast bool, err error) {
+func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, reasons *[]saleapi.BillQueueReason, seesCosts bool) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, isPast bool, err error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
 		return nil, nil, false, err
 	}
-	taken, err := q.BillLots(ctx, saledb.BillLotsParams{Shop: shop, Sale: bill})
-	if err != nil {
-		return nil, nil, false, err
+	refs := make([]string, len(rows))
+	for i, l := range rows {
+		refs[i] = refOf(l.ID)
 	}
-	ids := make([]int64, len(taken))
-	for i, t := range taken {
-		ids[i] = t.LotID
-	}
-	lots, err := stock.LotsByID(ctx, r, ids)
+	took, err := stock.TookBy(ctx, r, refs)
 	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
 	barcodes := map[int]string{} // by line, of what was added at the till and is no product
@@ -316,7 +312,7 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 				asked, said.Checked.Lines = new(saleapi.BillDetailsAsked("unknown")), nil
 			}
 		}
-		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
+		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: lotsOf(took[refs[i]], seesCosts)}
 		if reasons != nil {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
 			if i < len(said.Lines) && l.ProductID == nil {
@@ -368,11 +364,29 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 	if err == nil {
 		err = nameEach(ctx, r, classers)
 	}
-	for _, t := range taken {
-		lot, line := lots[t.LotID], &all[t.Position-1]
-		line.Lots = append(line.Lots, saleapi.BillLot{LotId: t.LotID, LotNo: lot.LotNo, ExpiresOn: lot.Expires, IsCorrected: lot.IsCorrected, Qty: t.QtyBase})
-	}
 	return all, asked, said.isPastHealth(), err
+}
+
+// lotsOf is what a line took. What filled the rest of it since is only for who sees costs (test/scenarios/BUY-04.md, S31).
+func lotsOf(took []stock.Took, seesCosts bool) []saleapi.BillLot {
+	all := []saleapi.BillLot{}
+	for _, t := range took {
+		if t.IsLater && !seesCosts {
+			continue
+		}
+		one := saleapi.BillLot{LotId: t.Lot.ID, LotNo: t.Lot.LotNo, ExpiresOn: t.Lot.Expires, IsCorrected: t.Lot.IsCorrected, Qty: t.Qty}
+		if t.IsLater {
+			one.FilledAt = &t.At
+		}
+		if c := t.Change; c != nil {
+			one.Change = &saleapi.BillLotChange{TakenAt: t.At, CorrectedAt: c.At}
+			if c.Was != nil {
+				one.Change.Was = &saleapi.BillLotWas{LotNo: c.Was.LotNo, ExpiresOn: c.Was.Expires}
+			}
+		}
+		all = append(all, one)
+	}
+	return all
 }
 
 // daysOf gives the first and the last day to look at, each as when it begins in Thailand.
