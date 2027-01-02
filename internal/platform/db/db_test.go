@@ -284,6 +284,12 @@ var (
 		137: `insert into customer.customer (legal_entity_id, key, name, created_shop_id, created_by, updated_by) values (1, gen_random_uuid(), 'made up twice', 1, 1, 1);
 			insert into customer.customer_merge (legal_entity_id, customer_id, into_id, into_version, created_by, undone_at, undone_by) select 1, max(id), min(id), 1, 1, now(), 1 from customer.customer where legal_entity_id = 1;`,
 		139: `insert into customer.customer (legal_entity_id, key, name, created_shop_id, device_id, said_by, said_at) select 1, gen_random_uuid(), 'made up on a till', 1, min(id), 1, now() from org.device where shop_id = 1`,
+		140: `insert into customer.customer_asked (legal_entity_id, customer_id, about, is_yes, asked_at, asked_by, asked_at_shop_id, device_id, confirmed_at, confirmed_by) select 1, c.id, about, about <> 'asthma', now(), 1, 1, d.id, now(), 1
+				from (select min(id) as id from customer.customer where legal_entity_id = 1) c, (select min(id) as id from org.device where shop_id = 1) d, unnest('{allergy,medicine,asthma}'::text[]) about;
+			insert into customer.customer_allergy (legal_entity_id, customer_id, asked_id, ingredient_id, drug_group, raw_text, created_by, created_shop_id, device_id, ended_at, ended_by, ended_shop_id, ended_device_id, ended_reason)
+				select 1, customer_id, id, 1, 'allergy_nsaid', 'made up', 1, 1, device_id, now(), 1, 1, device_id, 'made up' from customer.customer_asked where about = 'allergy';
+			insert into customer.customer_medicine (legal_entity_id, customer_id, asked_id, ingredient_id, raw_text) select 1, customer_id, id, 1, 'made up' from customer.customer_asked where about = 'medicine';
+			insert into customer.health_access_log (legal_entity_id, customer_id, about, opened_by, opened_at_shop_id, device_id) select 1, customer_id, 'health', 1, 1, device_id from customer.customer_asked where about = 'medicine'`,
 	}
 )
 

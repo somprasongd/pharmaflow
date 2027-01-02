@@ -59,7 +59,7 @@ create table customer.customer_allergy (
   ended_device_id  bigint, -- null: not known
   ended_reason     text check (org.is_detail(ended_reason, 200)),
   foreign key (legal_entity_id, customer_id) references customer.customer (legal_entity_id, id),
-  foreign key (legal_entity_id, customer_id, asked_id, about, is_yes) references customer.customer_asked (legal_entity_id, customer_id, id, about, is_yes),
+  constraint customer_allergy_of_a_yes foreign key (legal_entity_id, customer_id, asked_id, about, is_yes) references customer.customer_asked (legal_entity_id, customer_id, id, about, is_yes),
   foreign key (legal_entity_id, created_shop_id) references org.shop (legal_entity_id, id),
   foreign key (created_shop_id, device_id) references org.device (shop_id, id),
   foreign key (legal_entity_id, ended_shop_id) references org.shop (legal_entity_id, id),
@@ -99,7 +99,7 @@ create table customer.health_access_log (
   foreign key (opened_at_shop_id, device_id) references org.device (shop_id, id)
 );
 
-create trigger only_once before update on customer.customer_asked for each row execute function customer.only_once('confirmed_at', 'confirmed_by');
+create trigger only_once before update on customer.customer_asked for each row execute function customer.only_once('confirmed_at', 'confirmed_by', 'topic'); -- PostgreSQL makes the topic, after this
 create trigger only_once before update on customer.customer_allergy for each row execute function customer.only_once('ended_at', 'ended_by', 'ended_shop_id', 'ended_device_id', 'ended_reason');
 create trigger only_once before update on customer.customer_medicine for each row execute function customer.only_once();
 create trigger only_once before update on customer.health_access_log for each row execute function customer.only_once();
