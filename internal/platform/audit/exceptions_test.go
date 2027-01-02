@@ -33,6 +33,11 @@ var untraced = map[string]string{
 	"purchase.goods_receipt: insert":      "the row itself says who and when. Every later change leaves an entry (BUY-01/S1, S2)",
 	"purchase.goods_receipt_line: insert": "the row itself says who and when, and so does the receipt that it is a line of. Every later change leaves an entry (BUY-01/S2)",
 
+	"customer.customer_asked: insert delete":           "the row itself says who, when, where and on which device, and the database refuses every change but one confirmation, which leaves an entry. An entry of each answer would tell for ever how much was said about health (CUS-01/S33, S37)",
+	"customer.customer_allergy: insert update delete":  "the row itself says who, when, where and on which device it was added and ended, and why, and the database refuses every other change. An entry stays for ever, and the name of the table alone says that somebody has an allergy (CUS-01/S32, S37)",
+	"customer.customer_medicine: insert update delete": "the row itself says who and when, and customer.customer_asked where. The database refuses every later change. Otherwise as customer.customer_allergy (CUS-01/S33, S37)",
+	"customer.health_access_log: insert update delete": "it is a log itself: who looked at what, when, where and on which device. The server may only add, and it goes together with the file (CUS-01/S33, S36)",
+
 	"sale.sale: insert update delete":          "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_line: insert update delete":     "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
 	"sale.sale_line_lot: insert update delete": "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S12)",
@@ -478,6 +483,19 @@ var hidden = map[string]string{
 	"customer.customer_access.owner_entity_id": "as customer_id",
 	"customer.customer_access.granted_at":      "when. The row keeps it, and the server may not change it",
 	"customer.customer_access.revoked_at":      "when. Nothing writes it before there is a consent to end",
+
+	"customer.customer_asked.customer_id":         "a number. PostgreSQL refuses a change (CUS-01/S33), as of the next seven",
+	"customer.customer_asked.about":               "about the health of a customer",
+	"customer.customer_asked.topic":               "PostgreSQL makes it from about",
+	"customer.customer_asked.is_yes":              "about the health of a customer",
+	"customer.customer_asked.asked_at":            "when. The row keeps it",
+	"customer.customer_asked.asked_by":            "a number of staff. The row keeps it",
+	"customer.customer_asked.asked_at_shop_id":    "a number. The row keeps it",
+	"customer.customer_asked.device_id":           "a number. The row keeps it",
+	"customer.customer_asked.confirmed_at":        "when. The row keeps it, and PostgreSQL refuses a second one (CUS-01/S33)",
+	"customer.customer_asked.confirmed_by":        "a number of staff. As confirmed_at",
+	"customer.customer_asked.confirmed_shop_id":   "a number. As confirmed_at",
+	"customer.customer_asked.confirmed_device_id": "a number. As confirmed_at",
 
 	"purchase.supplier.name":               "may be the name of a person, old value in purchase.supplier_change",
 	"purchase.supplier.name_key":           "PostgreSQL makes it from the name",

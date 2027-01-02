@@ -78,3 +78,21 @@ with file as (
 person as (select f.main_id from file f group by f.main_id having max(f.at) is not null order by max(f.at) desc, f.main_id desc limit sqlc.arg(most)::integer)
 select f.key, f.name, f.phone, (f.merge_id is not null)::boolean as is_merged from file f join person p on p.main_id = f.main_id
 order by f.main_id, f.merge_id nulls first;
+
+-- name: LogHealthOpened :exec
+-- Before the rows are read, for every file. PostgreSQL adds who, when, where and on which device.
+insert into customer.health_access_log (customer_id, about) select unnest(sqlc.arg(ids)::bigint[]), sqlc.arg(about)::text;
+
+-- name: ListAsked :many
+-- What was asked of these files about allergies, or about everything else. merged_at: since when the file counts as another one, or, of the main one, another counts as it.
+select a.id, a.customer_id, a.about, a.is_yes, a.asked_at, a.asked_by, a.asked_at_shop_id, (a.confirmed_at is not null)::boolean as is_confirmed,
+  (select min(m.created_at) from customer.customer_merge m where a.customer_id in (m.customer_id, m.into_id) and m.undone_at is null)::timestamptz as merged_at
+from customer.customer_asked a where a.customer_id = any (sqlc.arg(ids)::bigint[]) and (a.about = 'allergy') = sqlc.arg(is_allergy)::boolean order by a.id;
+
+-- name: ListAllergies :many
+-- Also those that a pharmacist ended.
+select a.asked_id, a.ingredient_id, a.drug_group, a.raw_text, (a.ended_at is not null)::boolean as is_ended
+from customer.customer_allergy a where a.customer_id = any (sqlc.arg(ids)::bigint[]) order by a.id desc;
+
+-- name: ListMedicines :many
+select m.asked_id, m.ingredient_id, m.raw_text from customer.customer_medicine m where m.asked_id = any (sqlc.arg(asked)::bigint[]) order by m.id;
