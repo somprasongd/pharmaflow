@@ -6,6 +6,7 @@ import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay, thaiTime } from './clock'
 import { numbersFor, numbersIn, sentOf, type NewProduct, type SentProduct } from './new-product'
 import { sumOf } from './named-lots'
+import { prescribedIn, type SentPrescription } from './prescription'
 import type { OtherPaid, OtherWay } from './paid'
 import { tillIn, type ShopInSet, type Till } from './sale-data'
 
@@ -49,6 +50,8 @@ export interface BillContent {
   /** The key of the file of who takes the drug, and of who buys it when that is somebody else. Never a name. Missing: none was chosen. */
   customer?: string
   buyerCustomer?: string
+  /** That it was sold with a prescription: for which lines, from 1, and the seal of it. Never who is in it. Missing: there was none. */
+  prescribed?: { lines: number[]; seal: string }
 }
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
@@ -65,9 +68,9 @@ export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
  *  another device before a restore. soldWith: the epoch and the serverTime of the set that it was sold with. Unlike epoch it never changes, so the
  *  server can tell what its numbers meant (BIL-01/S68). Missing: made before that was kept. isNoShift: no shift could be opened or read when it was sold (shift.ts).
  *  serverId: billId of the server that took it last. Missing: none did, or it was before that was kept.
- *  reasons: why somebody went past gate 6 or 7. Of health, and no part of the bill: nothing shows it, and it goes once the server has the bill.
+ *  reasons: why somebody went past gate 6 or 7. Of health, and no part of the bill: nothing shows it, and it goes once the server has the bill. prescription: the one that content says, with who the patient is. The same holds for it.
  *  hasReceipt: a receipt may have been printed, so the next one is a copy (receipt.ts). round: of the cart as it was sold (label-print.ts). */
-export interface KeptBill extends Till { round?: string; reasons?: SentReason[]; isSeen?: true; isNoShift?: true; hasReceipt?: true; serverId?: number; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
+export interface KeptBill extends Till { round?: string; reasons?: SentReason[]; prescription?: SentPrescription; isSeen?: true; isNoShift?: true; hasReceipt?: true; serverId?: number; id: string; series?: string; seq: number; no: string; epoch?: string; soldWith?: { epoch: string; at: number }; installation?: string | undefined; deviceAddedAt?: number | undefined; isLeft?: true; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number; tries?: number }
 
 type Placed = Pick<KeptBill, 'series' | 'seq'>
 /** Whoever gets another series gets a later one. */
@@ -90,7 +93,7 @@ function inDateOf({ bill, facts }: CheckedCart): BillContent['inDate'] {
 /** Each field is named here, so that a new one in the cart or in the data does not get into a bill by itself. */
 export function contentOf(sold: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[], approvals: readonly Proven[]): BillContent {
   const { bill, checked, facts } = sold
-  const [looked, inDate] = [lookedAt(bill, facts), inDateOf(sold)]
+  const [looked, inDate, prescribed] = [lookedAt(bill, facts), inDateOf(sold), prescribedIn(bill)]
   const added = [...new Set(bill.lines.map((l) => products.get(l.productId)!.added))].filter((its) => its !== undefined)
   const { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate } = shop
   const total = checked.priced!.totalSatang!
@@ -115,6 +118,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
     ...(added.length && { newProducts: added.map(sentOf) }),
     ...(bill.customer && { customer: bill.customer }),
     ...(bill.buyerCustomer && { buyerCustomer: bill.buyerCustomer }),
+    ...(prescribed && { prescribed }),
   }
 }
 

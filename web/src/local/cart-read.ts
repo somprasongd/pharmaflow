@@ -41,6 +41,7 @@ const cart = fields({
   receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), customer, buyerCustomer: customer, answers,
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'), askedOf,
   ownAnswers: orNull(fields({ answers, askedOf })),
+  isPrescriptionGone: is((x) => typeof x === 'boolean'),
   prescription: orNull((x) => only([...sealedFields, 'keys'])(x) ?? list(id)((x as { keys: unknown }).keys) ?? (isSealed(x) ? null : '')),
   // Who, when and how many is for the rules, which look at it each time.
   inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })), numbers: is((x) => x === undefined || typeof x === 'string') })) })),
@@ -51,7 +52,7 @@ export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string
 
 export function readCart(kept: unknown): ReadCart {
   // Before there was a button or a field for these, nobody said them.
-  const later = { inDate: null, customer: null, buyerCustomer: null, askedOf: null, ownAnswers: null, prescription: null }
+  const later = { inDate: null, customer: null, buyerCustomer: null, askedOf: null, ownAnswers: null, prescription: null, isPrescriptionGone: false }
   const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => Object.hasOwn(later, name) || !Object.hasOwn(kept, name))
   const its = isObject(kept) ? { ...(isOlder ? notAsked : later), ...kept } : kept
   const wrong = cart(its) ?? unlike(its as unknown as Cart)

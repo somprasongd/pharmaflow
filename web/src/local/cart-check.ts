@@ -108,7 +108,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
 }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
-  const prescribed = cart.lines.filter(({ key }) => cart.prescription?.billId === cart.id && cart.prescription.keys.includes(key))
+  const prescribed = cart.lines.filter(({ key }) => around.takesPrescriptions && cart.prescription?.billId === cart.id && cart.prescription.keys.includes(key))
   const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)

@@ -44,7 +44,7 @@ export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Aroun
   return {
     products,
     lots: [lot(11, 1), lot(21, 2, { expiresOn: '2026-01-31' }), lot(31, 3), lot(41, 4, { sellable: 2 })], today: '2026-06-15', at: 1_000, needsShift: true, isShiftOpen: true, isOnCredit: false, onDuty: [], posts: [],
-    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayOverrideSafety: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, drugs: drugsOf(products),
+    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayOverrideSafety: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, takesPrescriptions: true, drugs: drugsOf(products),
     person: { id: person, seesCost: person === 2, ceiling: person === 1 ? 0 : 'unlimited', sellerPinAt: null }, ...more,
   }
 }

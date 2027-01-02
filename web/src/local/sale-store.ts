@@ -53,8 +53,8 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Not in mine: whatever is wrong with these keeps no price and no bill from being kept. When this browser is of another device or server they are gone before it says so, and else nothing waits for them (forget.ts looks each minute). */
   const customers = customerStore({ db, inOne, watch })
   const bills = db.table<KeptBill, string>('bills')
-  /** Why somebody went past a gate, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
-  const dropReasons = (goes: (row: Here) => boolean) => bills.where('state').anyOf('waiting', 'stuck', 'again').filter((b) => !!b.reasons && goes(b)).modify((b) => { delete b.reasons })
+  /** Why somebody went past a gate, and the prescription, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
+  const dropReasons = (goes: (row: Here) => boolean) => bills.where('state').anyOf('waiting', 'stuck', 'again').filter((b) => !!(b.reasons ?? b.prescription) && goes(b)).modify((b) => { delete b.reasons; delete b.prescription })
   const origin = originTables(db)
   const withEvents = [...mine, eventsOf(db)]
   const withBills = [...withEvents, bills, origin.server]

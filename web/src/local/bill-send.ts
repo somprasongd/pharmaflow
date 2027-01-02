@@ -28,9 +28,9 @@ const lock = 'pharmaflow-send-bills'
 /** isThere: the server had it already. */
 type Answer = { is: 'sent'; isThere: boolean; serverId?: number } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
-/** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
-async function send({ id, series, seq, soldWith, content, reasons }: KeptBill, signal: AbortSignal): Promise<Answer> {
-  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }), clock: thaiTime(Date.now()) }), { ...sentAs(reasons ? { ...content, reasons } : content), cache: 'no-store', signal })
+/** The prescription comes last: of what is cut off or cannot be read the server drops all from there on. What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
+async function send({ id, series, seq, soldWith, content, reasons, prescription }: KeptBill, signal: AbortSignal): Promise<Answer> {
+  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }), clock: thaiTime(Date.now()) }), { ...sentAs({ ...content, ...(reasons && { reasons }), ...(prescription && { prescription }) }), cache: 'no-store', signal })
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
   const serverId = isObject(data) && isWhole(data.billId, 1) ? data.billId : undefined
   if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same', ...(serverId !== undefined && { serverId }) }
@@ -60,8 +60,10 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   /** How often a bill did not get through, and which stuck ones had their turn since this began. */
   const [failed, retried] = [new Map<string, number>(), new Set<string>()]
   const miss = ({ id }: KeptBill) => { const times = (failed.get(id) ?? 0) + 1; failed.set(id, times); return times }
-  /** One that the server took since this began. Sent again it changes nothing there, and tells whether the server is there. */
+  /** One that the server took since this began. Sent again it changes nothing there, and tells whether the server is there. None with a prescription, which is not here any more. */
   let taken: KeptBill | undefined
+  /** The last one that it took. */
+  let passed = ''
   /** The last time it did not get through either. Then it is the turn of one that waits, in case the server only fails with that one now. */
   let isDoubted = false
   /** When one that was set apart was tried last, by a clock that nobody sets, and how often each of them was. */
@@ -97,7 +99,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     if (its.is === 'trouble') return its.because
     // Once more the next time that this begins, when somebody may have looked at it.
     if (its.is === 'stuck') retried.add(bill.id)
-    else taken = bill
+    else { passed = bill.id; if (!bill.content.prescribed) taken = bill }
     const kept = await keep(store, bill, its, at)
     if (kept.is === 'failed') { miss(bill); return 'storage' }
     failed.delete(bill.id)
@@ -140,7 +142,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
         if (isNotIts(is)) return is
         if (is === 'no_answer' || ++missed === 2) return null
       }
-      isPassed ||= taken === bill
+      isPassed ||= passed === bill.id
       if (!isPassed) return null
     }
     return null

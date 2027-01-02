@@ -2,7 +2,7 @@ import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { isInTime, type Proof, type Proven } from '@/local/approval'
 import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withoutLeft, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, plainOf, removeLine, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { addProduct, isSeller, lotsFor, newCart, plainOf, removeLine, renumbered, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
@@ -374,7 +374,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     act((before) => settle({ ...before, cart: sellAs(before.cart, its), said: { text: 'รับช่วงบิลนี้แล้ว', line: null } }, its))
   }
   /** The same cart as a new bill. An approval was for the one before. */
-  const renew = (id: string) => act((before) => settle({ ...before, cart: { ...before.cart, id } }, around))
+  const renew = (id: string) => act((before) => settle({ ...before, cart: renumbered(before.cart, id) }, around))
   /** What a price or discount would make of a line, before anybody takes it. */
   const tryOn = (key: number, how: LineDiscount) => byPin(tryPrice(cart, forBill(around), key, how))
   const tryOnBill = (how: BillDiscount) => byPin(tryBillDiscount(cart, forBill(around), how))
