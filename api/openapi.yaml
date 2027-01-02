@@ -3870,7 +3870,7 @@ components:
       required: [state, missing]
       properties:
         state: { $ref: "#/components/schemas/PrescriptionState" }
-        missing: { type: integer, format: int64, description: "How many of PrescriptionField are not known" }
+        missing: { type: integer, format: int64, description: "How many of PrescriptionField are not known. 0 only when all seven are" }
     PrescriptionState:
       type: string
       enum: [came, not_arrived, other]
@@ -3878,28 +3878,28 @@ components:
       description: "came: the server has the one that the bill was sold with. not_arrived: the bill says that there is one, and none came. That is not a bill without one. other: what came is not the one that the bill says, or nobody can read it"
     PrescriptionField:
       type: string
-      enum: [patientName, patientAge, patientAddress, prescriberName, prescriberPlace, prescriptionNo]
-      description: "What the register of sales by prescription needs, and the number. patientAge: patientYears or patientMonths"
+      enum: [patientName, patientAge, patientAddress, prescriberName, prescriberProfession, prescriberPlace, prescriptionNo]
+      description: "What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths"
     PrescriptionFields:
       type: object
       description: "Null: not known"
-      required: [patientName, patientYears, patientMonths, patientAddress, prescriberName, prescriberPlace, prescriptionNo]
+      required: [patientName, patientYears, patientMonths, patientAddress, prescriberName, prescriberProfession, prescriberPlace, prescriptionNo]
       properties:
         patientName: { type: [string, "null"] }
         patientYears: { type: [integer, "null"], format: int32 }
         patientMonths: { type: [integer, "null"], format: int32, description: "0 to 11" }
         patientAddress: { type: [string, "null"] }
         prescriberName: { type: [string, "null"] }
+        prescriberProfession: { type: [string, "null"], description: "physician, dentist or veterinarian" }
         prescriberPlace: { type: [string, "null"], description: "The address of the prescriber, or where they work" }
         prescriptionNo: { type: [string, "null"] }
     BillPrescription:
       type: object
-      required: [state, lines, isVoid, prescriberProfession, fields, missing]
+      required: [state, lines, isVoid, fields, missing]
       properties:
         state: { $ref: "#/components/schemas/PrescriptionState" }
         lines: { type: array, items: { type: integer, format: int32 }, description: "Those that it is for, as the bill says, from 1. Empty: the bill does not say" }
         isVoid: { type: boolean, description: "All of the bill was voided. false: also when everything came back without that" }
-        prescriberProfession: { type: [string, "null"], description: "physician, dentist or veterinarian. Null: not known" }
         fields: { $ref: "#/components/schemas/PrescriptionFields" }
         missing: { type: array, items: { $ref: "#/components/schemas/PrescriptionField" }, description: "Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else" }
     GateReasons:

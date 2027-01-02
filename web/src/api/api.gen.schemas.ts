@@ -1176,7 +1176,7 @@ export const PrescriptionState = {
  */
 export interface PrescriptionGlance {
   state: PrescriptionState;
-  /** How many of PrescriptionField are not known */
+  /** How many of PrescriptionField are not known. 0 only when all seven are */
   missing: number;
 }
 
@@ -1205,7 +1205,7 @@ export interface BillDetails {
 }
 
 /**
- * What the register of sales by prescription needs, and the number. patientAge: patientYears or patientMonths
+ * What the register of sales by prescription needs, the number, and the profession, as without that or the name of who prescribed it is no prescription. patientAge: patientYears or patientMonths
  */
 export type PrescriptionField = typeof PrescriptionField[keyof typeof PrescriptionField];
 
@@ -1215,6 +1215,7 @@ export const PrescriptionField = {
   patientAge: 'patientAge',
   patientAddress: 'patientAddress',
   prescriberName: 'prescriberName',
+  prescriberProfession: 'prescriberProfession',
   prescriberPlace: 'prescriberPlace',
   prescriptionNo: 'prescriptionNo',
 } as const;
@@ -1237,6 +1238,11 @@ export interface PrescriptionFields {
   /** @nullable */
   prescriberName: string | null;
   /**
+     * physician, dentist or veterinarian
+     * @nullable
+     */
+  prescriberProfession: string | null;
+  /**
      * The address of the prescriber, or where they work
      * @nullable
      */
@@ -1251,11 +1257,6 @@ export interface BillPrescription {
   lines: number[];
   /** All of the bill was voided. false: also when everything came back without that */
   isVoid: boolean;
-  /**
-     * physician, dentist or veterinarian. Null: not known
-     * @nullable
-     */
-  prescriberProfession: string | null;
   fields: PrescriptionFields;
   /** Those that are not known. All of them unless state is came: what came and is not of this bill is not told, as it may be of somebody else */
   missing: PrescriptionField[];

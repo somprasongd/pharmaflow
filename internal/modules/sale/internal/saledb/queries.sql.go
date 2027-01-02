@@ -3015,7 +3015,7 @@ func (q *Queries) PrescribedBill(ctx context.Context, arg PrescribedBillParams) 
 }
 
 const prescriptionsOf = `-- name: PrescriptionsOf :many
-select p.shop_id, p.id, p.bill_event_id, p.device_id, p.staff_id, p.is_readable, p.content_hash, p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.is_late, p.created_at, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = $2 order by p.id
+select p.lines, p.patient_name, p.patient_years, p.patient_months, p.patient_address, p.prescriber_name, p.prescriber_profession, p.prescriber_place, p.prescription_no, p.seal_salt from sale.sale_prescription p where p.shop_id = $1::bigint and p.bill_event_id = $2 order by p.id
 `
 
 type PrescriptionsOfParams struct {
@@ -3023,24 +3023,30 @@ type PrescriptionsOfParams struct {
 	Bill pgtype.UUID
 }
 
-// All that came for a bill, by the number that its device gave it. It names people: only for readSheet.
-func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]SaleSalePrescription, error) {
+type PrescriptionsOfRow struct {
+	Lines                []int32
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	SealSalt             *string
+}
+
+// All that came for a bill, by the number that its device gave it. It names people: only for sheetOf.
+func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams) ([]PrescriptionsOfRow, error) {
 	rows, err := q.db.Query(ctx, prescriptionsOf, arg.Shop, arg.Bill)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SaleSalePrescription
+	var items []PrescriptionsOfRow
 	for rows.Next() {
-		var i SaleSalePrescription
+		var i PrescriptionsOfRow
 		if err := rows.Scan(
-			&i.ShopID,
-			&i.ID,
-			&i.BillEventID,
-			&i.DeviceID,
-			&i.StaffID,
-			&i.IsReadable,
-			&i.ContentHash,
 			&i.Lines,
 			&i.PatientName,
 			&i.PatientYears,
@@ -3050,8 +3056,6 @@ func (q *Queries) PrescriptionsOf(ctx context.Context, arg PrescriptionsOfParams
 			&i.PrescriberProfession,
 			&i.PrescriberPlace,
 			&i.PrescriptionNo,
-			&i.IsLate,
-			&i.CreatedAt,
 			&i.SealSalt,
 		); err != nil {
 			return nil, err

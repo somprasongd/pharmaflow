@@ -36,6 +36,7 @@ func TestWhoReadsAPrescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"ผู้ป่วยสมมติ", "ที่อยู่ผู้ป่วยสมมติ", "ผู้สั่งสมมติ", "ที่ทำงานสมมติ"}
+	gone := map[string]bool{}
 	for _, one := range []struct {
 		who, bill string
 		staff     int64
@@ -49,11 +50,18 @@ func TestWhoReadsAPrescription(t *testing.T) {
 		if status != one.status || strings.Contains(body, `"state":"came"`) != (status == 200) {
 			t.Errorf("POS-07/S140 POS-07/S141 POS-07/S148 %s, bill %s: %d %s", one.who, one.bill, status, body)
 		}
+		if status == 404 {
+			same, _, _ := strings.Cut(body, `,"requestId"`) // the last field, and another for each request
+			gone[same] = true
+		}
 		for _, name := range names {
 			if strings.Contains(body, name) != (status == 200) {
 				t.Errorf("POS-07/S140 POS-07/S141 %s, %s: %s", one.who, name, body)
 			}
 		}
+	}
+	if len(gone) != 1 {
+		t.Errorf("POS-07/S148 the answers tell them apart: %v", gone)
 	}
 	const seen = "select string_agg(concat_ws(' ', shop_id, staff_id, entity_id), ', ' order by id) from platform.audit_log where action = 'bill.paper_seen'"
 	var who string

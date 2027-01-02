@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -17,7 +18,7 @@ const papersSeen = "select concat_ws(' ', shop_id, staff_id, device_id, entity, 
 func (s shop) sees(t *testing.T, scenario string, n int) (out saleapi.BillPrescription, short string) {
 	t.Helper()
 	bill := s.idOf(t, n)
-	out, err := s.seePaper(t.Context(), manager, bill)
+	out, err := s.seePaper(t.Context(), till, bill)
 	short = string(out.State)
 	for _, one := range out.Missing {
 		short += " " + string(one)
@@ -32,13 +33,13 @@ func (s shop) sees(t *testing.T, scenario string, n int) (out saleapi.BillPrescr
 	if err != nil || glance == nil || glance.State != out.State || glance.Missing != int64(len(out.Missing)) {
 		t.Errorf("%s the details say %s, and the prescription %s, %v", scenario, body(glance), body(out), err)
 	}
-	if out.State != saleapi.PrescriptionCame && (body(out.Fields) != body(saleapi.PrescriptionFields{}) || out.PrescriberProfession != nil) {
+	if out.State != saleapi.PrescriptionCame && (body(out.Fields) != body(saleapi.PrescriptionFields{})) {
 		t.Errorf("POS-07/S145 %s it tells what may be of somebody else: %s", scenario, body(out))
 	}
 	return out, short
 }
 
-const allMissing = " patientName patientAge patientAddress prescriberName prescriberPlace prescriptionNo"
+const allMissing = " patientName patientAge patientAddress prescriberName prescriberProfession prescriberPlace prescriptionNo"
 
 func TestWhatThePrescriptionOfABillLacks(t *testing.T) {
 	s := setup(t)
@@ -53,6 +54,7 @@ func TestWhatThePrescriptionOfABillLacks(t *testing.T) {
 		{"POS-07/S143 only months", "came", func(p *prescription) { p.PatientYears, p.PatientMonths = nil, new(int32(0)) }},
 		{"POS-07/S143 no address", "came patientAddress", func(p *prescription) { p.PatientAddress = nil }},
 		{"POS-07/S143 nobody who prescribed", "came prescriberName", func(p *prescription) { p.PrescriberName = nil }},
+		{"POS-07/S143 no profession, so it is none and not whole", "came prescriberProfession", func(p *prescription) { p.Profession = nil }},
 		{"POS-07/S143 no place", "came prescriberPlace", func(p *prescription) { p.Place = nil }},
 		{"POS-07/S143 no number", "came prescriptionNo", func(p *prescription) { p.No = nil }},
 		{"POS-07/S143 nothing", "came" + allMissing, func(p *prescription) { *p = prescription{Lines: p.Lines, Salt: p.Salt} }},
@@ -63,8 +65,8 @@ func TestWhatThePrescriptionOfABillLacks(t *testing.T) {
 		s.finds(t, SoldWith{}, n, p.in(special(n, 4), n), body(p))
 		out, short := s.sees(t, one.what, n)
 		equal(t, one.what, short, one.want)
-		want := saleapi.PrescriptionFields{PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress, PrescriberName: p.PrescriberName, PrescriberPlace: p.Place, PrescriptionNo: p.No}
-		equal(t, one.what+": the fields", body(out.Fields)+body(out.PrescriberProfession), body(want)+body(p.Profession))
+		want := saleapi.PrescriptionFields{PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress, PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No}
+		equal(t, one.what+": the fields", body(out.Fields), body(want))
 		slices.Sort(out.Lines)
 		equal(t, one.what+": the lines", fmt.Sprint(out.Lines, out.IsVoid), "[1 2] false")
 	}
@@ -100,6 +102,8 @@ func TestWhichPrescriptionIsOfTheBill(t *testing.T) {
 		s.finds(t, SoldWith{}, n, b, one.came)
 		_, short := s.sees(t, one.what, n)
 		equal(t, one.what, short, one.want)
+		seen := map[bool]string{true: "0", false: "1"}[short == "none"]
+		equal(t, one.what+": in the trace", s.rows(t, fmt.Sprintf("select count(*)::text from platform.audit_log where action = 'bill.paper_seen' and entity_id = '%d'", s.idOf(t, n))), seen)
 	}
 	s.finds(t, SoldWith{}, 11, right.in(special(11, 4), 12), body(right))
 	_, short := s.sees(t, "POS-07/S145", 11)
@@ -132,19 +136,22 @@ func TestWhoSawAPrescription(t *testing.T) {
 	p := madeUp(1, 2)
 	s.finds(t, SoldWith{}, 1, p.in(special(1, 4), 1), body(p))
 	s.finds(t, SoldWith{}, 2, special(2, 4), "")
-	for what, one := range map[string]struct {
-		who  viewer
-		bill int64
-		want error
+	for _, one := range []struct {
+		what, now string // what somebody changed after the request was let in
+		bill      int64
+		want      error
 	}{
-		"POS-07/S142 none":                    {manager, 2, errNoPaper},
-		"POS-07/S148 no such bill":            {manager, 99, errNoBill},
-		"POS-07/S148 who sees only their own": {viewer{Actor: till, onlyOwn: true}, 1, errNoBill},
+		{"POS-07/S142 none", "", 2, errNoPaper},
+		{"POS-07/S148 no such bill", "", 99, errNoBill},
+		{"POS-07/S141 POS-07/S148 who sees only their own by now", "update org.staff set sales_scope = 'own' where id = 1", 1, errNoBill},
+		{"POS-07/S141 who may open no bill by now", "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'sell', false), (1, 1, 'view-sales-report', false)", 1, org.ErrForbidden},
 	} {
-		if out, err := s.seePaper(t.Context(), one.who, one.bill); !errors.Is(err, one.want) || body(out) != body(saleapi.BillPrescription{}) {
-			t.Errorf("%s: %s, %v", what, body(out), err)
+		s.run(t, one.now)
+		if out, err := s.seePaper(t.Context(), till, one.bill); !errors.Is(err, one.want) || body(out) != body(saleapi.BillPrescription{}) {
+			t.Errorf("%s: %s, %v", one.what, body(out), err)
 		}
 	}
+	s.run(t, "update org.staff set sales_scope = 'all' where id = 1; delete from org.staff_permission where staff_id = 1")
 	equal(t, "POS-07/S142 POS-07/S148 nobody saw one", s.rows(t, papersSeen), "")
 	for range 2 {
 		s.sees(t, "POS-07/S140", 1)
@@ -166,7 +173,7 @@ func TestWhoSawAPrescription(t *testing.T) {
 	}
 
 	s.run(t, "create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on platform.audit_log for each row execute function public.fail()")
-	if out, err := s.seePaper(t.Context(), manager, 1); err == nil || strings.Contains(body(out)+err.Error(), ofPatient) || db.NoRow(err) {
+	if out, err := s.seePaper(t.Context(), till, 1); err == nil || strings.Contains(body(out)+err.Error(), ofPatient) || db.NoRow(err) {
 		t.Errorf("POS-07/S140 a prescription without a trace: %s, %v", body(out), err)
 	}
 }

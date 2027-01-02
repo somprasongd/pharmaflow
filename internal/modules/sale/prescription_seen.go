@@ -63,7 +63,7 @@ func (who viewer) sheetOf(ctx context.Context, r db.Reader, bill int64) (s sheet
 	return s, nil
 }
 
-// missing is what the register needs and nobody knows. Years or months alone are an age (POS-07/S83).
+// missing is what the register needs and nobody knows, and the profession: without it this is no prescription (docs/design/02-flows-rules.md section 1). Years or months alone are an age (POS-07/S83).
 func (s sheet) missing() []saleapi.PrescriptionField {
 	all := []saleapi.PrescriptionField{}
 	for _, one := range []struct {
@@ -71,7 +71,7 @@ func (s sheet) missing() []saleapi.PrescriptionField {
 		isKnown bool
 	}{
 		{saleapi.PatientName, s.its.PatientName != nil}, {saleapi.PatientAge, s.its.PatientYears != nil || s.its.PatientMonths != nil}, {saleapi.PatientAddress, s.its.PatientAddress != nil},
-		{saleapi.PrescriberName, s.its.PrescriberName != nil}, {saleapi.PrescriberPlace, s.its.Place != nil}, {saleapi.PrescriptionNo, s.its.No != nil},
+		{saleapi.PrescriberName, s.its.PrescriberName != nil}, {saleapi.PrescriberProfession, s.its.Profession != nil}, {saleapi.PrescriberPlace, s.its.Place != nil}, {saleapi.PrescriptionNo, s.its.No != nil},
 	} {
 		if !one.isKnown {
 			all = append(all, one.name)
@@ -81,10 +81,7 @@ func (s sheet) missing() []saleapi.PrescriptionField {
 }
 
 func (h handlers) GetBillPrescription(ctx context.Context, r saleapi.GetBillPrescriptionRequestObject) (saleapi.GetBillPrescriptionResponseObject, error) {
-	if err := maySeeBills(ctx); err != nil {
-		return nil, err
-	}
-	out, err := h.s.seePaper(ctx, viewerOf(ctx), r.Id)
+	out, err := h.s.seePaper(ctx, org.CallerOf(ctx).Actor, r.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -92,17 +89,25 @@ func (h handlers) GetBillPrescription(ctx context.Context, r saleapi.GetBillPres
 }
 
 // seePaper is a command: it saves who looked, or nobody sees it.
-func (s *Service) seePaper(ctx context.Context, who viewer, bill int64) (out saleapi.BillPrescription, err error) {
-	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
+func (s *Service) seePaper(ctx context.Context, who db.Actor, bill int64) (out saleapi.BillPrescription, err error) {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockOneRight(ctx, tx, org.ViewHealth, org.OpenHealth); err != nil {
 			return err
 		}
-		of, err := who.sheetOf(ctx, tx, bill)
+		everyone, err := org.Everyone(ctx, tx) // now that nobody can change what the caller may see
 		if err != nil {
 			return err
 		}
-		out = saleapi.BillPrescription{State: of.state, Lines: append([]int32{}, of.lines...), IsVoid: of.isVoid, PrescriberProfession: of.its.Profession, Missing: of.missing(), Fields: saleapi.PrescriptionFields{
-			PatientName: of.its.PatientName, PatientYears: of.its.PatientYears, PatientMonths: of.its.PatientMonths, PatientAddress: of.its.PatientAddress, PrescriberName: of.its.PrescriberName, PrescriberPlace: of.its.Place, PrescriptionNo: of.its.No}}
+		me := everyone[who.Staff]
+		if !me.SeesBills() {
+			return org.ErrForbidden
+		}
+		of, err := viewing(me).sheetOf(ctx, tx, bill)
+		if err != nil {
+			return err
+		}
+		out = saleapi.BillPrescription{State: of.state, Lines: append([]int32{}, of.lines...), IsVoid: of.isVoid, Missing: of.missing(), Fields: saleapi.PrescriptionFields{
+			PatientName: of.its.PatientName, PatientYears: of.its.PatientYears, PatientMonths: of.its.PatientMonths, PatientAddress: of.its.PatientAddress, PrescriberName: of.its.PrescriberName, PrescriberProfession: of.its.Profession, PrescriberPlace: of.its.Place, PrescriptionNo: of.its.No}}
 		return audit.Event(ctx, tx, paperSeen, "", audit.Row{Table: "sale.sale", ID: bill})
 	})
 	if err != nil {

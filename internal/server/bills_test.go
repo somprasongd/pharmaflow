@@ -84,6 +84,7 @@ func TestBillsOfADevice(t *testing.T) {
 		return strings.TrimSuffix(bill, "}") + `,"prescription":{"lines":[1],"patientName":"` + madeUp[1] + `","patientYears":null,"patientMonths":null,"patientAddress":"` + madeUp[2] + more + `","prescriberName":null,"prescriberProfession":null,"prescriberPlace":null,"prescriptionNo":null}}`
 	}
 	sends("POS-07/S57 larger than a bill", token, "a", paper(strings.Repeat("x", 300<<10)), 200, `"recorded"`)
+	sends("POS-07/S149 one that can be read", token, "c", strings.Replace(paper(""), `"prescriptionNo":null`, `"prescriptionNo":"`+madeUp[5]+`"`, 1), 200, `"recorded"`)
 	if err := dbtest.Exec(t, d.Owner, `create function public.fail_paper() returns trigger language plpgsql as $$ begin raise exception '% %', new.patient_name, new.patient_address; end $$; create trigger fail before insert on sale.sale_prescription for each row execute function public.fail_paper()`); err != nil {
 		t.Fatal(err)
 	}
@@ -179,10 +180,13 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	asks("LBL-04/S18 also when nobody can write down who looked", token, "/api/bills/1/labels", "", "", 500, `"requestId"`)
-	if err := dbtest.Exec(t, d.Owner, "create function public.fail_seen() returns trigger language plpgsql as $$ begin raise exception '%', (select string_agg(concat(patient_name, patient_address), '') from sale.sale_prescription); end $$; create trigger fail_seen before insert on platform.audit_log for each row when (new.action = 'bill.paper_seen') execute function public.fail_seen()"); err != nil {
+	if err := dbtest.Exec(t, d.Owner, "create function public.fail_seen() returns trigger language plpgsql as $$ begin raise exception '%', (select string_agg(concat(patient_name, patient_address, prescription_no), '') from sale.sale_prescription); end $$; create trigger fail_seen before insert on platform.audit_log for each row when (new.action = 'bill.paper_seen') execute function public.fail_seen()"); err != nil {
 		t.Fatal(err)
 	}
-	asks("POS-07/S149 whose prescription it is is in no log", token, "/api/bills/"+dbtest.Rows(t, d.Owner, "select id::text from sale.sale where event_id::text like '%a'")+"/prescription", "", "", 500, `"requestId"`)
+	if said := dbtest.Rows(t, d.Owner, "select string_agg(concat(patient_name, patient_address, prescription_no), '') from sale.sale_prescription"); said != madeUp[1]+madeUp[2]+madeUp[5] {
+		t.Fatalf("POS-07/S149 the database would say %q", said)
+	}
+	asks("POS-07/S149 whose prescription it is is in no log", token, "/api/bills/"+dbtest.Rows(t, d.Owner, "select id::text from sale.sale where event_id::text like '%c'")+"/prescription", "", "", 500, `"requestId"`)
 	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
 		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)
 	}
