@@ -6,10 +6,7 @@ import { inTime, resultOf } from '@/ui/answers'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { HowByKeys, MeantPress } from './meant-press'
-
-/** It is below what a small screen shows. */
-const bringUp = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'nearest' })
+import { bringUp, HowByKeys, MeantPress } from './meant-press'
 
 type SplitCustomerProps = { one: MergedCustomer; main: Customer; onDone: () => void; /** Not as it is shown any more. */ onOld: (told: { title: string; text: string }) => void; onCancel: (isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
 

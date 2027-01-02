@@ -51,7 +51,7 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ReceiveGoods}, Count: stock.CountBackorders},
 	{Kind: "receipt.price_proposed", Title: "ราคาขายใหม่จากใบรับที่รอรับหรือไม่รับ", OpenAt: "/stock/price-proposals", // the page comes with #274
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
-	{Kind: "customer.alike", Title: "แฟ้มลูกค้าที่อาจเป็นคนเดียวกัน รอเภสัชกรดูว่าใช่หรือไม่", OpenAt: "/customers?view=alike", // the page comes with the other part of #682
+	{Kind: "customer.alike", Title: "แฟ้มลูกค้าที่อาจเป็นคนเดียวกัน รอเภสัชกรดูว่าใช่หรือไม่", OpenAt: "/customers?view=alike",
 		Needs: []org.Right{org.ViewCustomers, org.Classify}, Count: customer.CountAlike}, // both, as merging two needs
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
