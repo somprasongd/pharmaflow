@@ -97,7 +97,7 @@ func TestSaleSet(t *testing.T) {
 		its["fingerprint"] = wants[i].(map[string]any)["fingerprint"]
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("OFF-01/S44 OFF-01/S45 PAY-02/S8 PAY-08/S11 not as in the file:\n%s", plain)
+		t.Errorf("OFF-01/S44 OFF-01/S45 PAY-02/S8 PAY-08/S11 POS-07/S73 not as in the file:\n%s", plain)
 	}
 	// All that was sent, also what the file does not have, but for what is another one each time: that may have any of these numbers in it.
 	rest, err := json.Marshal(got)

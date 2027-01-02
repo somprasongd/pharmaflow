@@ -57,9 +57,14 @@ func TestPrescriptionComesWithTheBill(t *testing.T) {
 	equal(t, "POS-07/S51 apart from the bill", s.rows(t, paperRows), "1|"+asKept)
 	equal(t, "POS-07/S51 whose, which device and when", s.rows(t, "select concat_ws(' ', shop_id, device_id, staff_id, created_at > now() - interval '5 minutes') from sale.sale_prescription"), "1 1 1 t")
 	again := s.send(t, 1, event(2), "2", plain(2))
-	equal(t, "POS-07/S51 the same answer as without", strings.Replace(first, `"billId":1`, `"billId":2`, 1), again)
-	checks := "select coalesce(string_agg(why, ' ' order by why, line_id), 'none') from sale.sale_check where sale_id = %d"
-	equal(t, "POS-07/S51 the same reasons to look as without", s.rows(t, fmt.Sprintf(checks, 1)), s.rows(t, fmt.Sprintf(checks, 2)))
+	count := func(answer string, n int) string {
+		return fmt.Sprintf(`{"result":"recorded","billId":%d,"checks":%s}`, n, answer)
+	}
+	all := "select count(*)::text from sale.sale_check where sale_id = %d"
+	equal(t, "POS-07/S51 the same answer as without, but for how many reasons", first+again, count(s.rows(t, fmt.Sprintf(all, 1)), 1)+count(s.rows(t, fmt.Sprintf(all, 2)), 2))
+	equal(t, "POS-07/S63 the bill says nothing of it", s.rows(t, "select string_agg(sale_id::text, ' ') from sale.sale_check where why = 'prescription_other'"), "1")
+	checks := "select coalesce(string_agg(why, ' ' order by why, line_id), 'none') from sale.sale_check where why <> 'prescription_other' and sale_id = %d"
+	equal(t, "POS-07/S51 the other reasons to look are the same as without", s.rows(t, fmt.Sprintf(checks, 1)), s.rows(t, fmt.Sprintf(checks, 2)))
 
 	little := `"PRESCRIPTION":{"lines":[1],"patientName":" ","patientYears":0,"patientMonths":3,"patientAddress":"","prescriberName":null,"prescriberProfession":null,"prescriberPlace":"\u0000","prescriptionNo":null}`
 	s.send(t, 1, event(3), "3", beside(plain(3), little))
@@ -109,7 +114,7 @@ func TestPrescriptionInTheWrongPlace(t *testing.T) {
 		}
 	}
 	for i := range reflect.TypeFor[prescription]().NumField() {
-		if name := reflect.TypeFor[prescription]().Field(i).Tag.Get("json"); i > 0 && !strings.Contains(strings.Join(prescriptionNames, " "), name) {
+		if name, _, _ := strings.Cut(reflect.TypeFor[prescription]().Field(i).Tag.Get("json"), ","); i > 0 && !strings.Contains(strings.Join(prescriptionNames, " "), name) {
 			t.Errorf("POS-07/S53 %s is not taken out of a bill", name)
 		}
 	}
