@@ -1494,6 +1494,26 @@ func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, er
 	return kept, err
 }
 
+const countQueue = `-- name: CountQueue :one
+select count(*) from (select from sale.queue_thing t
+  where t.shop_id = $1::bigint and t.why <> all ($2::text[]) and ($3::bigint is null or t.seller_id = $3::bigint) and t.closing_id is null and t.why <> 'short'
+  group by t.bill_id, t.entry) w
+`
+
+type CountQueueParams struct {
+	Shop   int64
+	Hidden []string
+	Seller *int64
+}
+
+// How many rows ListQueue has on all pages together.
+func (q *Queries) CountQueue(ctx context.Context, arg CountQueueParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countQueue, arg.Shop, arg.Hidden, arg.Seller)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countReasons = `-- name: CountReasons :many
 select r.bill_event_id, count(*) as n from sale.sale_reason r where r.shop_id = $1::bigint and r.bill_event_id = any ($2::uuid[]) group by r.bill_event_id
 `
@@ -2553,6 +2573,80 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 	return items, nil
 }
 
+const listClosings = `-- name: ListClosings :many
+with page as materialized (
+  select c.id, c.reason, c.is_by_party, c.created_at, c.created_by from sale.queue_closing c
+  where c.shop_id = $1::bigint and ($2::bigint is null or c.id < $2::bigint)
+    and ($3::text = '' or case when c.is_by_party then 'yes' when not c.is_by_party then 'no' else 'unknown' end = $3::text)
+  order by c.id desc limit $4::integer)
+select p.id, p.reason, p.is_by_party, p.created_at, p.created_by, coalesce(t.bill, 0)::bigint as bill, coalesce(s.bill_no, '')::text as bill_no, coalesce(t.whys, '{}')::text[] as whys, k.body
+from page p cross join lateral (
+  select max(q.bill_id) as bill, min(q.sent_id) as sent, array_agg(distinct q.why) filter (where q.why <> 'other_fields' or not exists (
+    select from sale.sale_other o where o.shop_id = q.shop_id and o.sale_id = q.bill_id and o.created_at = q.created_at)) as whys
+  from sale.queue_thing q where q.shop_id = $1::bigint and q.closing_id = p.id) t
+left join sale.sale s on s.shop_id = $1::bigint and s.id = t.bill
+left join sale.sale_sent k on k.shop_id = $1::bigint and k.id = t.sent and t.bill is null and octet_length(k.body) <= $5::integer
+order by p.id desc
+`
+
+type ListClosingsParams struct {
+	Shop     int64
+	Before   *int64
+	Party    string
+	Most     int32
+	MostRead int32
+}
+
+type ListClosingsRow struct {
+	ID        int64
+	Reason    string
+	IsByParty *bool
+	CreatedAt pgtype.Timestamptz
+	CreatedBy int64
+	Bill      int64
+	BillNo    string
+	Whys      []string
+	Body      []byte
+}
+
+// One page of what people closed, the last first. before: the last of the page before. party: yes, no or unknown, or empty for all. whys: as the queue said them, so what differs in fields of both
+// kinds is there once. bill: 0 when it is none, and body then is what came first of what was closed, up to most_read bytes.
+func (q *Queries) ListClosings(ctx context.Context, arg ListClosingsParams) ([]ListClosingsRow, error) {
+	rows, err := q.db.Query(ctx, listClosings,
+		arg.Shop,
+		arg.Before,
+		arg.Party,
+		arg.Most,
+		arg.MostRead,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClosingsRow
+	for rows.Next() {
+		var i ListClosingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reason,
+			&i.IsByParty,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.Bill,
+			&i.BillNo,
+			&i.Whys,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomerBills = `-- name: ListCustomerBills :many
 select s.id, s.bill_no, s.listed_at, s.sold_at, s.total from sale.sale s
 where s.shop_id = $1::bigint and s.id in (select c.sale_id from sale.sale_customer c where c.shop_id = $1::bigint and c.customer_key = any ($2::uuid[]))
@@ -3559,12 +3653,12 @@ with kept as (
       and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
     case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content'
       when t.why like 'return\_%' and exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id) then 'return_other' else t.why end as why,
-    t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
+    t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body, t.parties
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
-  union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
+  union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8'), o.parties from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
   where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
-select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
+select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes, k.parties::bigint[] as parties,
   case when octet_length(k.body) <= $2::integer then k.body end::bytea as body
 from kept k where k.bill = any ($3::bigint[]) or k.sent = any ($4::bigint[]) order by k.created_at desc, k.bill, k.sent
 `
@@ -3585,12 +3679,13 @@ type QueueKeptRow struct {
 	Series    string
 	DeviceSeq *int64
 	Bytes     int64
+	Parties   []int64
 	Body      []byte
 }
 
 // What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
 // tables from one transaction, and here once. body: only up to most_read bytes. A copy of a return that was recorded
-// after it came is return_other whatever kept it, so that nobody records it once more.
+// after it came is return_other whatever kept it, so that nobody records it once more. parties: as they were when it came, without the numbers that stood for somebody else then.
 func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKeptRow, error) {
 	rows, err := q.db.Query(ctx, queueKept,
 		arg.Shop,
@@ -3614,6 +3709,7 @@ func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKe
 			&i.Series,
 			&i.DeviceSeq,
 			&i.Bytes,
+			&i.Parties,
 			&i.Body,
 		); err != nil {
 			return nil, err

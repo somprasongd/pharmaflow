@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import type { BillInList, ListBillsParams } from '@/api/api.gen.schemas'
+import type { BillInList, ListBillsParams, SalesScope } from '@/api/api.gen.schemas'
 import { getListDevicesQueryKey, getListStaffQueryKey, listDevices, listStaff } from '@/api/org'
 import { getListBillsQueryKey, listBills } from '@/api/sale'
 import { inTime, loaded, problemOf, withDigits } from '@/ui/answers'
@@ -20,7 +20,7 @@ import { useScanField } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails, type OfProducts } from './bill-details'
-import { filtersIn, likely, lookFor, paidBy, rangeWords, searchOf, type Filters, type LookFor, type PaperRights } from './bill-words'
+import { filtersIn, likely, lookFor, ofScope, paidBy, rangeWords, searchOf, type Filters, type LookFor, type PaperRights } from './bill-words'
 import { sellerOf } from './queue-entry'
 import { useReturns } from './use-returns'
 
@@ -31,6 +31,8 @@ type BillsPageProps = OfProducts & {
   /** inPlace: going back does not find what is shown now. */
   onSearch: (search: string, inPlace?: boolean) => void
   seesCosts: boolean
+  /** Whose bills this person sees. Undefined: the server did not say. */
+  scope?: SalesScope | undefined
   /** Sees what waits for people. Nobody else is told, and nothing here may say that nothing waits. */
   mayRefund: boolean
   /** Who may sell may also print a label again. */
@@ -52,7 +54,7 @@ type BillsPageProps = OfProducts & {
 const noPaper: PaperRights = { sees: false, fills: false }
 
 /** The bills of this shop, the newest first (docs/design/03-screens-permissions.md section 3). */
-export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, seesPeople = false, seesHealth = false, paper = noPaper, giver: who, mayManage, onQueue, onBackorders, sameAs, onProduct }: BillsPageProps) {
+export function BillsPage({ title, search, onSearch, seesCosts, scope, mayRefund, maySell = false, seesPeople = false, seesHealth = false, paper = noPaper, giver: who, mayManage, onQueue, onBackorders, sameAs, onProduct }: BillsPageProps) {
   const giver = mayRefund ? who : undefined
   const returns = useReturns(!!giver)
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField()
@@ -129,7 +131,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySe
           {mayManage && <WhoAndWhere {...others} field={field} onChange={filter} />}
         </div>
         {mayRefund && <CheckboxField label="เฉพาะที่รอตรวจ" checked={!!others.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />}
-        <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
+        <BillList scope={scope} asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
       {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} seesHealth={seesHealth} paper={paper} onQueue={onQueue} onBackorders={onBackorders} onNoRight={onNoRight} onClose={close} giver={giver} printer={maySell ? who : undefined} returns={returns} sameAs={sameAs} onProduct={onProduct}
         focusAfter={() => (document.activeElement !== field.current && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current)} />}
@@ -159,9 +161,9 @@ const within = () => ({ signal: inTime() })
 
 /** With the names of GET /api/bills. */
 type Asked = Partial<Record<LookFor | Exclude<keyof Filters, 'bill'>, string>>
-type BillListProps = { asked: Asked; rights: string; mayRefund: boolean; isTyping: boolean; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: number) => void }
+type BillListProps = { scope: SalesScope | undefined; asked: Asked; rights: string; mayRefund: boolean; isTyping: boolean; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: number) => void }
 
-function BillList({ asked, rights, mayRefund, isTyping, onWrong, onNoRight, onOpen }: BillListProps) {
+function BillList({ scope, asked, rights, mayRefund, isTyping, onWrong, onNoRight, onOpen }: BillListProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
@@ -194,7 +196,7 @@ function BillList({ asked, rights, mayRefund, isTyping, onWrong, onNoRight, onOp
         <Empty>
           <p className="font-semibold">{isFiltered ? 'ไม่พบบิลที่ตรงกับคำค้นหรือตัวกรอง' : 'ไม่มีบิลในช่วงวันที่ที่กำลังดู'}</p>
           {data?.pages[0]?.from && <p>บิลเก่ากว่าช่วงนี้ให้เลือกวัน</p>}
-          <p>บิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้ · คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย</p>
+          <p>บิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้{ofScope(scope, ' · คุณเห็นเฉพาะบิลที่ตัวเองขาย', ' · คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย')}</p>
         </Empty>
       )}
       {!isTyping && !!rows?.length && <DataTable label="รายการบิล" columns={mayRefund ? withCheck : columns} rows={rows} rowKey={({ billId }) => `${billId}`} onSelect={(key) => onOpen(Number(key))} />}

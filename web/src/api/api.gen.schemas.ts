@@ -1659,7 +1659,10 @@ export interface BillQueueKept {
   no: string | null;
   /** @nullable */
   soldAt: string | null;
-  /** @nullable */
+  /**
+     * As the device said. Null also when the number was of nobody, or of somebody else, when this came
+     * @nullable
+     */
   sellerId: number | null;
   /** @nullable */
   sellerName: string | null;
@@ -1677,7 +1680,7 @@ export interface BillQueueEntry {
   ref: string;
   /** When the first of it came that nobody closed. The entries are in this order */
   since: string;
-  /** The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told */
+  /** The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. What somebody typed as the reason is only in listClosedBillQueue */
   lastClosing: BillQueueClosing | null;
   /**
      * Null: nothing was recorded, and nothing left the stock
@@ -1738,6 +1741,8 @@ export interface BillQueueEntry {
 
 export interface BillQueuePage {
   entries: BillQueueEntry[];
+  /** How many entries all pages have for this person. Only on the first page */
+  total?: number;
   /** The page after this one. Not there: this was the last. It means nothing by itself */
   next?: string;
 }
@@ -1747,6 +1752,50 @@ export interface BillQueueClose {
   ref: string;
   /** Up to 200 characters */
   reason: string;
+}
+
+/**
+ * Whether who closed it had a part in the bill: isByParty of BillQueueClosing, with unknown for null
+ */
+export type BillQueueParty = typeof BillQueueParty[keyof typeof BillQueueParty];
+
+
+export const BillQueueParty = {
+  yes: 'yes',
+  no: 'no',
+  unknown: 'unknown',
+} as const;
+
+export interface BillQueueClosed {
+  id: number;
+  at: string;
+  /** @nullable */
+  by: string | null;
+  /**
+     * As in BillQueueClosing
+     * @nullable
+     */
+  isByParty: boolean | null;
+  /** As somebody typed it, so it may name a person */
+  reason: string;
+  /**
+     * Null: it is no bill, also not by now
+     * @nullable
+     */
+  billId: number | null;
+  /**
+     * Without billId as the device said, and null also when that cannot be read
+     * @nullable
+     */
+  no: string | null;
+  /** Every kind of reason that was closed this time, once, in no order. As why in BillQueueReason and BillQueueKept */
+  whys: string[];
+}
+
+export interface BillQueueClosedPage {
+  closings: BillQueueClosed[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
 }
 
 /**
@@ -7070,6 +7119,16 @@ export type FillBillPrescriptionBody = {
 export type ListBillQueueParams = {
   /**
    * next of the answer before
+   * @maxLength 60
+   */
+  page?: string;
+};
+
+export type ListClosedBillQueueParams = {
+  /** Only those */
+  party?: BillQueueParty;
+  /**
+   * next of the answer before, with the same party
    * @maxLength 60
    */
   page?: string;
