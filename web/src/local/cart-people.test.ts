@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+import { expect, test } from 'vitest'
+import { cartOf, shopWith } from '@/samples/sale-gates'
+import { areOfAnother, areOfThisOne, askAgain, askAnew, setAnswer, setCustomer, setNames, type Cart } from './cart'
+
+// Everybody is made up. What somebody said says by itself who they are, so that this knows whose it is without asking the cart.
+const around = shopWith({ person: 1 })
+const late = { ...around, at: around.at + 25 * 3_600_000 }
+const files = ['a', 'b'].map((key) => ({ key, name: 'ชื่อซ้ำสมมติ' }))
+const names = ['ชื่อซ้ำสมมติ', 'พิมพ์เองสมมติ']
+type Said = Pick<Cart, 'answers'>
+const idOf = (file: Cart['customer'], name: string | null, isForAnother: boolean | null) => file?.key ?? `${!!isForAnother} ${name ?? ''}`
+const takerOf = (cart: Cart) => idOf(cart.customer, cart.receiver, cart.isForAnother)
+const buyerOf = (cart: Cart) => idOf(cart.buyerCustomer, cart.buyer, false)
+const topics = ['allergies', 'conditions'] as const
+const saidIn = ({ answers }: Said, topic: (typeof topics)[number]) => { const its = answers[topic]; return its.is === 'yes' ? (its.these[0] as { text: string }).text : null }
+const sayAs = <T extends Said>(its: T, to: (who: string) => string): T => topics.reduce((now, topic) => { const who = saidIn(now, topic); return who === null ? now : { ...now, answers: { ...now.answers, [topic]: { is: 'yes', these: [{ text: to(who) }] } } } }, its)
+/** Whoever had no name gets the first one in their place, and a name the first file with it (POS-04/S12). */
+const as = (who: string, file: Cart['customer'], name: string | null, isForAnother: boolean) => ([`${isForAnother} `, `${isForAnother} ${name}`].includes(who) ? idOf(file, name, isForAnother) : who)
+function known(cart: Cart): Cart {
+  const ofBuyer = (who: string) => as(who, cart.buyerCustomer, cart.buyer, false)
+  return { ...sayAs(cart, (who) => { const its = as(who, cart.customer, cart.receiver, !!cart.isForAnother); return cart.isForAnother ? ofBuyer(its) : its }), ownAnswers: cart.ownAnswers && sayAs(cart.ownAnswers, ofBuyer) }
+}
+
+const keyOf = (cart: Cart) => JSON.stringify({ ...cart, changedAt: null, areAnswersCleared: null })
+type Act = (cart: Cart) => Cart
+/** Everything that somebody can do. */
+const acts: Record<string, Act> = {
+  'for another': (cart) => setNames(cart, around, { ...cart, isForAnother: true }).cart,
+  'for themselves': (cart) => setNames(cart, around, { ...cart, isForAnother: false }).cart,
+  'is of this one': (cart) => { const now = areOfThisOne(cart, around).cart; return cart.receiver ? sayAs(now, () => takerOf(now)) : now },
+  'ask again': (cart) => askAgain(cart, around).cart,
+  'ask anew': (cart) => askAnew(cart, around, cart.isForAnother).cart,
+  'somebody new': (cart) => askAnew(cart, around).cart,
+  'too late': (cart) => ({ ...setNames(cart, late, cart).cart, changedAt: around.at }),
+}
+for (const topic of topics) {
+  acts[`say ${topic}`] = (cart) => setAnswer(cart, around, topic, { is: 'yes', these: [{ text: takerOf(cart) }] }).cart
+  acts[`unsay ${topic}`] = (cart) => setAnswer(cart, around, topic, { is: 'not_asked' }).cart
+}
+for (const isBuyer of [false, true]) {
+  for (const its of [...files, ...names.map((name) => ({ key: null, name })), null]) acts[`choose ${isBuyer} ${its?.key} ${its?.name}`] = (cart) => (isBuyer && !cart.isForAnother ? cart : setCustomer(cart, around, its, isBuyer).cart)
+  for (const name of [...names, null]) acts[`type ${isBuyer} ${name}`] = (cart) => setNames(cart, around, { ...cart, [isBuyer ? 'buyer' : 'receiver']: name }).cart
+}
+
+test('POS-04/S44 after all of these in any order, what was said is of whoever takes the drug or the page warns, and whoever buys comes back as themselves', () => {
+  const start = cartOf(around, [[1, 1]])
+  const ways = new Map([[keyOf(start), '']])
+  const wrong: Record<string, string> = {}
+  const all = [start]
+  for (const cart of all) for (const [what, act] of Object.entries(acts)) {
+    const [now, way] = [known(act(cart)), `${ways.get(keyOf(cart))} > ${what}`]
+    const isOfOther = topics.some((topic) => ![null, takerOf(now)].includes(saidIn(now, topic)))
+    if (isOfOther && !areOfAnother(now)) wrong.whose ??= way
+    // Once two said something only a press says that all of it is of one again.
+    if (!isOfOther && areOfAnother(now) && now.askedOf !== 'several') wrong.for_nothing ??= way
+    if (what === 'for themselves' && cart.isForAnother && (takerOf(now) !== buyerOf(cart) || now.receiver !== cart.buyer || now.buyer !== null)) wrong.who ??= way
+    if (now.customer && now.receiver !== now.customer.name) wrong.name ??= way
+    if (ways.has(keyOf(now))) continue
+    ways.set(keyOf(now), way)
+    all.push(now)
+  }
+  expect(wrong).toEqual({})
+  expect(all.length).toBeGreaterThan(3_000)
+}, 60_000)

@@ -691,7 +691,8 @@ test('POS-05/S15 the buyer is asked for only where gate 9 misses the name, and t
   await act(async () => buyer()!.blur())
   expect([cart().buyer, box()!.textContent.includes('มีเลขเหมือน Barcode จึงไม่ใช้')]).toEqual(['ผู้ซื้อสมมติ', true])
   await click(anew()!)
-  expect([cart().buyer, buyer(), cart().lines.length]).toEqual([null, undefined, 2])
+  // Somebody new takes it, and the same one buys it (POS-04/S43).
+  expect([cart().buyer, buyer()?.value, cart().lines.length]).toEqual(['ผู้ซื้อสมมติ', 'ผู้ซื้อสมมติ', 2])
 })
 
 const line = () => document.querySelector('[aria-label=สรุปการตรวจยา]')
