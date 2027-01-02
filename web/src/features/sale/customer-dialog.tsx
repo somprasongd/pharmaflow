@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import type { Cart, CustomerOfBill } from '@/local/cart'
+import { setForAnother, type Cart } from '@/local/cart'
 import type { AddedCustomer, CustomersHere, FoundCustomer } from '@/local/customer-store'
 import type { WrongCustomer } from '@/local/new-customer'
 import { isEnough, isPhone, isTooLong, isUnfinished, phoneOf } from '@/local/phone'
@@ -8,14 +8,14 @@ import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
 import { plainText, withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { TextField } from '@/ui/form-fields'
+import { RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { codeOf, hasCode } from '@/ui/scan'
 import { usePaused } from '@/ui/use-paused'
 import type { Sale } from './use-sale'
 
-// Who takes the drugs of this bill, by their file (test/scenarios/POS-04.md). Names and phones are never in a log, a trouble or what is kept of a cart.
+// Who takes the drugs of this bill, and who buys them for somebody else, by their files (test/scenarios/POS-04.md). Names and phones are never in a log, a trouble or what is kept of a cart.
 
 /** Each for whoever is at the device now, with what they may do now. ask: the server. */
 export interface Customers {
@@ -24,6 +24,7 @@ export interface Customers {
   add: (its: { name: string; phone: string; isSure: boolean }) => Promise<AddedCustomer>
 }
 
+const none = 'ยังไม่ได้เลือก'
 const notChecked = 'ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม'
 const notScanned = 'เหมือนเลข Barcode จึงไม่ใช้ และยังไม่ได้ใส่สินค้าในบิล ปิดกล่องนี้แล้วยิงใหม่'
 const how = 'ชื่ออย่างน้อย 2 ตัวอักษร เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์'
@@ -62,7 +63,7 @@ function useFound(customers: Customers, typed: string) {
   const [theirs, isAway] = [server && server !== 'failed' ? server.customers : [], server === 'failed']
   // Those that are shown stay where they are, or somebody presses another one.
   const rows = canAsk ? [...mine.map((each) => theirs.find(({ key }) => key === each.key) ?? each), ...theirs.filter(({ key }) => !mine.some((each) => each.key === key))] : []
-  const isMore = (isHere && here.isMore) || (!!server && server !== 'failed' && server.isMore)
+  const isMore = (!!here && here !== 'failed' && 'isMore' in here && !!here.isMore) || (!!server && server !== 'failed' && server.isMore)
   function words() {
     if (!text || isOfScanner(text)) return ''
     if (isTooLong(text)) return 'ยาวเกินไป ใช้ชื่อไม่เกิน 100 ตัวอักษร หรือเบอร์ไม่เกิน 15 หลัก'
@@ -82,10 +83,22 @@ const Customer = ({ customer: { name, phoneEnd }, isBusy, onPick }: { customer: 
   </Button>
 )
 
-interface CustomerDialogProps { sale: Sale; customers: Customers; children?: ReactNode; onChoose: (customer: CustomerOfBill | null) => void; focusAfter: () => HTMLElement | null; onClose: () => void }
+/** key null: a name without a file. isNotCompared: as of AddedCustomer. */
+export interface Chosen { key: string | null; name: string; isNotCompared?: boolean }
+interface CustomerDialogProps { sale: Sale; customers: Customers; children?: ReactNode; onChoose: (customer: Chosen | null, isBuyer: boolean) => void; focusAfter: () => HTMLElement | null; onClose: () => void }
 
 /** Finds the customer of this bill, or adds one. children: what was scanned over this. */
-export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller } }, customers, children, onChoose, focusAfter, onClose }: CustomerDialogProps) {
+export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, customers, children, onChoose: choose, focusAfter, onClose }: CustomerDialogProps) {
+  const isForAnother = !!cart.isForAnother
+  const [first] = useState({ isForAnother, isOfOther: cart.areAnswersOfOther })
+  const [isBuyer, setBuyer] = useState(isForAnother && !!cart.receiver && !cart.buyer)
+  const onChoose = (its: Chosen | null) => choose(its, isBuyer)
+  /** Who is in the place that somebody chooses for. A name without a file is in the dialog of the history too, and only of somebody else it matters here. */
+  const [file, name] = isBuyer ? [cart.buyerCustomer, cart.buyer] : [cart.customer, cart.receiver]
+  function chooseWho(to: boolean) {
+    setBuyer(false)
+    run('ใครใช้ยา', (now, around) => setForAnother(now, around, to, to !== first.isForAnother || first.isOfOther))
+  }
   const [typed, setTyped] = useState('')
   const [adding, setAdding] = useState<{ name: string; phone: string }>()
   const { rows, words } = useFound(customers, adding ? '' : typed)
@@ -96,9 +109,10 @@ export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller 
     if (rows.length === 1) onChoose(rows[0]!)
   }
   const text = typed.trim()
+  const isName = !!text && !isPhone(text) && !isOfScanner(text) && !isTooLong(text)
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[32rem]" finalFocus={focusAfter}>
+      <DialogContent className="sm:max-w-[32rem]" startAt="input[autocomplete=off]" finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{adding ? 'เพิ่มลูกค้าใหม่' : 'ลูกค้าของบิลนี้'}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
@@ -107,11 +121,13 @@ export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller 
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
             {children}
             {!isSeller ? <Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงเลือกลูกค้าไม่ได้" quiet>รับช่วงบิลก่อน</Notice> : <>
-              <DialogDescription className="text-sm text-muted-foreground">เลือกคนที่ใช้ยา ชื่อจะขึ้นบนฉลาก · {notChecked}</DialogDescription>
-              {customer && (
+              <DialogDescription className="text-sm text-muted-foreground">{isBuyer ? 'เลือกคนที่มาซื้อแทน ชื่อไม่ขึ้นบนฉลาก' : `เลือกคนที่ใช้ยา ชื่อจะขึ้นบนฉลาก · ${notChecked}`}</DialogDescription>
+              <RadioField label="ใครใช้ยา" options={[['self', 'คนที่มาซื้อ'], ['another', 'ซื้อให้คนอื่น']]} value={isForAnother ? 'another' : 'self'} onChange={(to) => chooseWho(to === 'another')} />
+              {isForAnother && <RadioField label="กำลังเลือก" options={[['taker', `คนใช้ยา: ${cart.receiver ?? none}`], ['buyer', `ผู้ซื้อ: ${cart.buyer ?? none}`]]} value={isBuyer ? 'buyer' : 'taker'} onChange={(to) => setBuyer(to === 'buyer')} />}
+              {(file || (isForAnother && name)) && (
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2">
-                  <p className="min-w-0 flex-[1_1_12rem] wrap-anywhere"><span className="font-semibold">{customer.name}</span><span className="block text-sm text-muted-foreground">เปลี่ยนหรือเอาออก แล้วต้องซักประวัติใหม่</span></p>
-                  <Button variant="outline" onClick={() => onChoose(null)}>เอาลูกค้าออก</Button>
+                  <p className="min-w-0 flex-[1_1_12rem] wrap-anywhere"><span className="font-semibold">{name}</span><span className="block text-sm text-muted-foreground">{isBuyer ? 'เปลี่ยนหรือเอาออกได้ คำตอบซักประวัติไม่เปลี่ยน' : 'เปลี่ยนหรือเอาออก แล้วต้องซักประวัติใหม่'}</span></p>
+                  <Button variant="outline" onClick={() => onChoose(null)}>{isBuyer ? 'เอาผู้ซื้อออก' : 'เอาลูกค้าออก'}</Button>
                 </div>
               )}
               <TextField label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? notScanned : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
@@ -124,6 +140,7 @@ export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller 
           </div>
           <DialogFooter>
             {isSeller && <Button variant="outline" className="sm:mr-auto" onClick={() => setAdding(isOfScanner(text) ? { name: '', phone: '' } : isPhone(text) ? { name: '', phone: text } : { name: text, phone: '' })}>เพิ่มลูกค้าใหม่</Button>}
+            {isSeller && isForAnother && isName && <Button variant="outline" onClick={() => onChoose({ key: null, name: plainText(text) })}>ใช้ชื่อนี้ ไม่ใช้แฟ้ม</Button>}
             <Button onClick={onClose}>กลับไปขายต่อ</Button>
           </DialogFooter>
         </>}
@@ -133,7 +150,7 @@ export function CustomerDialog({ sale: { cart: { customer }, result: { isSeller 
 }
 
 /** Kept on this device first, the same with and without the server (test/scenarios/CUS-02.md, S45). */
-function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name: string; phone: string }; add: Customers['add']; children: ReactNode; onChoose: (customer: CustomerOfBill) => void; onBack: () => void }) {
+function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name: string; phone: string }; add: Customers['add']; children: ReactNode; onChoose: (customer: Chosen) => void; onBack: () => void }) {
   const [{ name, phone }, setIts] = useState(first)
   const [wrong, setWrong] = useState<WrongCustomer>({})
   /** Those that have this phone. The next press adds another one with it. */
@@ -153,7 +170,7 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
     const its = await add({ name, phone, isSure: !!same })
     // Somebody else may be here by now, with another bill. Who was added is found on this device.
     if (isGone.current) return
-    if (its.is === 'saved') return onChoose({ key: its.key, name: plainText(name) })
+    if (its.is === 'saved') return onChoose({ key: its.key, name: plainText(name), isNotCompared: !!its.isNotCompared })
     if (its.is === 'same_phone') return setSame(its)
     if (its.is === 'wrong') return setWrong(its.wrong)
     setFailed(its.is === 'failed' && its.because === 'no_room' ? 'ที่เก็บของเครื่องนี้เต็ม ขายต่อได้โดยไม่เลือกลูกค้า' : 'เครื่องนี้เก็บไม่ได้ ลองอีกครั้ง หรือขายต่อได้โดยไม่เลือกลูกค้า')
@@ -192,12 +209,16 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
 }
 
 /** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. */
-export function CustomerRow({ cart: { customer, buyerCustomer: buyer }, shortcut, isPaying, onOpen }: { cart: Pick<Cart, 'customer' | 'buyerCustomer'>; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+export function CustomerRow({ cart: { customer, buyerCustomer, receiver, buyer, isForAnother }, shortcut, isPaying, onOpen }: { cart: Cart; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+  const hasFile = !!(customer ?? buyerCustomer)
   return (
-    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${customer || buyer ? 'max-[60rem]:basis-full' : ''}`}>
-      {!customer && buyer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{buyer.name}</span><span className="block text-muted-foreground">เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา</span></p>}
-      {customer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{customer.name}</span><span className="block text-muted-foreground">{notChecked}</span></p>}
-      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{customer ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
+    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${hasFile ? 'max-[60rem]:basis-full' : ''}`}>
+      {hasFile && <p className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-semibold wrap-anywhere">{receiver ?? buyer}</span>
+        {customer && <span className="block text-muted-foreground">{notChecked}</span>}
+        {isForAnother && <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{receiver ? `ผู้ซื้อ: ${buyer ?? none}` : 'เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา'}</span>}
+      </p>}
+      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{hasFile ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
     </div>
   )
 }

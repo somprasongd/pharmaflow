@@ -160,20 +160,22 @@ const around = shopWith({ person: 1 })
 const asked = () => setNames(setAnswer(cartOf(around, [[1, 1], [4, 1]]), around, 'g6pd', { is: 'unknown' }).cart, around, { receiver: 'พิมพ์เองสมมติ', buyer: 'ผู้ซื้อสมมติ', isForAnother: true }).cart
 test('POS-04/S12 POS-04/S13 POS-04/S15 POS-04/S21 the first one may be who was asked, and after that another one or none is somebody else', () => {
   const first = setCustomer(asked(), around, one).cart
-  expect(first).toMatchObject({ customer: one, receiver: one.name, buyer: 'ผู้ซื้อสมมติ', isForAnother: true, answers: { g6pd: { is: 'unknown' } } })
+  const fileOf = ({ key, name }: Row) => ({ key, name })
+  expect(first).toMatchObject({ customer: fileOf(one), receiver: one.name, buyer: 'ผู้ซื้อสมมติ', isForAnother: true, answers: { g6pd: { is: 'unknown' } } })
   expect(setCustomer(first, around, { ...one }).cart).toEqual(first)
   const nobody = cartOf(around, [[1, 1], [4, 1]])
-  for (const [next, now] of [[two, { customer: two, receiver: two.name }], [null, {}]] as const) expect(setCustomer(first, around, next).cart).toEqual({ ...nobody, ...now })
+  const own = { ...first, isForAnother: null }
+  for (const [next, now] of [[two, { customer: fileOf(two), receiver: two.name }], [null, {}]] as const) expect(setCustomer(own, around, next).cart).toEqual({ ...nobody, ...now })
   expect(first.areAnswersOfOther).toBe(true)
   const named = (receiver: string | null) => setCustomer(setNames(asked(), around, { receiver, buyer: null, isForAnother: null }).cart, around, one).cart.areAnswersOfOther
   expect([named(null), named(' ลูกค้าสมมติ  หนึ่ง'), named('ลูกค้าสมมติ'), setCustomer(setNames(nobody, around, { receiver: 'อื่นสมมติ', buyer: null, isForAnother: null }).cart, around, one).cart.areAnswersOfOther]).toEqual([false, false, true, false])
   const self = setAnswer(setCustomer(nobody, around, one).cart, around, 'g6pd', { is: 'unknown' }).cart
   const turn = (cart: typeof self, isForAnother: boolean) => setNames(cart, around, { ...cart, isForAnother }).cart
   const buys = turn(self, true)
-  expect([buys, checkCart(buys, around).bill]).toMatchObject([{ customer: null, receiver: null, buyerCustomer: one, buyer: one.name }, { buyerCustomer: one.key, receiver: null }])
+  expect([buys, checkCart(buys, around).bill]).toMatchObject([{ customer: null, receiver: null, buyerCustomer: fileOf(one), buyer: one.name }, { buyerCustomer: one.key, receiver: null }])
   expect([checkCart(buys, around).bill.customer, turn(buys, false)]).toEqual([undefined, { ...self, isForAnother: false }])
   const both = setCustomer(buys, around, two).cart
-  expect([both.areAnswersOfOther, both.buyerCustomer, turn(both, false)]).toEqual([true, one, { ...nobody, customer: one, receiver: one.name, isForAnother: false }])
+  expect([both.areAnswersOfOther, both.buyerCustomer, turn(both, false)]).toEqual([true, fileOf(one), { ...nobody, customer: fileOf(one), receiver: one.name, isForAnother: false }])
   const empty = first.lines.reduce((cart, { key }) => removeLine(cart, around, key).cart, first)
   expect(empty).toMatchObject({ lines: [], customer: null, receiver: null, answers: nobody.answers })
   expect(setCustomer(first, shopWith({ person: 2 }), two)).toMatchObject({ cart: first, refused: 'not_the_seller' })
@@ -316,7 +318,7 @@ test('POS-04/S16 POS-04/S17 each bill that is put aside has its own customer aga
   await close()
   await settled()
   await open(['view-customers'])
-  await shows(() => expect(text()).toContain('ถ้าเลือกลูกค้าไว้ให้เลือกใหม่'))
+  await shows(() => expect(text()).toContain('ให้เลือกลูกค้าใหม่'))
   expect([sale.cart.lines[0]!.productId, sale.cart.customer, sale.cart.receiver]).toEqual([1, null, null])
 })
 

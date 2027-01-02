@@ -1788,7 +1788,8 @@ func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) 
 }
 
 const findBill = `-- name: FindBill :one
-select s.id, s.content from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
+select s.id, s.content, (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
+from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
 `
 
 type FindBillParams struct {
@@ -1799,12 +1800,14 @@ type FindBillParams struct {
 type FindBillRow struct {
 	ID      int64
 	Content []byte
+	First   []byte
 }
 
+// first: all of what came first, when that said more than a Bill could hold then.
 func (q *Queries) FindBill(ctx context.Context, arg FindBillParams) (FindBillRow, error) {
 	row := q.db.QueryRow(ctx, findBill, arg.Shop, arg.Event)
 	var i FindBillRow
-	err := row.Scan(&i.ID, &i.Content)
+	err := row.Scan(&i.ID, &i.Content, &i.First)
 	return i, err
 }
 

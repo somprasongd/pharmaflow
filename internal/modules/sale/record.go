@@ -260,6 +260,7 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	if err != nil {
 		return Recorded{}, err
 	}
+	isOther = isOther && (was.First == nil || isOtherThanSaid(was.First, content))
 	if isOther {
 		parties, isAll := by.parties(others, content)
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
@@ -276,6 +277,15 @@ func isOtherBill(was, content []byte) (first Bill, isOther bool, err error) {
 	var now Bill
 	err = errors.Join(json.Unmarshal(was, &first), json.Unmarshal(content, &now))
 	return first, !reflect.DeepEqual(first, now), err
+}
+
+// isOtherThanSaid is isOtherBill with all that came first. The program of then may have had no field for some of it that this one has, such as
+// whom the bill is for, and then its content lacks that. What no field holds now either is for isSame.
+func isOtherThanSaid(first, content []byte) bool {
+	said, why := understand(tidy(first))
+	whole, _ := json.Marshal(said) // of numbers and texts, which cannot fail
+	_, isOther, err := isOtherBill(whole, content)
+	return isOther || err != nil || why != "" && why != UnknownFields
 }
 
 func read(ctx context.Context, r db.Reader, bill int64) (Recorded, error) {

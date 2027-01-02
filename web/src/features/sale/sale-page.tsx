@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import { askAgain, setCustomer, type CartLine, type CustomerOfBill } from '@/local/cart'
+import { askAgain, setCustomer, type CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -22,7 +22,7 @@ import { BillDiscountRow } from './bill-discount'
 import { FirstSteps, type FirstStepsProps } from './first-steps'
 import { CartCosts, type AskCosts } from './cart-costs'
 import { CartLabels, drugKeysOf } from './cart-labels'
-import { CustomerDialog, CustomerRow, type Customers } from './customer-dialog'
+import { CustomerDialog, CustomerRow, type Chosen, type Customers } from './customer-dialog'
 import { CoverageLine } from './gate-coverage'
 import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
@@ -89,6 +89,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const { cart, names, said, troubles, result, around, payment } = sale
   /** How the last payment of this bill ended, when the page to pay on was gone by then. */
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
+  const isCustomerLost = useSyncExternalStore(bills.watch, () => bills.lostCustomer() === cart.id)
   const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
   const taken = useSyncExternalStore(bills.watch, () => bills.takenOf(cart.id))
   const doubts = useSyncExternalStore(bills.watch, bills.doubts)
@@ -229,9 +230,12 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   if (asking && (asking.bill !== cart.id || payment || (asking.picture && pictureOf(compared) !== asking.picture.of) || (asking.customer !== undefined && (!customers || asking.customer !== around.person.id)))) setAsking(undefined)
   const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
   const askCustomer = () => { if (customers) setAsking({ bill: cart.id, since: sale.nextId, customer: around.person.id }) }
-  function chooseCustomer(customer: CustomerOfBill | null) {
-    const its = customer && { key: customer.key, name: customer.name }
-    sale.run('ลูกค้า', (now, at) => setCustomer(now, at, its), (_, { customer: was }) => ({ text: `${its ? `ลูกค้า ${its.name}` : 'เอาลูกค้าออกแล้ว'}${was && was.key !== its?.key ? ' · คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่' : ''}`, line: null }))
+  function chooseCustomer(its: Chosen | null, isBuyer: boolean) {
+    const who = isBuyer ? 'ผู้ซื้อ' : 'ลูกค้า'
+    sale.run(who, (now, at) => setCustomer(now, at, its, isBuyer), (_, was) => ({ text: [
+      its ? `${who} ${its.name}` : `เอา${who}ออกแล้ว`, !isBuyer && (was.customer ? was.customer.key !== its?.key : !its) && 'คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่',
+      its?.isNotCompared && 'ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น เพราะเครื่องนี้ไม่มีรายชื่อ',
+    ].filter(Boolean).join(' · '), line: null }))
     setAsking(undefined)
   }
   /** What has a label: of the line with that key, or all of them. */
@@ -379,6 +383,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {takenNote && <Notice kind="warn" title={takenNote.title} actions={<Button variant="outline" onClick={() => { keepFocus(); bills.seeTaken() }}>รับทราบ</Button>}>{takenNote.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
+        {!payment && isCustomerLost && !cart.customer && !cart.buyerCustomer && result.isSeller && <Notice kind="warn" title="ให้เลือกลูกค้าใหม่" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.seeLostCustomer() }}>รับทราบ</Button>}>ลูกค้าที่เลือกไว้กับบิลนี้ไม่ได้เก็บในเครื่อง</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         {!payment && cart.areAnswersOfOther && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button>} />}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}

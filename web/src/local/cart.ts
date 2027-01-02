@@ -182,15 +182,24 @@ export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null
 /** The same people, and none of their answers. */
 export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did({ ...now, answers: nothingAsked, areAnswersOfOther: false }))
 const nameKey = (name: string) => plainText(name).toLowerCase().replaceAll(' ', '')
-/** The one who takes the drug, by their file (test/scenarios/POS-04.md). The first one may be who was asked just now, so what they said stays. After that another one, or none, is somebody else, and nothing of the one before may stay. */
-export function setCustomer(cart: Cart, around: Around, customer: CustomerOfBill | null): Did {
+/** The one who takes the drug, or who buys it for them (test/scenarios/POS-04.md). key null: a name that somebody typed, without a file. The first one who takes it may be who was asked just now,
+ *  so what they said stays. After that another one, or none, is somebody else, and nothing of the one before may stay. Who buys changes nothing of that. The same file in both places: they buy for themselves. */
+export function setCustomer(cart: Cart, around: Around, its: { key: string | null; name: string } | null, isBuyer = false): Did {
   return byTheSeller(cart, around, (now) => {
-    const isSame = now.customer === null || now.customer.key === customer?.key
-    const before = now.receiver ?? now.buyerCustomer?.name
-    const isOther = !now.customer && !!customer && !!before && isAsked(now) && nameKey(before) !== nameKey(customer.name)
-    return did({ ...now, ...(!isSame && notAsked), ...(customer && { customer, receiver: customer.name }), ...(isOther && { areAnswersOfOther: true }) })
+    const [file, name] = [its && its.key !== null ? { key: its.key, name: its.name } : null, its?.name ?? null]
+    const isSelf = !!file && file.key === (isBuyer ? now.customer : now.buyerCustomer)?.key
+    const buys = isSelf ? { isForAnother: false, buyer: null, buyerCustomer: null } : isBuyer ? { buyer: name, buyerCustomer: file } : now.isForAnother ? { isForAnother: true, buyer: now.buyer, buyerCustomer: now.buyerCustomer } : {}
+    if (isBuyer) return did({ ...now, ...buys })
+    const isSame = now.customer ? now.customer.key === file?.key : !!its || !now.receiver
+    const isOther = !now.customer && name !== null && isAsked(now) && (now.receiver ? nameKey(now.receiver) !== nameKey(name) : !!now.buyerCustomer)
+    return did({ ...now, ...(!isSame && notAsked), ...buys, customer: file, receiver: name, ...(isOther && { areAnswersOfOther: true }) })
   })
 }
+/** As setNames says it in the dialog of the history, for the one of the customers, which shows no answers. isOfOther: whoever was asked is not who takes the drug now. */
+export const setForAnother = (cart: Cart, around: Around, isForAnother: boolean, isOfOther: boolean) => byTheSeller(cart, around, (was) => {
+  const now = { ...was, ...filesFor(was, isForAnother), isForAnother }
+  return did({ ...now, ...(!isForAnother && { buyer: null }), areAnswersOfOther: isOfOther && isAsked(now) })
+})
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
 

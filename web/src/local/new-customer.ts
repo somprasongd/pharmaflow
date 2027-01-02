@@ -15,8 +15,10 @@ import { isFailed, type Failed, type Store } from './store'
 export interface NewCustomer { key: string; name: string; typed: string | null; phone: string | null; by: number | null; at: number }
 /** refused, other: the server never takes it like this, so somebody has to do something. sent: it has it, and this is only to find it until the list of the server has it too. */
 interface Row extends Here, NewCustomer { state: 'waiting' | 'refused' | 'other' | 'sent'; sentAt?: number }
-/** n: null when nobody can read it. customers: missing for who may not see them. */
-export interface StuckCustomers { n: number | null; customers?: { key: string; name: string; phone: string; mayFix: boolean }[] }
+/** So long one that the server did not get may wait before somebody is told: a shop may be closed for two days. */
+const soonEnough = 3 * 86_400_000
+/** n: null when nobody can read it. late: how many others wait for longer than that. customers: missing for who may not see them. */
+export interface StuckCustomers { n: number | null; late: number; customers?: { key: string; name: string; phone: string; mayFix: boolean }[] }
 
 /** How many customers went before the server had them, until somebody was told. Also the event that says so in the same tab. */
 export const lostCustomers = 'pharmaflow-customers-lost'
@@ -58,6 +60,9 @@ export function newCustomerStore({ db, inOne, watch }: Store) {
   }
 
   const store = {
+    whose,
+    /** Whether some wait here until a set says of which server this browser is. */
+    async isHeld() { const rows = await ofNow((is) => !!is.isOut && !hasToGo(is), () => added.where('state').equals('waiting').toArray()); return !isFailed(rows) && rows.length > 0 },
     async keep(its: NewCustomer, { shopId, deviceId, installation, deviceAddedAt }: Here) {
       const here = { shopId, deviceId, installation, deviceAddedAt }
       const [other, before] = [{ is: 'refused' as const, because: 'other_till' as const }, await whose()]
@@ -116,9 +121,9 @@ export function newCustomerStore({ db, inOne, watch }: Store) {
 
     async stuck(maySee: boolean): Promise<StuckCustomers> {
       const rows = await ofNow((is) => !hasToGo(is))
-      if (isFailed(rows)) return { n: null }
+      if (isFailed(rows)) return { n: null, late: 0 }
       const its = rows.filter(isStuck)
-      return { n: its.length, ...(maySee && { customers: its.map(({ key, name, typed, state }) => ({ key, name: `${name}`, phone: typed ?? '', mayFix: state === 'refused' })) }) }
+      return { n: its.length, late: rows.filter((r) => r.state === 'waiting' && !isStuck(r) && Date.now() - r.at > soonEnough).length, ...(maySee && { customers: its.map(({ key, name, typed, state }) => ({ key, name: `${name}`, phone: typed ?? '', mayFix: state === 'refused' })) }) }
     },
     /** How many go when this browser leaves the shop account now. */
     async unsent() { const rows = await ofNow(() => true); return isFailed(rows) ? null : rows.filter((r) => r.state !== 'sent').length },
