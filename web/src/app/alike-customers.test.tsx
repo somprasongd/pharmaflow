@@ -7,7 +7,7 @@ import { Program } from './program'
 
 // Every customer here is made up. The server is as internal/modules/customer/alike.go, and of a merge it only compares and confirms.
 type File = { key: string; version: number; name: string; phone: string | null; into?: string }
-type Reply = { status: number; code?: string } | 'no answer' | 'done, no answer'
+type Reply = { status: number; code?: string } | 'no answer' | 'done, no answer' | /** The answer itself, but late. */ Promise<void>
 let files: File[]
 /** Two keys each, of who was said to be two people. */
 let different: Set<string>
@@ -78,7 +78,8 @@ beforeEach(() => {
     const reply = replies[path.split(/[/?]/)[3]!]?.shift()
     if (reply === 'done, no answer') answer(path, body)
     if (typeof reply === 'string') throw new TypeError('Failed to fetch')
-    return reply ? json(reply.status, { code: reply.code, message: `คำของ ${reply.code}` }) : answer(path, body)
+    if (reply instanceof Promise) await reply
+    return reply && 'status' in reply ? json(reply.status, { code: reply.code, message: `คำของ ${reply.code}` }) : answer(path, body)
   })
 })
 afterEach(() => {
@@ -148,6 +149,35 @@ test('CUS-03/S62 two of a group are compared where files are merged, and merged 
   expect([shown()[0]![0], document.querySelectorAll('[role=dialog]').length, document.activeElement === document.body]).toEqual(['เบอร์เดียวกัน ลงท้าย 0077 · 5 แฟ้ม', 0, false])
 })
 
+/** The group of two with one name, compared, until somebody could read it. */
+const compareTwo = async () => { files = files.slice(6); await open(); await push(compare); for (const time of [30, 30, 30, 650]) await settle(time) }
+test('CUS-03/S67 the file is closed before the list is new: the focus is not lost', async () => {
+  await compareTwo()
+  replies.alike = [new Promise((done) => { free = done })]
+  await push('เป็นคนเดียวกัน รวมแฟ้ม', 'ปิด')
+  expect([shown().length, document.activeElement?.textContent]).toEqual([1, compare])
+  free?.()
+  await settle()
+  expect([shown().length, document.activeElement?.getAttribute('role')]).toEqual([0, 'status'])
+})
+
+test.each(['pharmacist_only', 'forbidden'])('CUS-03/S66 a merge is refused with %s: no name stays', async (code) => {
+  await compareTwo()
+  replies[key(8)] = [{ status: 403, code }]
+  await push('เป็นคนเดียวกัน รวมแฟ้ม')
+  expect([document.querySelectorAll('[role=dialog]').length, document.body.textContent.includes('คนสมมติ'), page().includes('ไม่ทราบว่าบันทึกแล้วหรือยัง')]).toEqual([0, false, true])
+})
+
+test('CUS-03/S63 the one before two groups that look the same goes, and nothing old stays', async () => {
+  files = [...files.slice(0, 3), ...[9, 10].flatMap((n) => [{ key: key(n), version: 1, name: `คนสมมติ ${n}`, phone: null }, ...[20, 30].map((other) => ({ key: key(other + n), version: 1, name: 'แฟ้มเก่าสมมติ', phone: `08${other}000055`, into: key(n) }))])]
+  await open()
+  const before = shown()
+  await push('ทั้ง 3 แฟ้มเป็นคนละคน')
+  await settle(650)
+  await push(confirm)
+  expect([before.length, shown()]).toEqual([4, before.slice(1)])
+})
+
 test('CUS-03/S62 the first one was merged meanwhile: its main file shows, and nothing is compared', async () => {
   files = files.slice(6)
   await open()
@@ -184,7 +214,7 @@ test('CUS-03/S63 only those that were chosen, and nothing when somebody does not
   await settle(650)
   await push(confirm)
   expect([[...different], page().includes('เป็นคนละคน: “แม่สมมติ” เบอร์ลงท้าย 0077 · “ลูกสมมติ ค” เบอร์ลงท้าย 0077 · ถ้า')]).toEqual([[pair(key(1), key(4))], true])
-  expect([shown()[0]!.length, document.querySelectorAll('[role=checkbox][aria-checked=true]').length]).toEqual([7, 2])
+  expect([shown()[0]!.length, document.querySelectorAll('[role=checkbox][aria-checked=true]').length]).toEqual([7, 0])
 })
 
 test.each<[string, () => void, string, number]>([
@@ -212,6 +242,20 @@ test.each([['done, no answer', 'again'], ['no answer', 'again'], ['done, no answ
   await push(then === 'again' ? 'กดตอบอีกครั้ง' : 'ปิด')
   const isSaved = then === 'again' || reply !== 'no answer'
   expect([different.size, page().includes(then === 'again' ? 'บันทึกคำตอบแล้ว' : 'ไม่ทราบว่าบันทึกคำตอบแล้วหรือยัง'), shown().length, asked.at(-1)!.path]).toEqual([isSaved ? 15 : 0, true, isSaved ? 1 : 2, '/api/customers/alike'])
+})
+
+test.each<[string, Reply, string]>([
+  ['something else', { status: 429, code: 'too_many' }, 'ไม่ทราบว่าคำตอบที่กดครั้งแรกบันทึกแล้วหรือยัง'],
+  ['a changed file', { status: 409, code: 'changed' }, 'เพราะมีแฟ้มที่ถูกแก้หรือรวมกับแฟ้มอื่นไปก่อน'],
+  ['pharmacist_only', { status: 403, code: 'pharmacist_only' }, 'ไม่ทราบว่าบันทึกแล้วหรือยัง'],
+  ['forbidden', { status: 403, code: 'forbidden' }, 'ไม่ทราบว่าบันทึกแล้วหรือยัง'],
+])('CUS-03/S64 CUS-03/S66 no answer, and the next press is refused for %s: nobody says that nothing was saved', async (_, second, words) => {
+  replies.different = ['done, no answer', second]
+  await open()
+  await push(all)
+  await settle(650)
+  await push(confirm, 'กดตอบอีกครั้ง')
+  expect([different.size, page().includes(words), /ยังไม่ได้บันทึก|ไม่ได้บันทึกคำตอบ/.test(document.body.textContent), document.querySelectorAll('[role=dialog]').length, document.body.textContent.includes('แม่สมมติ')]).toEqual([15, true, false, 0, false])
 })
 
 test('CUS-03/S65 more files than a group shows, and more groups than a page', async () => {

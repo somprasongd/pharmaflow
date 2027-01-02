@@ -6,7 +6,7 @@ import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { AddCustomer } from './add-customer'
-import { AlikeCustomers } from './alike-customers'
+import { AlikeCustomers, mayBeSaved } from './alike-customers'
 import { CustomerDialog } from './customer-dialog'
 import { FindCustomers, found } from './find-customers'
 
@@ -22,7 +22,7 @@ export function CustomersPage({ title, mayMerge, isAlike, onAlike }: { title: st
   const from = () => { opener.current = document.activeElement }
   const lookAgain = () => void client.invalidateQueries({ queryKey: found })
   const onBarred = () => setIsBarred(true)
-  if (isBarred) return <Page title={title}><Notice kind="block" title="คุณไม่มีสิทธิ์ดูลูกค้าแล้ว">ให้เจ้าของเปิดสิทธิ์ แล้วเปิดหน้านี้ใหม่</Notice></Page>
+  if (isBarred) return <Page title={title}><Notice kind="block" title="คุณไม่มีสิทธิ์ดูลูกค้าแล้ว">ให้เจ้าของเปิดสิทธิ์ แล้วเปิดหน้านี้ใหม่{isAlike && ` · ${mayBeSaved}`}</Notice></Page>
   // Going back to this page opens no file again: every look is in the trace.
   if (isAlike && (open || isAdding)) { setOpen(undefined); setIsAdding(false) }
   return (
@@ -32,7 +32,7 @@ export function CustomersPage({ title, mayMerge, isAlike, onAlike }: { title: st
         {/* One button for both ways, so it keeps the focus. */}
         {(isAlike || mayMerge) && <Button key="alike" variant="outline" onClick={() => onAlike(!isAlike)}>{isAlike ? <><ArrowLeft className="size-5" />หน้าลูกค้า</> : <><Users className="size-5" />แฟ้มที่อาจเป็นคนเดียวกัน</>}</Button>}
       </div>
-      {isAlike && (mayMerge ? <AlikeCustomers onBarred={onBarred} /> : <Notice kind="block" title="รายการนี้สำหรับเภสัชกรที่มีเลขใบประกอบ">ให้เภสัชกรเข้าใช้แล้วเปิดจากงานค้าง</Notice>)}
+      {isAlike && (mayMerge ? <AlikeCustomers onBarred={onBarred} /> : <Notice kind="block" title="รายการนี้สำหรับเภสัชกรที่มีเลขใบประกอบ">ให้เภสัชกรเข้าใช้แล้วเปิดจากงานค้าง · {mayBeSaved}</Notice>)}
       {!isAlike && <FindCustomers said={said} onBarred={onBarred} onSelect={(customer) => { from(); setOpen({ customer, isNew: false }) }} />}
       {isAdding && <AddCustomer onBarred={onBarred} focusAfter={() => (opener.current instanceof HTMLElement ? opener.current : null)} onCancel={() => { setIsAdding(false); lookAgain() }} onOpen={(customer, isNew) => { setIsAdding(false); setOpen({ customer, isNew }); lookAgain() }} />}
       {open && <CustomerDialog key={open.customer.key} id={open.customer.key} name={open.customer.name} isNew={open.isNew} mayMerge={mayMerge} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onChanged={lookAgain} onBarred={onBarred} onClose={() => setOpen(undefined)} />}

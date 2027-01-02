@@ -27,7 +27,10 @@ type Said = { kind: 'done' | 'warn' | 'unknown'; title: string; text: string }
 const phoneOf = ({ phoneEnd }: AlikeCustomer) => (phoneEnd ? `เบอร์ลงท้าย ${phoneEnd}` : `เบอร์${UNKNOWN}`)
 const whoIs = (one: AlikeCustomer) => `“${one.name}” ${phoneOf(one)}${one.foundAs ? ` (มีแฟ้ม “${one.foundAs}” รวมอยู่)` : ''}`
 /** Another one once a file in it is not as it was: then nothing that was chosen stays. */
-const idOf = ({ by, customers }: AlikeGroup) => JSON.stringify([by, customers.map(({ key, version, foundAs }) => [key, version, foundAs]).toSorted()])
+const idOf = ({ by, phoneEnd, customers }: AlikeGroup) => JSON.stringify([by, phoneEnd, customers.map(({ key, version, foundAs }) => [key, version, foundAs]).toSorted()])
+
+/** For who may not do this any more, and may have sent something just before. */
+export const mayBeSaved = 'ถ้าเพิ่งกดตอบหรือรวมไป ไม่ทราบว่าบันทึกแล้วหรือยัง ให้เภสัชกรดูในรายการ'
 
 /** Only for who may see customers and is a pharmacist. onBarred: they may not see customers any more. */
 export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
@@ -46,13 +49,16 @@ export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
   const [merging, setMerging] = useState<[AlikeCustomer, AlikeCustomer]>()
   const [told, setTold] = useState<Said>()
   const [isRefused, setIsRefused] = useState(false)
+  /** How many answers there were. With the next one nothing that was chosen for the last stays. */
+  const [round, setRound] = useState(0)
   const place = useRef<HTMLDivElement>(null)
   const opener = useRef<Element>(null)
   const keepFocus = useFocusKept(place)
-  if (isRefused || problemOf(error).code === 'pharmacist_only') return <Notice kind="block" title="คุณดูหรือตอบรายการนี้ไม่ได้แล้ว">รายการนี้สำหรับเภสัชกรที่มีเลขใบประกอบ ให้เภสัชกรมาทำต่อ</Notice>
+  if (isRefused || problemOf(error).code === 'pharmacist_only') return <Notice kind="block" title="คุณดูหรือตอบรายการนี้ไม่ได้แล้ว">รายการนี้สำหรับเภสัชกรที่มีเลขใบประกอบ ให้เภสัชกรมาทำต่อ · {mayBeSaved}</Notice>
 
   const groups = data?.pages.flatMap((page) => page.groups)
-  const begin = () => { opener.current = document.activeElement; setTold(undefined) }
+  const ids = groups?.map(idOf) ?? []
+  const begin = () => { keepFocus(); opener.current = document.activeElement; setTold(undefined) }
   /** From the first page on, as an answer may move the groups. */
   const look = () => { void client.invalidateQueries({ queryKey: getListPendingQueryKey() }); void refetch() }
   const focusAfter = () => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : place.current)
@@ -60,6 +66,7 @@ export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
     setAnswering(undefined)
     if (!its) return
     opener.current = null // it may go with the group
+    setRound(round + 1)
     setTold(its)
     look()
   }
@@ -77,10 +84,11 @@ export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
         </Notice>
       )}
       {groups?.length === 0 && !error && !isFetching && <Empty>ไม่มีแฟ้มที่รอดูว่าเป็นคนเดียวกันหรือไม่</Empty>}
-      {groups?.map((group) => <Group key={idOf(group)} group={group} isBusy={isFetching} onDiffer={(all) => { begin(); setAnswering(all) }} onCompare={(...two) => { begin(); setMerging(two) }} />)}
+      {/* Two groups may look the same, and React would leave one on the screen for ever. */}
+      {groups?.map((group, i) => <Group key={[round, ids.slice(0, i).filter((id) => id === ids[i]).length, ids[i]].join(' ')} group={group} isBusy={isFetching} onDiffer={(all) => { begin(); setAnswering(all) }} onCompare={(...two) => { begin(); setMerging(two) }} />)}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
       {answering && <Differ all={answering} focusAfter={focusAfter} onDone={answered} onBarred={onBarred} onRefused={() => setIsRefused(true)} />}
-      {merging && <CustomerDialog id={merging[0].key} name={merging[0].name} mergeWith={merging[1]} isNew={false} mayMerge focusAfter={focusAfter} onChanged={look} onBarred={onBarred} onClose={() => setMerging(undefined)} />}
+      {merging && <CustomerDialog id={merging[0].key} name={merging[0].name} mergeWith={merging[1]} isNew={false} mayMerge onRefused={() => setIsRefused(true)} focusAfter={focusAfter} onChanged={look} onBarred={onBarred} onClose={() => setMerging(undefined)} />}
     </>
   )
 }
@@ -113,6 +121,7 @@ function Group({ group: { by, phoneEnd, customers, isMore }, isBusy, onDiffer, o
   )
 }
 
+const lookThere = 'ดูในรายการว่ากลุ่มนั้นยังรอคำตอบอยู่หรือไม่ ถ้ายังอยู่ ตอบอีกครั้งได้ ได้ผลเดียว'
 type DifferProps = { all: Numbered[]; focusAfter: () => HTMLElement | null; /** Nothing: it was never sent. */ onDone: (said?: Said) => void; onBarred: () => void; /** They may not do this any more. */ onRefused: () => void }
 
 /** Nobody can take the answer back yet, so it shows first of whom it is. */
@@ -130,13 +139,15 @@ function Differ({ all, focusAfter, onDone, onBarred, onRefused }: DifferProps) {
     if (isGone.current) return // what comes next would be for who is there now
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
     if (isDone) return onDone({ kind: 'done', title: 'บันทึกคำตอบแล้ว', text: `เป็นคนละคน: ${all.map(whoIs).join(' · ')} · ถ้าตอบผิด ยังค้นแล้วรวมได้ที่หน้าลูกค้า` })
-    setIsUnsure(isLost)
-    if (isLost) return
+    if (isLost) return setIsUnsure(true)
     if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused() : onBarred()
-    if (problem.code === 'changed' || problem.code === 'customer_not_found') return onDone({ kind: 'warn', title: problem.code === 'changed' ? 'มีแฟ้มที่ถูกแก้หรือรวมกับแฟ้มอื่นไปก่อน' : 'ไม่พบแฟ้มใดแฟ้มหนึ่งแล้ว', text: 'ครั้งนี้จึงไม่ได้บันทึกคำตอบของแฟ้มใด ดูค่าใหม่ในรายการ แล้วตอบอีกครั้ง' })
+    const title = problem.code === 'changed' ? 'มีแฟ้มที่ถูกแก้หรือรวมกับแฟ้มอื่นไปก่อน' : problem.code === 'customer_not_found' && 'ไม่พบแฟ้มใดแฟ้มหนึ่งแล้ว'
+    // What is refused now says nothing of the one before.
+    if (isUnsure) return onDone({ kind: 'unknown', title: 'ไม่ทราบว่าคำตอบที่กดครั้งแรกบันทึกแล้วหรือยัง', text: `เซิร์ฟเวอร์ไม่รับที่กดครั้งหลัง${title ? ` เพราะ${title}` : ''} ${lookThere}` })
+    if (title) return onDone({ kind: 'warn', title, text: 'ครั้งนี้จึงไม่ได้บันทึกคำตอบของแฟ้มใด ดูค่าใหม่ในรายการ แล้วตอบอีกครั้ง' })
     setWhy(problem.message)
   }
-  const close = () => onDone(isUnsure ? { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกคำตอบแล้วหรือยัง', text: 'ดูในรายการว่ากลุ่มนั้นยังรอคำตอบอยู่หรือไม่ ถ้ายังอยู่ ตอบอีกครั้งได้ ได้ผลเดียว' } : undefined)
+  const close = () => onDone(isUnsure ? { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกคำตอบแล้วหรือยัง', text: lookThere } : undefined)
   return (
     <MeantPress isTooSoon={isTooSoon}><ConfirmDialog startAtTop title={`ตอบว่า ${all.length} แฟ้มนี้เป็นคนละคน`} description="แต่ละแฟ้มเป็นคนละคนกับทุกแฟ้มในรายชื่อนี้" confirm={name} cancel={isUnsure ? 'ปิด' : 'ยังไม่ตอบ'} onConfirm={say} onCancel={close} focusAfter={focusAfter}>
       <ol aria-label="แฟ้มที่กำลังตอบ" className="list-decimal pl-7 wrap-anywhere">{all.map((one) => <li key={one.key} value={one.no}>{whoIs(one)}</li>)}</ol>
