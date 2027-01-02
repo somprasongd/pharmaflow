@@ -6068,6 +6068,51 @@ export interface DifferentCustomers {
   customers: DifferentCustomer[];
 }
 
+export interface DifferentSaved {
+  /** For DifferentWithdraw: one for each two files that this request added. Not those that somebody said before, so none when it is sent again */
+  answers: number[];
+}
+
+export interface DifferentWithdraw {
+  /**
+     * Of DifferentSaved or DifferentAnswer
+     * @maxItems 190
+     */
+  answers: number[];
+}
+
+export interface DifferentWithdrawn {
+  /** How many this request withdrew. Fewer than were sent: the others did not hold any more, as somebody withdrew them before, or a name or phone changed. Two files may have been answered again since: read them again */
+  withdrawn: number;
+}
+
+export interface DifferentAnswer {
+  /** For DifferentWithdraw */
+  id: number;
+  /** Of the other file */
+  key: string;
+  name: string;
+  /**
+     * As in CustomerInList
+     * @nullable
+     */
+  phoneEnd: string | null;
+  saidAt: string;
+  /**
+     * The name of who said it. Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
+  /** true: another file was merged into one of the two since, and whoever said it did not see that. Say so */
+  isBeforeMerge: boolean;
+}
+
+export interface CustomerDifferences {
+  answers: DifferentAnswer[];
+  /** true: there are more than these */
+  isMore: boolean;
+}
+
 export interface CustomerMerge {
   /** Of the main file */
   intoKey: string;

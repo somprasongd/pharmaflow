@@ -53,15 +53,40 @@ select p.place::bigint as place, p.by_name, main.id, main.key, main.version, mai
 from person p join customer.customer main on main.id = p.main_id join customer.customer found on found.id = p.file_id order by p.place, main.id;
 
 -- name: ListDifferent :many
--- Who was said to be two people, as long as neither file changed since.
+-- Who was said to be two people, as long as nobody withdrew it and neither file changed since.
 select d.customer_id, d.other_id from customer.customer_different d
-  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version;
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+where not d.is_withdrawn and not exists (select from customer.customer_different w where (w.customer_id, w.other_id, w.version, w.other_version, w.nth) = (d.customer_id, d.other_id, d.version, d.other_version, d.nth + 1));
 
--- name: SaveDifferent :execrows
--- Each of these files with each other one, as they are now. Lock them first. None: all of it was said before.
-insert into customer.customer_different (customer_id, version, other_id, other_version)
-select one.id, one.version, other.id, other.version from customer.customer one join customer.customer other on other.id > one.id
-where one.id = any (sqlc.arg(ids)::bigint[]) and other.id = any (sqlc.arg(ids)::bigint[]) on conflict do nothing;
+-- name: ListDifferentOf :many
+-- The answers of ListDifferent about one main file, each with the other file, unless that one counts as another file now. before_merge: another file was merged into one of the two since.
+select d.id, c.key, c.name, c.phone, d.said_at, d.said_by,
+  exists (select from customer.customer_merge m where m.into_id in (d.customer_id, d.other_id) and m.undone_at is null and m.created_at > d.said_at) as before_merge
+from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+  join customer.customer c on c.id = case when d.customer_id = sqlc.arg(id) then d.other_id else d.customer_id end
+where (d.customer_id = sqlc.arg(id) or d.other_id = sqlc.arg(id)) and not exists (select from customer.customer_merge m where m.customer_id = c.id and m.undone_at is null)
+  and not d.is_withdrawn and not exists (select from customer.customer_different w where (w.customer_id, w.other_id, w.version, w.other_version, w.nth) = (d.customer_id, d.other_id, d.version, d.other_version, d.nth + 1))
+order by d.id desc limit sqlc.arg(most)::integer;
+
+-- name: SaveDifferent :many
+-- Each of these files with each other one, as they are now. Lock them first. Only what was not said before, or was withdrawn.
+insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
+select one.id, one.version, other.id, other.version, coalesce(l.nth, 0) + 1 from customer.customer one join customer.customer other on other.id > one.id
+  left join lateral (select max(d.nth) as nth from customer.customer_different d where (d.customer_id, d.other_id, d.version, d.other_version) = (one.id, other.id, one.version, other.version)) l on true
+where one.id = any (sqlc.arg(ids)::bigint[]) and other.id = any (sqlc.arg(ids)::bigint[]) and coalesce(l.nth, 0) % 2 = 0 order by one.id, other.id on conflict do nothing returning id;
+
+-- name: ListAnswers :many
+-- Of which files these answers are. One that withdraws another is none.
+select d.id, one.key, other.key as other_key from customer.customer_different d join customer.customer one on one.id = d.customer_id join customer.customer other on other.id = d.other_id
+where d.id = any (sqlc.arg(ids)::bigint[]) and not d.is_withdrawn;
+
+-- name: WithdrawDifferent :many
+-- Lock the files first: who says now that they are different waits, and then says so again. Only what still holds: one that was withdrawn before has a row with the next number already.
+insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
+select d.customer_id, d.version, d.other_id, d.other_version, d.nth + 1 from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+where d.id = any (sqlc.arg(ids)::bigint[]) and not d.is_withdrawn order by d.id on conflict do nothing returning customer_id, other_id;
 
 -- name: SaveCustomer :exec
 -- PostgreSQL keeps what was there, in customer.customer_change.
