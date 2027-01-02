@@ -347,7 +347,7 @@ test('POS-04/S39 a server that refused is not one that is away, and it is asked 
   expect(button('ถามเซิร์ฟเวอร์อีกครั้ง')).toBeUndefined()
 })
 
-test('POS-04/S41 POS-04/S42 POS-04/S43 back from adding one the search goes on, one that cannot be added says so, and whoever sees no customers is not told of their key', async () => {
+test('POS-04/S41 POS-04/S42 POS-04/S43 back from adding one the search goes on, one that cannot be added says so, and whoever sees no customers is told that their key is not for them', async () => {
   const { show } = await page()
   await press('F8')
   await click(button('เพิ่มลูกค้าใหม่')!)
@@ -371,7 +371,7 @@ test('POS-04/S41 POS-04/S42 POS-04/S43 back from adding one the search goes on, 
   for (const customers of [device, undefined]) {
     await show({ customers })
     await press('k', { alt: true, code: 'KeyK' })
-    expect([...document.querySelectorAll('[role=dialog] li')].some((each) => each.textContent.startsWith('ลูกค้า'))).toBe(!!customers)
+    expect([dialog().includes('F8'), dialog().includes('ไม่มีสิทธิ์ดูลูกค้า')]).toEqual([true, !customers])
     await press('Escape')
   }
   expect([whyNotKey('F9', 'customer', firstKeys), whyNotKey('Q', 'customer', firstKeys), whyNotKey('Q', 'park', firstKeys)].map((why) => why!.includes('F8'))).toEqual([false, true, false])
