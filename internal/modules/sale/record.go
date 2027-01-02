@@ -256,11 +256,10 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	if err != nil {
 		return Recorded{}, err
 	}
-	first, isOther, err := isOtherBill(was.Content, content)
+	first, isOther, err := isOtherThanKept(was.Content, was.First, content)
 	if err != nil {
 		return Recorded{}, err
 	}
-	isOther = isOther && (was.First == nil || isOtherThanSaid(was.First, content))
 	if isOther {
 		parties, isAll := by.parties(others, content)
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
@@ -270,6 +269,12 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	out, err := read(ctx, tx, was.ID)
 	out.IsOther, out.others, out.hasApproval, out.byClassPIN = isOther, others, len(first.Approvals) > 0, first.linesByClassPIN()
 	return out, err
+}
+
+// isOtherThanKept is the one rule for whether content is another bill than the one that is here. was: its content. said: all that came first, when that was more than a Bill could hold then, or nil.
+func isOtherThanKept(was, said, content []byte) (first Bill, isOther bool, err error) {
+	first, isOther, err = isOtherBill(was, content)
+	return first, isOther && (said == nil || isOtherThanSaid(said, content)), err
 }
 
 // isOtherBill compares two contents as this program reads them, which may know more fields than the one that kept the first.

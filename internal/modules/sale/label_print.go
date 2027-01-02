@@ -222,6 +222,6 @@ func hasTwoContents(b saledb.BillOfLabelsRow) bool {
 		return true
 	}
 	content, _ := json.Marshal(again) // of numbers and texts, which cannot fail
-	_, isOther, err := isOtherBill(b.Content, content)
+	_, isOther, err := isOtherThanKept(b.Content, b.First, content)
 	return err != nil || isOther || !isSame(b.First, b.Body, why)
 }
