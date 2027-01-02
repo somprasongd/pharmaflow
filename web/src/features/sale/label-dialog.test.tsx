@@ -10,6 +10,7 @@ import type { AskedLabels, TickList } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
+import { lostCustomers } from '@/local/new-customer'
 import { lostLabels, saleStore } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, drug, goods, lot, people, setOf, staffName, thing } from '@/samples/sale'
@@ -1276,6 +1277,16 @@ test('LBL-04/S46 the page to sell on says of how many bills labels went with the
   await shows(() => expect(document.body.textContent).toContain(title))
   await click(button('รับทราบ')!)
   expect([document.body.textContent.includes(title), localStorage.getItem(lostLabels)]).toEqual([false, null])
+})
+
+test('CUS-02/S52 the page to sell on says how many added customers went, also to who only hears it, until somebody knows', async () => {
+  localStorage.setItem(lostCustomers, '2')
+  await openTill()
+  const title = 'ลูกค้าที่เพิ่มที่เครื่องนี้ 2 รายหายไปก่อนถึงเซิร์ฟเวอร์'
+  const isRead = () => [...document.querySelectorAll('.sr-only[role=status]')].some((each) => each.textContent.includes(title))
+  await shows(() => expect([isRead(), document.body.textContent.includes('ค้นชื่อก่อน')]).toEqual([true, true]))
+  await click(button('รับทราบ')!)
+  expect([document.body.textContent.includes(title), localStorage.getItem(lostCustomers)]).toEqual([false, null])
 })
 
 test('LBL-04/S50 the open page to sell on says so at once when the labels go', async () => {

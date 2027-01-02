@@ -52,12 +52,16 @@ type ComparedCustomer struct {
 
 // Customer defines model for Customer.
 type Customer struct {
+	// AddedAt When the server got it
 	AddedAt time.Time `json:"addedAt"`
+
+	// AddedAtSaid By the clock of the till
+	AddedAtSaid *time.Time `json:"addedAtSaid,omitempty"`
 
 	// AddedBy The name of who added it. Null: not known
 	AddedBy *string `json:"addedBy"`
 
-	// AddedBySaid Instead of addedBy: the name of who added it, as only a till says
+	// AddedBySaid The name
 	AddedBySaid *string `json:"addedBySaid,omitempty"`
 
 	// Changes The last 50, the newest first
@@ -65,6 +69,9 @@ type Customer struct {
 
 	// HasOlderChanges true: there are more than these
 	HasOlderChanges bool `json:"hasOlderChanges"`
+
+	// IsFromTill true: somebody added it on a till, which sent it later. Only the till says who and when: addedBySaid and addedAtSaid, each missing when it is not known
+	IsFromTill bool `json:"isFromTill,omitempty"`
 
 	// IsMerged true: the file that was asked for was merged into this one. Say so, and change this one by its own key
 	IsMerged bool               `json:"isMerged,omitempty"`
@@ -188,7 +195,7 @@ type CustomersFound struct {
 
 // CustomersFromTill defines model for CustomersFromTill.
 type CustomersFromTill struct {
-	// Customers Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. Somebody who is not of this shop, or a time that is none, is kept as not known
+	// Customers Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 4000 bytes. key, name and phone: as of CustomerAdd. staffId: who added it, or null. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. phone has to be there, also when it is null. Somebody who is not of this shop, or a time that nobody can read, before the year 2000 or still to come, is kept as not known
 	Customers []string `json:"customers"`
 }
 

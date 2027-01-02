@@ -51,7 +51,7 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
   const clearOthers = async (set: SetInfo, noteLost: NoteLost) => { await noteLost(isOther(set)); await Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), dropReasons(isOther(set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter(isOther(set)).delete())]) }
   /** Not in mine: whatever is wrong with these keeps no price and no bill from being kept. When this browser is of another device or server they are gone before it says so, and else nothing waits for them (forget.ts looks each minute). */
-  const customers = customerStore({ db, inOne })
+  const customers = customerStore({ db, inOne, watch })
   const bills = db.table<KeptBill, string>('bills')
   /** Why somebody went past a gate, next to bills that this browser can no longer send as who it was. Of health, so it does not stay. The bill does. No other state has one. */
   const dropReasons = (goes: (row: Here) => boolean) => bills.where('state').anyOf('waiting', 'stuck', 'again').filter((b) => !!b.reasons && goes(b)).modify((b) => { delete b.reasons })

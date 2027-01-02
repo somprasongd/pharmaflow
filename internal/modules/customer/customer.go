@@ -303,8 +303,11 @@ func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (o
 		}
 		return names[*staff]
 	}
-	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy), AddedBySaid: nameOf(row.SaidBy),
+	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy), AddedBySaid: nameOf(row.SaidBy), IsFromTill: row.CreatedBy == nil,
 		Changes: []customerapi.CustomerBefore{}, HasOlderChanges: len(before) > onFile}
+	if row.SaidAt.Valid {
+		out.AddedAtSaid = &row.SaidAt.Time
+	}
 	for _, one := range before[:min(len(before), onFile)] {
 		out.Changes = append(out.Changes, customerapi.CustomerBefore{Name: one.Name, Phone: one.Phone, ChangedAt: one.CreatedAt.Time, ChangedBy: nameOf(one.CreatedBy)})
 	}

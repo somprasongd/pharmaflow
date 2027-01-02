@@ -1,6 +1,8 @@
 import type { CustomerInList, CustomerInSet } from '@/api/api.gen.schemas'
 import { plainText } from '@/ui/answers'
 import { hasToGo } from './forget'
+import { newKey } from './new-key'
+import { cleanCustomer, newCustomerStore, type WrongCustomer } from './new-customer'
 import { isSameHere, originOf, originTables, type Here } from './origin'
 import { isEnough, isPhone, isTooLong, numbersOf } from './phone'
 import { fields, id, is, list, NotRight, orNull, text } from './read'
@@ -50,17 +52,23 @@ export interface AskedCustomers { mark: number | null | 'unread'; version: strin
 /** As SavedDrugs (drug-store.ts). */
 export type SavedCustomers = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
 /** searched: asOf is when the server last said that these are the customers, by its clock. Nobody in it: not on this device, and another shop may have a file. no_list: nothing was
- *  searched, so nobody knows. not_come: there are none yet, or not any more (keptFor). unread: they cannot be read. not_enough: as the server refuses it. no_right: say nothing of anybody. */
-export type CustomersHere = { is: 'searched'; customers: CustomerInList[]; isMore: boolean; asOf: number } | { is: 'no_list'; because: 'not_come' | 'unread' } | { is: 'not_enough' | 'no_right' }
+ *  searched, so nobody knows, but of who was added on this device. not_come: there are none yet, or not any more (keptFor). unread: they cannot be read. not_enough: as the server refuses it. no_right: say nothing of anybody. */
+export type CustomersHere = { is: 'searched'; customers: CustomerInList[]; isMore: boolean; asOf: number } | { is: 'no_list'; because: 'not_come' | 'unread'; added?: CustomerInList[] } | { is: 'not_enough' | 'no_right' }
+/** same_phone: nothing is kept yet. Somebody has to say that it is another person, as in a family. */
+export type AddedCustomer = { is: 'saved'; key: string } | { is: 'same_phone'; customers: CustomerInList[]; isMore: boolean } | { is: 'wrong'; wrong: WrongCustomer } | { is: 'no_right' } | { is: 'refused'; because: 'other_till' } | Failed
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 
-export function customerStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
+const inShort = (some: readonly CustomerInSet[]): CustomerInList[] => some.toSorted((a, b) => a.name.localeCompare(b.name, 'th')).slice(0, most).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null }))
+
+export function customerStore(store: Store) {
+  const { db, inOne } = store
+  const added = newCustomerStore(store)
   const [rows, customers, origin] = [db.table<TillRow, string>('sale'), db.table<HeadRow | ListRow, string>('customers'), originTables(db)]
   const both = async () => (await customers.bulkGet(['head', 'list'])) as [HeadRow | undefined, ListRow | undefined]
 
   /** Takes them away once they are too old, of another device or not to be read, whatever page is shown. It never reads the list. Failed: they may still be here. */
-  async function tidy(): Promise<Failed | null> {
+  async function tidyList(): Promise<Failed | null> {
     const look = () => inOne('r', [rows, customers, origin.server], async () => {
       const [till, from, count] = [await rows.get('till'), await originOf(origin), await customers.count()]
       const head = count ? ((await customers.get('head')) as HeadRow | undefined) : undefined
@@ -77,8 +85,51 @@ export function customerStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
     return isGone ? done : null
   }
 
+  /** set: what is sold from now. rights: of whoever is at this device now. */
+  async function find(set: Here, rights: readonly string[], typed: string): Promise<CustomersHere> {
+    if (!rights.includes('view-customers')) return { is: 'no_right' }
+    if (!isEnough(typed) || isTooLong(typed)) return { is: 'not_enough' }
+    await tidyList()
+    const { ending, whole } = numbersOf(typed)
+    const words = plainText(typed).split(' ').map(keyOf)
+    const isIt = ({ name, phone }: CustomerInSet) => {
+      if (!isPhone(typed)) { const key = keyOf(name); return words.every((word) => key.includes(word)) }
+      return phone !== null && (ending === null ? whole.includes(phone) : phone.endsWith(ending))
+    }
+    const own = await added.of(set)
+    const mine = 'is' in own ? [] : own.filter(isIt)
+    const noList = (because: 'not_come' | 'unread'): CustomersHere => ({ is: 'no_list', because, ...(mine.length && { added: inShort(mine) }) })
+    const kept = await inOne('r', [rows, customers], async () => ({ is: 'read' as const, till: await rows.get('till'), both: await both() }), false)
+    if (kept.is === 'failed') return noList('unread')
+    const [head, its] = kept.both
+    // What could not be cleared is still there.
+    if (!head || !isSame(kept.till, set) || !isSameHere(head, set) || hasToGo(head) || isOver(head, Date.now())) return noList('not_come')
+    if (!isWhole(head, its)) return noList('unread')
+    const listed = new Set(its.customers.map(({ key }) => key))
+    const found = [...its.customers.filter(isIt), ...mine.filter(({ key }) => !listed.has(key))]
+    if (!found.length && 'is' in own) return noList('unread')
+    return { is: 'searched', customers: inShort(found), isMore: found.length > most, asOf: head.asOf }
+  }
+
   return {
-    tidy,
+    find,
+    /** The list, and then what was added here. */
+    async tidy() { const its = await tidyList(); await added.tidy(keptFor); return its },
+
+    /** Adds one on this device, the same with and without the server, which gets it later. set, rights: as of find. by, at: who adds it, and when. isSure: it is another person than those with this phone. */
+    async add(set: Here, rights: readonly string[], { name, phone, by, at, isSure = false }: { name: string; phone: string; by: number | null; at: number; isSure?: boolean }): Promise<AddedCustomer> {
+      if (!rights.includes('view-customers')) return { is: 'no_right' }
+      const its = cleanCustomer(name, phone)
+      if ('wrong' in its) return { is: 'wrong', wrong: its.wrong }
+      if (its.typed && !isSure) {
+        const there = await find(set, rights, its.typed)
+        const same = there.is === 'searched' ? there.customers : there.is === 'no_list' ? (there.added ?? []) : []
+        if (same.length) return { is: 'same_phone', customers: same, isMore: there.is === 'searched' && there.isMore }
+      }
+      const key = newKey()
+      const kept = await added.keep({ ...its, key, by, at }, set)
+      return kept.is === 'saved' ? { is: 'saved', key } : kept
+    },
 
     /** Before the server is asked. Null: nothing is due. */
     async asking(): Promise<AskedCustomers | Failed | null> {
@@ -95,7 +146,7 @@ export function customerStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
       try { its = all(timed(sent)) } catch (e) { if (e instanceof NotRight) return { ...refused('wrong'), where: e.where }; throw e }
       const { shopId, deviceId, version, serverTime, customers: found } = its
       if (!found && version !== asked.version) return { ...refused('wrong'), where: '.version' }
-      return inOne('rw', [rows, customers, origin.server], async (): Promise<SavedCustomers> => {
+      const saved = await inOne('rw', [rows, customers, origin.server], async (): Promise<SavedCustomers> => {
         if (!isSame(await rows.get('till'), its)) return refused('other_till')
         if (asked.mark !== 'unread' && (((await customers.get('head')) as HeadRow | undefined)?.mark ?? null) !== asked.mark) return refused('unclear')
         const [from, now] = [await originOf(origin), Date.now()]
@@ -105,27 +156,8 @@ export function customerStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
         await customers.put({ ...here, key: 'head', mark: Math.random(), version, asOf: serverTime, got: now, seen: now })
         return { is: 'saved' }
       })
-    },
-
-    /** set: what is sold from now. rights: of whoever is at this device now. */
-    async find(set: Here, rights: readonly string[], typed: string): Promise<CustomersHere> {
-      if (!rights.includes('view-customers')) return { is: 'no_right' }
-      if (!isEnough(typed) || isTooLong(typed)) return { is: 'not_enough' }
-      await tidy()
-      const kept = await inOne('r', [rows, customers], async () => ({ is: 'read' as const, till: await rows.get('till'), both: await both() }), false)
-      if (kept.is === 'failed') return { is: 'no_list', because: 'unread' }
-      const [head, its] = kept.both
-      // What could not be cleared is still there.
-      if (!head || !isSame(kept.till, set) || !isSameHere(head, set) || hasToGo(head) || isOver(head, Date.now())) return { is: 'no_list', because: 'not_come' }
-      if (!isWhole(head, its)) return { is: 'no_list', because: 'unread' }
-      const { ending, whole } = numbersOf(typed)
-      const words = plainText(typed).split(' ').map(keyOf)
-      const isIt = ({ name, phone }: CustomerInSet) => {
-        if (!isPhone(typed)) { const key = keyOf(name); return words.every((word) => key.includes(word)) }
-        return phone !== null && (ending === null ? whole.includes(phone) : phone.endsWith(ending))
-      }
-      const found = its.customers.filter(isIt).toSorted((a, b) => a.name.localeCompare(b.name, 'th'))
-      return { is: 'searched', customers: found.slice(0, most).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null })), isMore: found.length > most, asOf: head.asOf }
+      if (found && saved.is === 'saved') await added.listed(new Set(found.map(({ key }) => key)))
+      return saved
     },
   }
 }

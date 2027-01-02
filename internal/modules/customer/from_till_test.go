@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -181,7 +182,33 @@ func TestWhoAddedOnTheTill(t *testing.T) {
 	}
 	s.has(t, here, asked(9, "ลูกค้าสมมติ 9"))
 	one, err := s.open(t.Context(), here, pgtype.UUID{Bytes: key(9), Valid: true})
-	equal(t, "CUS-02/S43 added with the server", fmt.Sprint(*one.AddedBy, " ", one.AddedBySaid, err), "สมมติ เจ้าของ <nil> <nil>")
+	equal(t, "CUS-02/S43 added with the server", fmt.Sprint(*one.AddedBy, " ", one.AddedBySaid, one.IsFromTill, err), "สมมติ เจ้าของ <nil> false <nil>")
+}
+
+func TestWhatATillMayNotKnow(t *testing.T) {
+	s, owner := setup(t)
+	const added = `"2026-12-31T23:30:00+07:00"`
+	ahead := func(by time.Duration) string { return `"` + time.Now().Add(by).Format(time.RFC3339) + `"` }
+	// In the order of their keys. What the file says of them: whether the time and the person are known.
+	for i, one := range []struct{ what, old, new, result, known string }{
+		{"CUS-02/S55 in order", added, added, "ok", "true true"},
+		{"CUS-02/S55 a Buddhist year", added, `"2569-12-31T23:30:00+07:00"`, "ok", "false true"},
+		{"CUS-02/S55 before 2000", added, `"1999-12-31T23:30:00+07:00"`, "ok", "false true"},
+		{"CUS-02/S55 still to come", added, ahead(7 * time.Minute), "ok", "false true"},
+		{"CUS-02/S55 a clock that is a little ahead", added, ahead(3 * time.Minute), "ok", "true true"},
+		{"CUS-02/S56 a time that is a number", added, "5", "ok", "false true"},
+		{"CUS-02/S56 a person that is a text", `"staffId":1`, `"staffId":"1"`, "ok", "true false"},
+		{"CUS-02/S56 a number that is too large", `"staffId":1`, `"staffId":1e30`, "ok", "true false"},
+		{"CUS-02/S56 no time at all", `"at"`, `"when"`, "ok", "false true"},
+		{"CUS-02/S56 no phone at all", `"phone":null`, `"tel":"0000000001"`, "refused", ""},
+	} {
+		text := strings.Replace(fromDevice(t, i+1, "ลูกค้าสมมติ", "", 1), one.old, one.new, 1)
+		equal(t, one.what, s.takes(t, till, text), one.result)
+		equal(t, one.what, rows(t, owner, "select concat_ws(' ', (said_at is not null)::text, (said_by is not null)::text) from customer.customer where key = '"+key(i+1).String()+"'"), one.known)
+	}
+	one, _ := s.open(t.Context(), here, keyOf(1))
+	two, _ := s.open(t.Context(), here, keyOf(2))
+	equal(t, "CUS-02/S54", fmt.Sprint(one.IsFromTill, one.AddedAtSaid.UTC(), two.IsFromTill, two.AddedAtSaid), "true 2026-12-31 16:30:00 +0000 UTC true <nil>")
 }
 
 func TestTillOfAnotherLegalEntity(t *testing.T) {

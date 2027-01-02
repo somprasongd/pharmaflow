@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, TriangleAlert } from 'lucide-react'
-import { useEffect, useId, useRef, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { PendingWork, Problem } from '@/api/api.gen.schemas'
 import { getListPendingQueryKey, listPending } from '@/api/report'
 import { Button } from '@/ui/button'
@@ -43,21 +43,22 @@ export function usePending(path: string, isOff = false) {
 type Link = { href: string; onClick: (event: MouseEvent) => void }
 type LinkTo = (address: string) => Link | undefined
 
-/** The server leaves out what this person may not do. linkTo: undefined for what is not a page of the program. */
-export function PendingPage({ title, pending: { data, error, isFetching, refetch }, linkTo }: { title: string; pending: UseQueryResult<PendingWork[]>; linkTo: LinkTo }) {
+/** The server leaves out what this person may not do. linkTo: undefined for what is not a page of the program. here: what waits on this device, and the server knows nothing of. isHere: there is some, or nobody knows. */
+export function PendingPage({ title, pending: { data, error, isFetching, refetch }, linkTo, here, isHere = false }: { title: string; pending: UseQueryResult<PendingWork[]>; linkTo: LinkTo; here?: ReactNode; isHere?: boolean }) {
   const place = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(place)
   return (
     <Page title={title}>
       <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จหรือกดรับทราบแล้วรายการหายเอง · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
-      <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังนับใหม่…' : 'กำลังโหลด…') : data && !error && `${data.length} เรื่อง`}</p>
+      <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังนับใหม่…' : 'กำลังโหลด…') : data && !error && `${data.length + (isHere ? 1 : 0)} เรื่อง`}</p>
       <div ref={place} tabIndex={-1} className="flex max-w-4xl flex-col gap-4 rounded-lg">
         {error && (
           <Notice kind={data?.length ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onFocus={keepFocus} onClick={() => void refetch()}>ลองใหม่</Button>}>
             {data?.length ? 'นับใหม่ไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : 'จึงไม่ทราบว่ามีงานค้างหรือไม่'}
           </Notice>
         )}
-        {data?.length === 0 && !error && (
+        {here}
+        {data?.length === 0 && !error && !isHere && (
           <Empty icon={CircleCheck}>
             <p className="font-semibold">ไม่มีงานค้าง</p>
             <p>นับเฉพาะงานที่คุณมีสิทธิ์ทำ</p>

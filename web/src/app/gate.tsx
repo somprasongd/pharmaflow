@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
+import { getAddCustomersFromTillUrl } from '@/api/customer'
 import { getSendBillUrl } from '@/api/files'
 import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getListPharmacistPostsUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
 import { getGetLabelSetUrl } from '@/api/label'
@@ -9,10 +10,10 @@ import { UnlessNoShop } from '@/features/org/no-shop'
 import { SignIn } from '@/features/org/sign-in'
 import type { Why } from '@/features/org/own-unlock'
 import type { Leaving } from '@/features/org/who'
-import { LeavingBills, UnsentBills } from '@/features/sale/unsent-bills'
+import { LeavingBills, LeavingCustomers, UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
-import { keepAskingForReturns, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
+import { keepAskingForReturns, keepSendingCustomers, keepSendingEvents, keepSendingLabels, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { keepPictures } from '@/local/picture-pull'
 import { openStore } from '@/local/store'
@@ -63,7 +64,7 @@ const mayLeave = 15_000
 /** All that may go while the server does not know who is here: what is of the device, whoever has its screen. Everything else in /api would be done in the name of
  *  whoever unlocked it last. */
 const ofDevice = new Set([
-  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()], ['POST', getSendOfflineReturnsUrl()],
+  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()], ['POST', getSendOfflineReturnsUrl()], ['POST', getAddCustomersFromTillUrl()],
   ['POST', getGetBillSeriesUrl()], ['GET', getGetSaleSetUrl()], ['POST', getGetSaleSetChangesUrl()], ['GET', getGetDrugSetUrl()], ['GET', getGetLabelSetUrl()], ['GET', getGetCustomerSetUrl()],
 ].map(([method, url = '']) => `${method} ${url.split('?')[0]}`))
 const isOfPerson = (its: RequestInfo | URL, { method = its instanceof Request ? its.method : 'GET' }: RequestInit = {}) => {
@@ -318,6 +319,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
 
   // Also while it is locked: the server takes bills then too. Without an answer it is tried, as nobody may press anything when the net is back.
   const isDevice = state.at !== 'sign-in' && state.at !== 'asking'
+  useEffect(() => (isDevice ? keepSendingCustomers() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingEvents() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingShifts() : undefined), [isDevice])
@@ -417,7 +419,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
       )
       case 'who': case 'lock-failed': case 'no-answer': return (
         <Locked
-          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChoose={onChoose} onChange={onChange} onLeaving={onLeaving} onLost={onLost} beforeLeaving={<LeavingBills />}
+          store={store} unlock={unlock} isAway={isAway} told={told} isPinLost={state.isPinLost} onChoose={onChoose} onChange={onChange} onLeaving={onLeaving} onLost={onLost} beforeLeaving={<><LeavingBills /><LeavingCustomers /></>}
           covered={state.at === 'who' ? (isAway ? { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => void ask(false), text: 'จอล็อกอยู่ และยังไม่มีใครใช้เครื่องนี้ได้ โปรแกรมจะลองใหม่เอง' } : undefined) : state.at === 'lock-failed' ? { title: 'ยังล็อกไม่สำเร็จ', action: 'ลองล็อกอีกครั้ง', onAction: lock, text: 'บังจอไว้แล้ว แต่ติดต่อเซิร์ฟเวอร์ให้ล็อกยังไม่ได้ โปรแกรมจะส่งซ้ำเองจนสำเร็จ แล้วจึงเลือกคนได้' }
             : { title: 'ติดต่อเซิร์ฟเวอร์ไม่ได้', action: 'ลองใหม่', onAction: () => { change((now) => go(now, { at: 'asking' })); void askAgain() }, text: 'จึงไม่รู้ว่าใครใช้เครื่องนี้อยู่ และยังขายหรือดูข้อมูลไม่ได้ หน้านี้ไม่ได้แปลว่าถูกออกจากระบบ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่ แล้วกดลองใหม่' }}
         />

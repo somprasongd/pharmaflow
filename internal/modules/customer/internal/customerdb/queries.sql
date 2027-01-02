@@ -6,9 +6,13 @@ with added as (
   on conflict (legal_entity_id, key) do nothing returning id)
 insert into customer.customer_access (customer_id) select id from added returning customer_id;
 
+-- name: Now :one
+-- By the clock of the database, as all times of a change.
+select clock_timestamp()::timestamptz;
+
 -- name: ReadCustomer :one
 -- The file itself. into_key: it was merged, and counts as the file with that key.
-select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, main.key as into_key from customer.customer c
+select c.id, c.key, c.name, c.phone, c.version, c.created_at, c.created_by, c.said_by, c.said_at, main.key as into_key from customer.customer c
   left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null left join customer.customer main on main.id = m.into_id
 where c.key = sqlc.arg(key);
 
