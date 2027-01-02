@@ -33,7 +33,7 @@ export function isOfScanner(typed: string) {
   const text = withDigits(codeOf(typed))
   if (!isPhone(text)) return hasCode(text)
   const digits = text.replace(/[\s\-–().]/g, '')
-  return /^(\d{8}|\d{12,})$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits)
+  return /^(?!0|66)\d{8}$/.test(digits) || (/^\d{12,}$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits))
 }
 
 /** What is known of q, and nothing of what was typed before it. */

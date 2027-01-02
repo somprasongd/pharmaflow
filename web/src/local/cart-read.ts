@@ -45,9 +45,10 @@ const cart = fields({
 export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string; kept: unknown }
 
 export function readCart(kept: unknown): ReadCart {
-  const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => !Object.hasOwn(kept, name))
-  // Before there was a button for it, nobody said it.
-  const its = isObject(kept) ? { inDate: null, ...kept, ...(isOlder && notAsked) } : kept
+  // Before there was a button or a field for these, nobody said them.
+  const later = { inDate: null, customer: null, buyerCustomer: null }
+  const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => Object.hasOwn(later, name) || !Object.hasOwn(kept, name))
+  const its = isObject(kept) ? { ...later, ...kept, ...(isOlder && notAsked) } : kept
   const wrong = cart(its) ?? unlike(its as unknown as Cart)
   return wrong === null ? { cart: its as unknown as Cart, wrong } : { cart: null, wrong, kept }
 }
