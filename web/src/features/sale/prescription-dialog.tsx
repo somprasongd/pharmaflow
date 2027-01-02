@@ -10,7 +10,7 @@ import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { codeOf, hasCode, keysWith, noKeys, useStray } from '@/ui/scan'
+import { afterStray, english, hasCode, isLetterCode, keysWith, noKeys, useStray } from '@/ui/scan'
 import { ageOf, mostWithMonths } from './history-dialog'
 import { codeWords } from './history-words'
 import type { Sale } from './use-sale'
@@ -21,6 +21,8 @@ type Typed = Record<'prescriberName' | 'prescriptionNo' | 'patientName' | 'years
 export const what = 'ใบสั่งยา'
 const other = 'other'
 const professions: [string, string][] = [['physician', 'แพทย์'], ['dentist', 'ทันตแพทย์'], ['veterinarian', 'สัตวแพทย์'], [other, 'อื่น']]
+/** What a slow scanner may have sent. Somebody may type such a number of a prescription too, so it is only to be looked at. */
+const isLikeCode = (run: string) => [run, english(run)].some((its) => /\d{8,}/.test(its) || isLetterCode(its))
 const text = (its: string | number | null | undefined) => `${its ?? ''}`
 
 /** The first time with who takes the drug, as far as the bill knows. An age that was asked of somebody else is not theirs. */
@@ -48,6 +50,8 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   const [scanned, setScanned] = useState<readonly string[]>([])
   const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
   const last = useRef(noKeys)
+  const slow = useRef(noKeys)
+  const [doubted, setDoubted] = useState<string>() // a long number just came in that field
   const running = useRef(false)
   const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
   const [isStray, isGone] = [useStray(), useGone()]
@@ -55,20 +59,25 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   const shown = lines.filter(({ key, productId }) => { const its = productOf(productId); return keys.includes(key) || !its || mayBeDrug(its) })
   const covered = keys.filter((key) => lines.some((l) => l.key === key))
   const age = ageOf(typed.years, typed.months)
-  /** A number of a prescription may be as long as a barcode, so there it has to come as from a scanner, or be one of the shop. */
-  const isCode = (of: keyof Typed) => scanned.includes(of) || (!!typed[of].trim() && ((of === 'prescriberName' || of === 'patientName') ? hasCode(typed[of]) : isLikeBarcode(codeOf(typed[of])) && catalogue.scan(codeOf(typed[of])).is !== 'unknown'))
+  /** A number of a prescription may be as long as a barcode, so there it has to come as from a scanner, or end in one of the shop. */
+  const endsInCode = (its: string) => [its, english(its)].some((each) => [8, 12, 13, 14].some((n) => isLikeBarcode(each.slice(-n)) && catalogue.scan(each.slice(-n)).is !== 'unknown'))
+  const isCode = (of: keyof Typed) => scanned.includes(of) || (!!typed[of].trim() && ((of === 'prescriberName' || of === 'patientName') ? hasCode(typed[of]) : endsInCode(typed[of].trim())))
   const wrong: Partial<Record<keyof Typed, string>> = Object.fromEntries((Object.keys(typed) as (keyof Typed)[]).flatMap((of) => (isCode(of) ? [[of, codeWords]] : [])))
   if (age === undefined) wrong.years ??= 'ปี 0 ถึง 150 เดือน 0 ถึง 11'
   if (isTried && !typed.prescriberName.trim()) wrong.prescriberName ??= 'ใส่ชื่อผู้สั่ง ไม่มีชื่อถือว่าไม่มีใบสั่ง'
   const noProfession = isTried && !profession ? 'เลือกวิชาชีพตามใบสั่ง' : undefined
   const isOther = profession === other
+  /** What is here now cannot be kept, and the one before still goes with the bill. Whoever sells has to say which it is to be. */
+  const hasToChoose = isSeller && lines.some(({ key }) => was?.keys.includes(key)) && (isOther || !covered.length || !typed.prescriberName.trim())
+  const leave = () => (hasToChoose ? notice.current?.focus() : onClose())
 
   function type(of: keyof Typed, to: string) {
     setTouched(true)
     setTyped((now) => ({ ...now, [of]: to }))
+    setDoubted(isLikeCode(slow.current.text) ? of : undefined)
     setScanned((now) => [...now.filter((each) => each !== of), ...(hasCode(to) && (now.includes(of) || last.current.text.trim().length >= 6) ? [of] : [])])
   }
-  const field = (of: keyof Typed, label: string, maxLength: number, more: { hint?: string; inputMode?: 'numeric' } = {}) => <TextField {...more} label={label} error={wrong[of]} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
+  const field = (of: keyof Typed, label: string, maxLength: number, more: { hint?: string; inputMode?: 'numeric' } = {}) => <TextField {...more} label={label} error={wrong[of] ?? (doubted === of ? 'มีเลขยาวหรือรหัสเพิ่งเข้าช่องนี้ ดูว่าตรงกับใบสั่งก่อนบันทึก' : undefined)} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
 
   async function save() {
     setTried(true)
@@ -98,15 +107,17 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   function onKeys(event: KeyboardEvent) {
     onKeyDownCapture(event)
     last.current = keysWith(last.current, event.nativeEvent)
+    // Not an Enter, for a scanner may send two.
+    if (event.key !== 'Enter') slow.current = keysWith(slow.current, event.nativeEvent, afterStray)
     // Of a slow scanner: its Enter would save, or press what has the focus.
-    if (isStray(event) && event.key === 'Enter' && !(event.target instanceof HTMLInputElement && event.target.type === 'text')) event.preventDefault()
+    if (isStray(event) && event.key === 'Enter' && (isLikeCode(slow.current.text) || !(event.target instanceof HTMLInputElement && event.target.type === 'text'))) event.preventDefault()
   }
   return (
-    <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press' || !isTouched) onClose() }}>
+    <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press' || !isTouched) leave() }}>
       <DialogContent className="sm:max-w-[46rem]!" startAt="input[autocomplete=off]" finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ใบสั่งยาของบิลนี้</DialogTitle>
-          <IconButton label="ปิดโดยไม่บันทึก" onClick={onClose}><X className="size-5" /></IconButton>
+          <IconButton label="ปิดโดยไม่บันทึก" onClick={leave}><X className="size-5" /></IconButton>
         </DialogHeader>
         <form ref={form} className="flex min-h-0 flex-col" onKeyDownCapture={onKeys} onSubmit={(event) => void submit(event)}>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
@@ -117,30 +128,30 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
               <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
                 {field('prescriberName', 'ชื่อผู้สั่งยา', 200)}
                 <RadioField label="วิชาชีพผู้สั่ง" options={professions} value={profession ?? ''} error={noProfession} onChange={(to) => { setTouched(true); setProfession(to) }} />
-                {isOther && <div className="sm:col-span-2"><Notice kind="block" title="โปรแกรมยังไม่เก็บใบสั่งของวิชาชีพอื่น">ใบสั่งนี้จะไม่ไปกับบิล และใช้ขายยาควบคุมพิเศษไม่ได้</Notice></div>}
+                {isOther && <div className="sm:col-span-2"><Notice kind="block" title="โปรแกรมยังไม่เก็บใบสั่งของวิชาชีพอื่น">{hasToChoose ? 'บันทึกที่เลือกนี้ไม่ได้ ใบสั่งเดิมยังอยู่กับบิล' : 'ใบสั่งนี้จะไม่ไปกับบิล และใช้ขายยาควบคุมพิเศษไม่ได้'}</Notice></div>}
                 {field('prescriptionNo', 'เลขใบสั่ง', 100, { hint: 'ไม่มีเลขเว้นว่างได้' })}
               </div>
               <fieldset className="flex flex-col gap-1">
                 <legend className="font-semibold">ยาที่อยู่ในใบสั่งนี้</legend>
                 {shown.map(({ key, productId, unitId, quantity }) => <CheckboxField key={key} label={`${nameOf(productId)} ${quantity.toLocaleString('en-US')} ${sale.unitNameOf(productId, unitId)}`} checked={keys.includes(key)} onChange={(is) => { setTouched(true); setKeys((now) => (is ? [...now, key] : now.filter((each) => each !== key))) }} />)}
-                {!covered.length && <Notice kind={isTried ? 'block' : 'warn'} title={shown.length ? 'เลือกยาอย่างน้อย 1 รายการ' : 'ยังไม่มียาในบิล'}>ไม่อย่างนั้นใบสั่งไม่ไปกับบิล</Notice>}
+                {!covered.length && <Notice kind={isTried ? 'block' : 'warn'} title={shown.length ? 'เลือกยาอย่างน้อย 1 รายการ' : 'ยังไม่มียาในบิล'}>{hasToChoose ? 'ใบสั่งเดิมยังครอบยาที่บันทึกไว้' : 'ไม่อย่างนั้นใบสั่งไม่ไปกับบิล'}</Notice>}
               </fieldset>
               <h3 className="font-semibold">ช่องของบัญชี ขย.12 <span className="text-sm font-normal text-muted-foreground">ไม่รู้เว้นว่างได้</span></h3>
               <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
                 {field('patientName', 'ชื่อผู้ป่วย', 200, !was && cart.receiver ? { hint: 'มาจากผู้รับยาของบิล ดูว่าตรงกับใบสั่ง' } : {})}
                 <div className="grid grid-cols-2 gap-3">
-                  {field('years', 'อายุ (ปี)', 3, { inputMode: 'numeric' })}
-                  {typed.years.trim() !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', 'เดือน', 2, { inputMode: 'numeric' })}
+                  {field('years', 'อายุ (ปี)', 14, { inputMode: 'numeric' })}
+                  {typed.years.trim() !== '' && (age === undefined || (age?.years ?? 0) <= mostWithMonths) && field('months', 'เดือน', 14, { inputMode: 'numeric' })}
                 </div>
                 {field('patientAddress', 'ที่อยู่ผู้ป่วย', 500)}
                 {field('prescriberPlace', 'ที่อยู่หรือที่ทำงานผู้สั่ง', 500)}
               </div>
-              <div ref={notice} tabIndex={-1} className="rounded-md empty:hidden">{failed && <Notice kind="block" title="ยังไม่ได้บันทึกใบสั่ง">เบราว์เซอร์นี้เข้ารหัสไม่ได้ เปิดโปรแกรมด้วย https หรือแจ้งผู้ดูแลร้าน</Notice>}</div>
+              <div ref={notice} tabIndex={-1} className="rounded-md empty:hidden">{hasToChoose && <Notice kind="warn" title="ใบสั่งเดิมยังอยู่กับบิล และยังใช้ขายได้">เลือกว่าจะเอาใบสั่งออก หรือเก็บใบเดิมไว้</Notice>}{failed && <Notice kind="block" title="ยังไม่ได้บันทึกใบสั่ง">เบราว์เซอร์นี้เข้ารหัสไม่ได้ เปิดโปรแกรมด้วย https หรือแจ้งผู้ดูแลร้าน</Notice>}</div>
             </>}
           </div>
           <DialogFooter>
             {isSeller && was && <Button variant="outline" className="sm:mr-auto" onClick={() => { run(what, (now, at) => setPrescription(now, at, null), () => ({ text: 'เอาใบสั่งยาออกแล้ว', line: null })); onClose() }}>เอาใบสั่งออก</Button>}
-            <Button variant="outline" onClick={onClose}>ไม่บันทึก</Button>
+            <Button variant="outline" onClick={onClose}>{hasToChoose ? 'เก็บใบเดิมไว้' : 'ไม่บันทึก'}</Button>
             {isSeller && <Button type="submit" disabledReason={isOther ? 'โปรแกรมยังไม่เก็บใบสั่งของวิชาชีพอื่น' : undefined}>บันทึกใบสั่ง</Button>}
           </DialogFooter>
         </form>

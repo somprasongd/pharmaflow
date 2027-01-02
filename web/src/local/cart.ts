@@ -175,6 +175,14 @@ function withAskedOf(cart: Cart, was: Cart): Cart {
   return { ...cart, askedOf: !isAsked(cart) ? null : isTaker ? taker : isMixed ? 'several' : isBuyer ? buyer : askedOf, ownAnswers: own && { ...own, askedOf: isOf(own.askedOf, buyer) ? buyer : own.askedOf } }
 }
 
+/** However somebody else came to take the drug, the prescription is not theirs. Between buying for oneself and for another it stays when it names its patient (POS-02/S193), or while nobody was named or asked anything. */
+function withTheirPaper(cart: Cart, was: Cart): Cart {
+  const [before, after, paper] = [takerIn(was), takerIn(cart), cart.prescription]
+  const isTurned = before.isForAnother !== after.isForAnother && (before.key === null || before.key !== after.key)
+  const isTheirs = isTurned ? !!paper?.patientName || (was.isForAnother === null && before.name === null && !isAsked(was)) : isOf(before, after)
+  return paper && !isTheirs ? { ...cart, ...noPrescription(cart) } : cart
+}
+
 /** Something of who takes the drug that the page keeps beside the cart, such as what stood in a list before a slip. Nothing can be kept without whose it is. */
 export interface Aside<Its> { of: Person; its: Its }
 /** null: what is in the answers now is of another one. */
@@ -191,7 +199,7 @@ function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
   if (!isSeller(cart, around)) return refuse(cart, 'not_the_seller')
   const now = withoutOld(cart, around)
   const d = act(now)
-  return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...withAskedOf(d.cart, now), changedAt: around.at } }
+  return d.refused ? refuse(cart, d.refused) : { ...d, cart: { ...withTheirPaper(withAskedOf(d.cart, now), now), changedAt: around.at } }
 }
 
 /** One of the topics of the history (docs/design/02-flows-rules.md section 1). A code that this device does not know is taken: the gates say so. */
@@ -235,8 +243,8 @@ export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null
   // Whoever it is said for just now stays.
   ...(isForAnother && now.buyer && { buyerCustomer: now.buyerCustomer, buyer: now.buyer, ownAnswers: now.ownAnswers }), ...(isForAnother === false && now.customer && { customer: now.customer, receiver: now.receiver }),
 }))
-/** The same people, and none of their answers. */
-export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did({ ...now, answers: nothingAsked }))
+/** The same people, and none of what was said before. */
+export const askAgain = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did({ ...now, answers: nothingAsked, ...noPrescription(now) }))
 /** Whoever sells says that the answers are of who takes the drug now. Without a name nobody knows who that is. */
 export const areOfThisOne = (cart: Cart, around: Around) => byTheSeller(cart, around, (now) => did(takerIn(now).name === null ? now : { ...now, askedOf: takerIn(now) }))
 /** The one who takes the drug, or who buys it for them (test/scenarios/POS-04.md). key null: a name that somebody typed, without a file. The first one who takes it may be who was asked just now,

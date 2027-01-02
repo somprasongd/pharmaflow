@@ -497,8 +497,8 @@ export function openBills() {
       const paper = cart?.prescription ?? null
       const isFor = cart?.lines.flatMap(({ key }, i) => (paper?.keys.includes(key) ? [i + 1] : [])) ?? []
       const wasPaper = bill.content.prescribed
-      // One that went by itself nobody changed.
-      const isOtherPrescription = (how === 'again' || how === 'left') && !!cart?.lines.length && (!!paper || !cart.isPrescriptionGone) && (isFor.length ? `${paper!.seal} ${isFor.join()}` : '') !== (wasPaper ? `${wasPaper.seal} ${wasPaper.lines.join()}` : '')
+      // One that went by itself nobody changed, nor did anybody when only the page was closed.
+      const isOtherPrescription = how === 'again' && !!cart?.lines.length && (!!paper || !cart.isPrescriptionGone) && (isFor.length ? `${paper!.seal} ${isFor.join()}` : '') !== (wasPaper ? `${wasPaper.seal} ${wasPaper.lines.join()}` : '')
       last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), isOfOther, ...(isOtherPrescription && { isOtherPrescription }), ...(taker && { taker }), ...(draft && { labels: { draft } }) }
       tell()
     },
