@@ -209,7 +209,8 @@ export function openBills() {
     tell()
   }
   /** word: beside it, unless it is worse. */
-  function show(till: Here, { cart, names }: OpenBill, { row, isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+  function show(till: Here, { cart: back, names }: OpenBill, { row, isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+    const cart = { ...back, isPrescriptionGone: !back.prescription && !!row.hadPrescription }
     its = { ...till, cart, names }
     if (!rounds.has(cart.id) && row.round && !over().includes(row.round)) { rounds.set(cart.id, row.round); mayHavePrints.add(row.round) }
     if (isUnsure) unsure.add(cart.id)

@@ -50,6 +50,7 @@ export const refusals: Record<Refusal, string> = {
   day_wrong: 'วันบนกล่องใช้ไม่ได้',
   answer_wrong: 'ชื่อหรือคำตอบนี้ใช้ไม่ได้',
   prescription_wrong: 'ใบสั่งยานี้ใช้กับบิลนี้ไม่ได้',
+  prescription_not_taken: 'ใส่ใบสั่งยาไม่ได้ เพราะเซิร์ฟเวอร์ยังรับใบสั่งยาไม่ได้ แจ้งผู้ดูแลร้าน',
   changed_again: 'ข้อมูลเปลี่ยนอีกครั้ง',
 }
 

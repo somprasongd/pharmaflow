@@ -72,7 +72,7 @@ export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount
    *  want it, and the rest of the set stays of use. */
   blocksOverCeiling?: boolean | undefined
   asksPinAgain?: boolean | undefined
-  /** Whether the server keeps a prescription apart from the bill. Anything but true: it may not, and none may be sent. Nothing here sends one yet. */
+  /** Whether the server keeps a prescription apart from the bill. Anything but true: it may not, and none may be sent. */
   takesPrescriptions?: boolean | undefined
   /** Missing: the shop never said, or as blocksOverCeiling. Then there is no such time. */
   cutoffs?: Cutoffs | undefined
@@ -232,11 +232,11 @@ export const channelsOf = ({ payChannels = [] }: Pick<SaleSettings, 'payChannels
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */
 export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settings' | 'products' | 'lots' | 'drugs'>, today: string) {
-  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, blocksOverCeiling, asksPinAgain } = settings
+  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, blocksOverCeiling, asksPinAgain, takesPrescriptions } = settings
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
-    today, lots, lotNos: new Map(lots.flatMap((l): [number, string][] => (isObject(l) && l.lotNo ? [[l.id, l.lotNo]] : []))), drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, blocksOverCeiling, asksPinAgain,
+    today, lots, lotNos: new Map(lots.flatMap((l): [number, string][] => (isObject(l) && l.lotNo ? [[l.id, l.lotNo]] : []))), drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, blocksOverCeiling, asksPinAgain, takesPrescriptions,
     // null: not known, which is not the same as a shop that does not round.
     cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: channelsOf(settings),
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),

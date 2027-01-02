@@ -8,6 +8,7 @@ import { isTime } from './clock'
 import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type OtherPaid } from './paid'
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
+import { toSendWith } from './prescription'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import { addRow, join, noteApart, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
 import { cutRow, dueOf, isCutBy } from './shift-cut'
@@ -42,8 +43,9 @@ export interface Queue {
   waiting: number; elsewhere: number
   /** Those of another one that a server had before it was restored, until somebody was told. The backup may be from before them. */
   sentElsewhere: number
-  /** Of any till. Somebody has to look at each of these. isSeen: the server has it, and somebody here was told. */
-  stuck: { no: string; why: Stuck; isSeen: boolean }[]
+  /** Of any till. Somebody has to look at each of these. isSeen: the server has it, and somebody here was told. old_server: it has a prescription, and the server of now
+   *  would keep that in the bill. It goes by itself once the server can take it. */
+  stuck: { no: string; why: Stuck | 'old_server'; isSeen: boolean }[]
   /** Nobody can read these. otherServer: all from before the server had another database, also those that the old one had. Nobody can tell whether
    *  that was a restore, so none of them goes (origin.ts). */
   unreadable: number; otherServer: number
@@ -53,6 +55,8 @@ export interface Queue {
   unsent: number
   /** How many bills have, only here, why somebody went past a gate. That goes when this browser leaves the shop account (sale-store.ts). */
   withReasons: number
+  /** The same of the prescriptions. */
+  withPrescriptions: number
   /** Why the last one did not get through. Null: the server answered since, or none was sent yet. */
   because: Trouble | null
   /** Another number each time that one did not get through, also for the same reason. */
@@ -71,7 +75,7 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 const isPaid = ({ method, channel, amount, reference }: OtherPaid) => isOtherWay(method) && !!channel.trim() && isWhole(amount, 1) && (reference === null || reference.length <= longestReference)
 
 /** It keeps those, and people find them there. */
-export const isOnServer = ({ why }: { why?: Stuck | undefined }) => why === 'kept' || why === 'other'
+export const isOnServer = ({ why }: { why?: Stuck | 'old_server' | undefined }) => why === 'kept' || why === 'other'
 
 /** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
 const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
@@ -101,7 +105,8 @@ export function billStore({ db, inOne, watch }: Store) {
     const standIns = new Map(ids.flatMap((id) => { const each = around.products.get(id); return each?.isStandIn ? [[id, each] as const] : [] }))
     const now = { ...around, ...day, products: new Map([...standIns, ...day.products]), lots: [...day.lots, ...around.lots.filter((l) => standIns.has(l.productId))] }
     const again = checkCart(checked.cart, now)
-    if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots') || !isSameCash({ checked, around }, { checked, around: now }, others)) return refused('data_changed')
+    const isPrescribedAnew = again.bill.prescription?.seal !== checked.bill.prescription?.seal
+    if (now.needsShift !== around.needsShift || isPrescribedAnew || again.changes.some((c) => c.what !== 'lots') || !isSameCash({ checked, around }, { checked, around: now }, others)) return refused('data_changed')
     const before = new Set(ofLots(checked))
     return ofLots(again).every((one) => before.has(one)) ? { is: 'same' as const, info, sold } : refused('lots_changed')
   }
@@ -110,7 +115,7 @@ export function billStore({ db, inOne, watch }: Store) {
   /** Whose browser this is, and of which server. mayGo: both are sure, and the server said which series this device uses now. */
   async function whose() {
     const [till = null, info, from] = await Promise.all([rows.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)])
-    return { till, from, epoch: info?.epoch ?? from?.epoch ?? '', at: info?.serverTime ?? 0, mayGo: !!till && !!info && !!from && !from.isOut && (await isAnswered(tables, till, info.epoch)) }
+    return { till, from, epoch: info?.epoch ?? from?.epoch ?? '', at: info?.serverTime ?? 0, takes: info?.settings.takesPrescriptions === true, mayGo: !!till && !!info && !!from && !from.isOut && (await isAnswered(tables, till, info.epoch)) }
   }
 
   /** Bills that were sent long ago, but none of which goods came back since, or whose return still has to go. What is here of their returns says no more than how much it was.
@@ -127,6 +132,7 @@ export function billStore({ db, inOne, watch }: Store) {
   })
 
   type Whose = Awaited<ReturnType<typeof whose>>
+  const isHeld = ({ takes }: Whose, bill: KeptBill) => !!bill.prescription && !takes
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
 
   return {
@@ -178,8 +184,8 @@ export function billStore({ db, inOne, watch }: Store) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
-      const reasons = reasonsToSend(approvals, checked.checked.seal)
-      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }), ...(round && { round }), ...(reasons.length && { reasons }) }
+      const [reasons, prescription] = [reasonsToSend(approvals, checked.checked.seal), toSendWith(checked)]
+      const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }), ...(round && { round }), ...(reasons.length && { reasons }), ...(prescription && { prescription }) }
       if (isWithShift) {
         const shift = open ?? (isCutBy(due, around.at) ? cutRow(device, next, due, around.at) : rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!)
         if (!open) await addRow(db, kept.rows, shift)
@@ -198,7 +204,8 @@ export function billStore({ db, inOne, watch }: Store) {
     }),
 
     queue: () => inOne('r', ofQueue, async (): Promise<Queue> => {
-      const { till, from, epoch, at, mayGo } = await whose()
+      const its = await whose()
+      const { till, from, epoch, at, mayGo } = its
       const [all, known, others, { because, times }, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troublesOf(origin), bills.where('state').anyOf(['waiting', 'again', 'stuck']).toArray()])
       const left = { all: 0, unsent: 0, seen: 0 }
       if (others) await bills.where('epoch').notEqual(epoch).filter((b) => isOfOther(b, from)).each((b) => {
@@ -209,24 +216,25 @@ export function billStore({ db, inOne, watch }: Store) {
       const otherServer = others - left.all - left.seen
       const open = some.filter((b) => isBill(b) && isOf(b, epoch))
       const [mine, unreadable] = [open.filter((b) => !till || (isSame(b, till) && isOfDevice(b, from))).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
-      const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
+      const held = mine.filter((b) => isHeld(its, b))
+      const [going, stuck] = [mine.filter((b) => b.state !== 'stuck' && !held.includes(b)), open.filter((b) => b.state === 'stuck' || held.includes(b))]
       const away = open.filter((b) => b.state !== 'stuck' && !mine.includes(b))
       const [elsewhere, sentElsewhere] = [away.filter((b) => b.state === 'waiting').length, away.filter((b) => b.state === 'again' && !b.isLeft).length]
-      const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
+      const once = mine.filter((b) => b.state === 'stuck' && !held.includes(b) && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
-        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because, times,
-        withReasons: some.filter((b) => !!b.reasons && !isOnServer(b)).length,
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map((b) => ({ no: b.no, why: held.includes(b) ? 'old_server' : (b.why ?? 'not_kept'), isSeen: b.isSeen ?? false })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because, times,
+        withReasons: some.filter((b) => !!b.reasons && !isOnServer(b)).length, withPrescriptions: some.filter((b) => !!b.prescription && !isOnServer(b)).length,
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere + sentElsewhere > 0 || because === 'revoked',
         isOut: from?.isOut === true,
       }
     }),
     /** What is kept of this bill. Null: nothing of this till that can be read, so nobody knows more than before. */
     find: (who: Till, id: string) => inOne('r', [bills], async () => { const bill = await bills.get(id); return { bill: isBill(bill) && isSame(bill, who) ? bill : null } }).then((its) => ('bill' in its ? its.bill : null)),
-    /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. One that goes again
+    /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue, or another tab had it sent, and then its prescription is not here any more. One that goes again
      *  is counted before it goes, as another tab may send it too, and this one may be closed before the answer. */
     isNext: (bill: KeptBill) => inOne(bill.state === 'again' ? 'rw' : 'r', ofQueue, async () => {
-      const [isOurs, now] = [isBillOf(await whose(), bill), await bills.get(bill.id)]
-      const isNext = isOurs && now?.state === bill.state && now.epoch === bill.epoch
+      const [its, now] = [await whose(), await bills.get(bill.id)]
+      const isNext = isBillOf(its, bill) && now?.state === bill.state && now.epoch === bill.epoch && !isHeld(its, bill) && !now.prescription === !bill.prescription
       if (isNext && bill.state === 'again') await bills.update(bill.id, { tries: (now.tries ?? 0) + 1 })
       return isNext
     }),
@@ -255,11 +263,13 @@ export function billStore({ db, inOne, watch }: Store) {
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
+      // Another tab had it sent meanwhile, and what went with it is gone.
+      if (why === 'server_error' && (bill.state === 'sent' || bill.state === 'settled' || (bill.state === 'stuck' && isOnServer(bill)))) return { is: 'marked' }
       const [here, isSent] = [Date.now(), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
-      // Once the server has all of it, why somebody went past a gate is there and nowhere here.
+      // Once the server has all of it, why somebody went past a gate is there and nowhere here, and so is the prescription.
       const hasAll = isSent || isOnServer({ why })
-      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, ...(hasAll && { reasons: undefined }), ...(serverId !== undefined && { serverId }), sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
+      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, ...(hasAll && { reasons: undefined, prescription: undefined }), ...(serverId !== undefined && { serverId }), sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
       return { is: 'marked' }
     }).then(async (is) => { if (is.is === 'marked') await dropOver(at); return is }),
   }

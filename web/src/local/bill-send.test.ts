@@ -7,8 +7,9 @@ import { settled, until } from '@/ui/testing'
 import type { Proof } from './approval'
 import { first, keepSending, look, rest, sendBillsOnce } from './bill-send'
 import { billStore, type Queue } from './bill-store'
-import { addProduct, newCart } from './cart'
+import { addProduct, newCart, setPrescription } from './cart'
 import { checkCart } from './cart-check'
+import { sealed, type PrescriptionSaid } from './prescription'
 import { onDay } from './sale-data'
 import { between, forAnswer } from './event-first'
 import { keepSendingEvents } from './event-send'
@@ -106,11 +107,12 @@ function tab() {
   stops.push(() => opened.db.close())
   const pull = async (more = {}) => expect(await sale.take(set(more), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
   const number = async (its = 'A', who = here) => { const me = { shopId: who.shopId, code: its.charAt(0) }; expect(await series.take({ ...who, series: its, isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
-  async function sell(n: number, proof?: Proof) {
+  async function sell(n: number, proof?: Proof | null, said?: PrescriptionSaid) {
     const its = await sale.read({ shopId: here.shopId })
     if (its.is !== 'ready') throw new Error(its.is)
     const around = { ...onDay(its, '2026-12-01'), at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [], onDuty: [], posts: [], isOnCredit: false }
-    const { cart } = addProduct(newCart(uuid(n), around), around, 2, 2, n)
+    const { cart: bare } = addProduct(newCart(uuid(n), around), around, 2, 2, n)
+    const cart = said ? setPrescription(bare, around, await sealed(bare.id, said), [1]).cart : bare
     const checked = checkCart(cart, around)
     expect(await bills.sell({ set: its, code: 'A', around, checked, tendered: 1200 * n, ...(proof && { approvals: [{ seal: checked.checked.seal!, staffId: 2, gates: [15], proof }] }) })).toMatchObject({ is: 'sold' })
   }
@@ -1359,4 +1361,49 @@ test('BIL-01/S277 BIL-01/S279 it ends at the first bill that does not get throug
   server.says = (event) => (event === uuid(1) ? Promise.resolve(answer({ result: 'kept', billId: null, checks: 1 })) : undefined)
   await once()
   expect([await page.states(), (await page.queue()).unsent, (await page.queue()).withReasons]).toEqual([['stuck', 'sent'], 0, 0])
+})
+
+const { lines: _, salt: __, ...patient } = file.prescription
+const takes = (takesPrescriptions: boolean) => ({ settings: { ...set().settings, takesPrescriptions } })
+test('POS-07/S100 POS-07/S101 the prescription goes last in what is sent, the same each time until the server has it, and its bill is not sent again to find out about the server', async () => {
+  const page = tab()
+  await page.pull(takes(true))
+  await page.number()
+  await page.sell(1, null, patient)
+  const row = (await page.db.table('bills').get(uuid(1))) as { content: object; prescription: object }
+  const bodies: string[] = []
+  const fetched = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => { if (url.startsWith('/api/bills?')) bodies.push(await (init.body as Blob).text()); return fetched(url, init) })
+  server.says = down
+  const stop = page.start()
+  await until(() => expect(bodies).toHaveLength(1))
+  await asleep()
+  stop()
+  page.start() // as when the program was closed
+  await until(() => expect(bodies).toHaveLength(2))
+  server.says = (event) => (event === uuid(2) ? broken() : undefined)
+  await until(async () => { await later(); expect(await page.states()).toEqual(['sent']) })
+  const want = `${JSON.stringify(row.content).slice(0, -1)},"prescription":${JSON.stringify(row.prescription)}}`
+  expect([new Set(bodies), await page.db.table('bills').get(uuid(1))]).toEqual([new Set([want]), expect.not.objectContaining({ prescription: expect.anything() as object })])
+  const before = events().length
+  await page.sell(2)
+  await until(async () => { await later(); expect(events().length).toBeGreaterThan(before + 3) })
+  expect(events().slice(before)).not.toContain(uuid(1))
+})
+test('POS-07/S103 a bill with a prescription stays and is told while the server cannot take that, the others go, and it goes by itself after', async () => {
+  const page = tab()
+  await page.pull(takes(true))
+  await page.number()
+  await page.sell(1, null, patient)
+  await page.sell(2)
+  await page.pull({ ...takes(false), position: 6 })
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(2)]))
+  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000001', why: 'old_server', isSeen: false }], unsent: 1, needsPeople: true })
+  await once()
+  expect([events(), await page.states()]).toEqual([[uuid(2)], ['waiting', 'sent']])
+  await page.pull({ ...takes(true), position: 7 })
+  await until(() => expect(has()).toEqual([uuid(2), uuid(1)]))
+  expect(server.bills.get(uuid(1))).toMatchObject({ prescription: patient })
+  await page.shows({ stuck: [], unsent: 0, needsPeople: false })
 })

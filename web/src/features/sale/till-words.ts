@@ -197,10 +197,11 @@ export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherSer
   if (!queue) return []
   const goesOn = isStopped ? '' : 'ขายต่อได้ '
   const { stuck, unreadable, otherServer, left, elsewhere, sentElsewhere } = queue
-  const [there, here] = [stuck.filter((b) => isOnServer(b) && !b.isSeen), stuck.filter((b) => !isOnServer(b))]
+  const [there, held, here] = [stuck.filter((b) => isOnServer(b) && !b.isSeen), stuck.filter((b) => b.why === 'old_server'), stuck.filter((b) => !isOnServer(b) && b.why !== 'old_server')]
   const only = here.length + unreadable
   return [
     ...told(only, 'ที่ต้องให้คนดู', `เซิร์ฟเวอร์ยังไม่ได้รับบิลนี้ บิลอยู่ในเบราว์เซอร์นี้เท่านั้น (${billsOf(here, only)}) ${inBrowser}`),
+    ...told(held.length, 'ที่มีใบสั่งยาและยังส่งไม่ได้', `เซิร์ฟเวอร์รุ่นนี้ยังรับใบสั่งยาไม่ได้ แจ้งผู้ดูแลร้านให้อัปเดตเซิร์ฟเวอร์ แล้วบิลจะไปเอง (${billsOf(held, held.length)}) ${inBrowser}`),
     ...told(there.length, 'ที่เซิร์ฟเวอร์บันทึกไม่ได้', `เซิร์ฟเวอร์มีบิลนี้แล้ว และรอเจ้าของร้านตรวจ ${goesOn}(${billsOf(there, there.length)}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, 'seen'),
     ...told(elsewhere, 'ของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง', `บิลเหล่านี้ขายตอนที่เบราว์เซอร์นี้เป็นเครื่องอื่น ${inBrowser} · ${ifSame}`),
     ...told(sentElsewhere, 'ของเครื่องหรือสาขาอื่นที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์', `บางใบอาจไม่อยู่ในไฟล์สำรองที่ใช้กู้ ${goesOn}${inBrowser} แล้วกดรับทราบ`, 'sent'),

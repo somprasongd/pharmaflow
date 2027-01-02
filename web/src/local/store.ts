@@ -37,6 +37,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { customers: 'key' },
   // Those that somebody added on this device (new-customer.ts).
   { newCustomers: 'key, state' },
+  // The same as above, so that no page from before a prescription went with a bill sends one without it.
+  { bills: 'id, state, epoch, &[shopId+deviceId+series+seq], &[shopId+deviceId+no]' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
