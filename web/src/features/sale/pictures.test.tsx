@@ -252,6 +252,8 @@ test('POS-02/S163 a scan while something else is open over a picture is not in t
   await selling(1)
   await shows(() => expect(button('ดูรูป')).toBeTruthy())
   await click(button(`ดูรูป ${name(1)}`)!)
+  // With nothing to say there is no room for it above the picture.
+  expect(document.querySelector('[data-slot=product-picture] div:empty')).toBeNull()
   await act(async () => tellOver('หน้าต่างสมมติ', 'ปิดก่อน'))
   expect(document.querySelectorAll('[role=dialog]')).toHaveLength(2)
   await scan(codeOf(2))

@@ -7,7 +7,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { amountOf, askWords, ceilingWords, howWords, noDiscountWords, notPaying, offOf, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
-import type { Sale } from './use-sale'
+import { toldSince, type Sale } from './use-sale'
 
 interface PriceDialogProps {
   sale: Sale
@@ -99,8 +99,7 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
 /** What is told from when this is there on, such as a scan, would be behind the dialog. */
 export function ToldSince({ sale: { nextId, troubles } }: { sale: Sale }) {
   const [since] = useState(nextId)
-  const told = troubles.find(({ id }) => id >= since)
-  return told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>
+  return toldSince(troubles, since).map((told) => <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>)
 }
 
 /** What comes of what is typed, or why nothing does. Always as high, so that no button moves while somebody types (POS-02/S141). errorAt: hears where the fields say what is wrong. */

@@ -118,6 +118,8 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   }
   function chooseWho(to: boolean) {
     if (isAnyAsked(cart)) setAskedFor((before) => before ?? !!isForAnother)
+    // What whoever buys said of themselves comes back with them, and nothing of the other one may (setNames).
+    if (!to && cart.buyerCustomer) { setAskedFor(undefined); setTyped({}); setUnnamed([]); setLeft({}) }
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   /** Whoever was just chosen stays. */
@@ -181,8 +183,8 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
             <div ref={fields} className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
               <RadioField label="ใครใช้ยา" options={[['self', 'คนที่มาซื้อ'], ['another', 'ซื้อให้คนอื่น']]} value={isForAnother ? 'another' : 'self'} onChange={(to) => chooseWho(to === 'another')} />
               <div className="flex flex-col gap-4">
-                {nameField('receiver', 'ชื่อผู้รับยา', 'ไม่ใส่ก็ได้ ใส่ตอนพิมพ์ฉลากได้')}
-                {asksBuyer && nameField('buyer', 'ชื่อผู้ซื้อ (ไม่ใส่ก็ได้)', 'สำหรับบัญชี ขย.')}
+                {cart.customer ? <TextField label="ชื่อผู้รับยา" hint="มาจากช่องลูกค้า · ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม" readOnly value={cart.customer.name} onChange={() => {}} /> : nameField('receiver', 'ชื่อผู้รับยา', 'ไม่ใส่ก็ได้ ใส่ตอนพิมพ์ฉลากได้')}
+                {cart.buyerCustomer ? <TextField label="ชื่อผู้ซื้อ" hint="มาจากช่องลูกค้า" readOnly value={cart.buyerCustomer.name} onChange={() => {}} /> : asksBuyer && nameField('buyer', 'ชื่อผู้ซื้อ (ไม่ใส่ก็ได้)', 'สำหรับบัญชี ขย.')}
               </div>
               {isMoved && <div className="sm:col-span-2"><Notice kind="warn" title="คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก" actions={<Button variant="outline" onClick={startAnew}>{anew}</Button>}>ถ้าเป็นคำตอบของคนเดิม ให้เริ่มถามใหม่</Notice></div>}
               <RadioField label={topicsAsked.age} options={[['yes', 'ใส่อายุ'], ...choices.slice(2)]} value={answers.age.is} onChange={chooseAge} />
