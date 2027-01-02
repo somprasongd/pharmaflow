@@ -3,6 +3,8 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { setImmediate as soon } from 'node:timers'
 import { env, nextTick } from 'node:process'
+import { isDeepStrictEqual } from 'node:util'
+import { rulesVersion } from '@pharmaflow/rules'
 import { afterEach, expect, test, vi } from 'vitest'
 import { getAddCustomersFromTillUrl } from '@/api/customer'
 import { getSendDeviceEventsUrl } from '@/api/org'
@@ -11,13 +13,13 @@ import pins from '../../../test/cases/sealed-pin.json'
 import file from '../../../test/cases/sent-bill.json'
 import { keepSending } from './bill-send'
 import { billStore } from './bill-store'
-import { addProduct, newCart } from './cart'
+import { addProduct, newCart, type Cart } from './cart'
 import { checkCart } from './cart-check'
 import { cartKeeper, type LeftCarts } from './cart-store'
 import { saleClock } from './clock'
 import { keepSendingCustomers, keepSendingEvents, keepSendingReturns, keepSendingShifts } from './event-send'
 import { newCustomerStore } from './new-customer'
-import { apply, begin, copy, cutHours, gone, prices, shown, step, worthOf, type Act, type Part } from './random-model'
+import { apply, begin, cameBack, copy, cutHours, gone, nameOf, prices, shown, step, thaiTime, typed, worthOf, type Act, type Part } from './random-model'
 import { returnHereStore } from './return-here'
 import { onDay } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
@@ -32,9 +34,9 @@ import { unlockStore } from './unlock-store'
 const [second, minute, hour] = [1000, 60_000, 3_600_000]
 const start = Date.parse('2026-11-30T20:00:00+07:00') // four hours before the month is over
 const here = { shopId: 1, deviceId: 7, installation: 'one', deviceAddedAt: 50 }
-const [me, rights, staff, reason] = [{ shopId: 1, code: 'A' }, ['sell', 'refund', 'view-customers'], [3, 4], 'เหตุผลสมมติ']
+const [me, rights, staff, { reason, channel, tendered }] = [{ shopId: 1, code: 'A' }, ['sell', 'refund', 'view-customers'], [3, 4], typed]
 const [ids, stock] = [Object.keys(prices).map(Number), 1_000_000] // stock: of each product, at first. It never runs out.
-const products = ids.map((id) => ({ id, fingerprint: 'made-up', tradeName: `ของสมมติ ${id}`, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
+const products = ids.map((id) => ({ id, fingerprint: 'made-up', tradeName: nameOf(id), nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
   product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false },
   units: [{ id, name: 'ชิ้น', factor: 1, retiredAt: null, barcodes: [], prices: [{ kind: 'retail', minQty: 1, satang: prices[id], isTotal: false, isCancelled: false, startsAt: 0 }] }] }))
 const times = cutHours.map((h) => ({ minute: h * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: '2026-01-01T00:00:00Z' }))
@@ -54,11 +56,24 @@ const says = (status: number, its: object) => ({ status, text: () => Promise.res
 const nets = ['on', 'on', 'on', 'off', 'off', 'lost', 'busy', 'slow', 'slow', 'shaky'] as const
 type Net = (typeof nets)[number]
 /** All of these have to happen, or this looks at less than it says. */
-const kinds = ['sell', 'give', 'open', 'cash_in', 'cash_out', 'count', 'close', 'settle', 'cut', 'customer', 'lock', 'unlock', 'opened', 'void', 'kept bill', 'pressed again', 'two at once', 'closed before it was kept', 'closed after it was kept', 'closed before the sale was seen', 'both closed', 'sent again', 'late answer', 'pull', 'clock', ...new Set(nets)]
-interface Got { kind: 'bill' | 'shift' | 'screen' | 'return' | 'customer'; text: string; seq?: number } // seq: only of a bill, which does not say it itself
+const kinds = ['sell', 'give', 'open', 'cash_in', 'cash_out', 'count', 'close', 'settle', 'cut', 'customer', 'lock', 'unlock', 'opened', 'void', 'kept bill', 'pressed again', 'two at once', 'closed before it was kept', 'closed after it was kept', 'closed before the sale was seen', 'both closed', 'not sold and open again', 'not sold and waits', 'the same bill back twice', 'too many back', 'bill after what was before it', 'bill came while the server was asked', 'sent again', 'late answer', 'pull', 'clock', ...new Set(nets)]
+interface Got { kind: 'bill' | 'shift' | 'screen' | 'return' | 'customer'; text: string; seq: number }
+/** What came, for the model to compare, with all that is in it: one thing more or less is a failure. Only these are not what the model says: what the program has of its own or of the set is
+ *  compared here ('ours'), its new numbers mean nothing but are never the same (take), and only the server can open a sealed PIN. uid: of each shift, in the order that they began. */
+function plain({ kind, text }: Got, uid: (id: string) => number) {
+  const { seq: _, ...its } = JSON.parse(text) as Record<string, unknown>
+  for (const [key, is] of Object.entries({ keyId: pins.key.id, rulesVersion, shop: file.bill.shop })) if (isDeepStrictEqual(its[key], is)) its[key] = 'ours'
+  if (kind === 'screen' || kind === 'customer' || its.isByProgram) its[kind === 'customer' ? 'key' : 'eventId'] = 'new'
+  if (/^[\w+/]{100,}=*$/.test(`${its.sealedPin}`)) its.sealedPin = 'sealed'
+  for (const key of ['shiftId', 'nextShiftId']) if (key in its) its[key] = uid(its[key] as string)
+  return Array.isArray(its.settles) ? { ...its, settles: its.settles.map(uid) } : its
+}
+/** With the names in each in the same order. */
+const asText = (x: unknown) => JSON.stringify(x, (_, its: unknown) => (typeof its === 'object' && its && !Array.isArray(its) ? Object.fromEntries(Object.entries(its).toSorted(([a], [b]) => (a < b ? -1 : 1))) : its))
 type Pressed = { act: Act; view: ShiftView }
 const pageOf = (opened: ReturnType<typeof openStore>) => ({ opened, staff: null as number | null, clock: saleClock(), sale: saleStore(opened), bills: billStore(opened), shifts: shiftStore(opened), returns: returnHereStore(opened), unlocks: unlockStore(opened), series: seriesStore(opened), customers: newCustomerStore(opened) })
-interface Tab extends ReturnType<typeof pageOf> { conns: IDBDatabase[]; txs: Set<IDBTransaction>; locks: string[]; isGone: Promise<'gone'>; goes: () => void; keeper: ReturnType<typeof cartKeeper>; left: LeftCarts; stops: (() => void)[] }
+/** cart: what is being sold. holds: as long as that is not kept, one of these has to be there when the tab was closed, if there is any. */
+interface Tab extends ReturnType<typeof pageOf> { conns: IDBDatabase[]; txs: Set<IDBTransaction>; locks: string[]; isGone: Promise<'gone'>; goes: () => void; keeper: ReturnType<typeof cartKeeper>; left: LeftCarts; stops: (() => void)[]; cart?: Cart | undefined; holds: string[] }
 const running: (() => void)[] = [] // what still sends, also of a till that failed. The next one stops it first.
 
 /** The browser of one till, the time, and its server. */
@@ -69,10 +84,10 @@ function world(seed: number, nth: number) {
   let [event, right] = [0, 0]
   const does = (kind: string) => done.add(kind)
   function fail(why: string): never {
-    throw new Error(`random/S25 seed ${seed}, till ${nth}, event ${event}: ${why}\nsince all was right:\n${said.slice(Math.max(0, right - 3)).join('\n')}\nagain: cd web && TZ=UTC PF_TEST_RANDOM=${seed} ../node_modules/.bin/vitest run src/local/random-till.test.ts`)
+    throw new Error(`random/S25 seed ${seed}, till ${nth}, event ${event}: ${why}\nsince all was right:\n${said.slice(Math.max(0, right - 3)).join('\n')}\nagain: cd web && ${env.TZ ? `TZ=${env.TZ} ` : ''}PF_TEST_RANDOM=${seed} ../node_modules/.bin/vitest run src/local/random-till.test.ts`)
   }
   // The time. Nothing waits for that of the machine.
-  let [tick, off, last] = [0, 0, 0]
+  let [tick, off, last, calm] = [0, 0, 0, 0] // calm: until then a bill may go without what the server did not take just before (OFF-01/S295)
   const timers = new Map<number, { at: number; every?: number; act: () => void }>()
   const begins = (every?: true) => (act: (...its: unknown[]) => void, ms = 0, ...its: unknown[]) => { timers.set(++last, { at: tick + ms, act: () => act(...its), ...(every && { every: ms }) }); return last }
   const ends = (id?: number) => void timers.delete(id ?? 0)
@@ -98,31 +113,40 @@ function world(seed: number, nth: number) {
   const [got, kept] = [new Map<string, Got>(), new Set<string>()]
   let [net, held]: [Net, { go: () => void; path: string }[]] = ['on', []]
   const isThere = () => net === 'on' || net === 'slow' || net === 'shaky'
-  function take(kind: Got['kind'], id: string, text: string, seq?: number) {
+  /** Of each bill that came while the server took all: the places before it that it did not have. */
+  const early: { seq: number; before: number[] }[] = []
+  const places = new Set<number>()
+  function take(kind: Got['kind'], id: string, text: string, seq: number) {
     const was = got.get(id)
-    if (was && was.text !== text) wrong.push(`${kind} ${id} came with something else: ${text}`)
-    if (was) does('sent again'); else got.set(id, { kind, text, ...(seq && { seq }) })
+    if (was && (was.text !== text || was.seq !== seq)) wrong.push(`${kind} ${id} came with something else: ${seq} ${text}`)
+    if (was) does('sent again'); else { got.set(id, { kind, text, seq }); places.add(seq) }
     return !!was
   }
   function hear(path: string, body: string, query: URLSearchParams): object {
     if (path === '/api/bills') {
-      const [id, isSame] = [query.get('event')!, take('bill', query.get('event')!, body, Number(query.get('seq')))]
+      const { seq: place, event: id = '', clock, ...of } = Object.fromEntries(query)
+      const seq = Number(place)
+      const content = JSON.parse(body) as object
+      if (clock !== thaiTime(Date.now()) || ['seq', 'event', 'clock', ...Object.keys(of)].some((key) => key in content)) wrong.push(`the clock of a bill was ${clock}, or it says twice what goes with it: ${body}`)
+      if (net === 'on' && tick >= calm && !got.has(id)) { does('bill after what was before it'); early.push({ seq, before: Array.from({ length: seq - 1 }, (_, i) => i + 1).filter((its) => !places.has(its)) }) }
+      const isSame = take('bill', id, JSON.stringify({ ...content, ...of, event: id, clock: 'now' }), seq)
       if (kept.has(id)) does('kept bill')
       return kept.has(id) ? { result: 'kept', billId: null, checks: 1 } : { result: isSame ? 'same' : 'recorded', billId: 1, checks: 0 }
     }
-    const its = JSON.parse(body) as { events?: string[]; returns?: string[]; customers?: string[] }
+    const { clock, ...its } = JSON.parse(body) as { clock?: string; events?: string[]; returns?: string[]; customers?: string[] }
+    if (Object.keys(its).length > 1 || clock !== (path === getSendDeviceEventsUrl() || its.customers ? undefined : thaiTime(Date.now()))) wrong.push(`${path} came with ${Object.keys(its)} and the clock ${clock}`)
     return { results: (its.events ?? its.returns ?? its.customers)!.map((text) => {
-      const { eventId, billEventId, key } = JSON.parse(text) as { eventId: string; billEventId: string; key: string }
+      const { eventId, billEventId, key, seq } = JSON.parse(text) as { eventId: string; billEventId: string; key: string; seq: number }
       if (net === 'shaky' && luck.is(0.1)) return its.customers ? 'failed' : 'not_kept'
       if (its.returns && !got.has(billEventId)) return 'no_bill'
-      take(its.returns ? 'return' : its.customers ? 'customer' : path === getSendShiftEventsUrl() ? 'shift' : 'screen', key ?? eventId, text)
+      take(its.returns ? 'return' : its.customers ? 'customer' : path === getSendShiftEventsUrl() ? 'shift' : 'screen', key ?? eventId, text, seq)
       return its.returns && kept.has(billEventId) ? 'kept' : 'ok'
     }) }
   }
   async function serve(url: string, { body, signal }: RequestInit) {
     const [path, query] = url.split('?') as [string, string?]
     const text = body instanceof Blob ? await body.text() : body as string
-    await oneTurn()
+    for (let n = luck.is(0.3) ? luck.int(600) : 0; n >= 0; n--) await oneTurn() // one that began later may come first
     const how = net === 'shaky' && path !== '/api/me' ? luck.one(['on', 'on', 'off', 'lost', 'busy'] as const) : net
     if (signal?.aborted || how === 'off') throw new TypeError('net')
     if (path !== '/api/me' && ![ '/api/bills', getSendShiftEventsUrl(), getSendDeviceEventsUrl(), getSendOfflineReturnsUrl(), getAddCustomersFromTillUrl()].includes(path)) wrong.push(`asked for ${path}`)
@@ -174,7 +198,7 @@ function world(seed: number, nth: number) {
     for (const { bill } of left.sold) await keeper.drop(bill.id) // somebody saw it
     let goes!: () => void
     const isGone = new Promise<'gone'>((go) => { goes = () => go('gone') })
-    return { ...page, ...its, isGone, goes, left, keeper, stops: [keepSending, keepSendingEvents, keepSendingShifts, keepSendingReturns, keepSendingCustomers].map((keep) => { const stop = keep({ opened: page.opened }); running.push(stop); return stop }) }
+    return { ...page, ...its, isGone, goes, left, keeper, holds: left.open ? [left.open.row.id] : [], stops: [keepSending, keepSendingEvents, keepSendingShifts, keepSendingReturns, keepSendingCustomers].map((keep) => { const stop = keep({ opened: page.opened }); running.push(stop); return stop }) }
   }
   function close(tabs = kill?.tabs ?? []) {
     kill = null
@@ -194,7 +218,7 @@ function world(seed: number, nth: number) {
   vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { const its = new AbortController(); fakes.setTimeout(() => its.abort(new DOMException('', 'TimeoutError')), ms); return its.signal })
   localStorage.clear(); secure(chance.is(0.5))
   return { chance, said, done, wrong, does, fail, got, kept, open, idle, pass, answer, oneTurn, secure, isThere, close, now: () => start + tick, held: (of = '') => held.filter(({ path }) => path.startsWith(of)).length,
-    net: (is: Net) => { net = is; if (isThere()) dispatchEvent(new Event('online')) }, sets: (ms: number) => { off = ms }, arm: (tabs: Tab[], left: number) => { kill = { tabs, left } },
+    early, net: (is: Net) => { if (net === 'busy' || net === 'slow' || net === 'shaky') calm = tick + 2 * minute; net = is; if (isThere()) dispatchEvent(new Event('online')) }, sets: (ms: number) => { off = ms }, arm: (tabs: Tab[], left: number) => { kill = { tabs, left } },
     next: () => ++event, isRight: () => { right = said.length } }
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -205,35 +229,51 @@ async function play(seed: number, nth: number, events: number) {
   const tabs = [await w.open(), await w.open()]
   let [model, isExact] = [begin(), false] // isExact: the lots here have to be right, and not only no more than there are
   let view: ShiftView
+  let apart: string[] = [] // bills of pages that were closed, which nobody opened again
   const pressed: (Pressed | undefined)[] = [] // by tab: what was pressed last there, with what the screen showed then
-  async function pull({ sale, clock, bills }: Tab) {
-    const [queue, asked] = [await bills.queue(), (await sale.asking()) as Asked]
+  /** Of each product: how many went and came back, by what is in the bills and the returns that the server has. What it keeps for people counts only when all is asked for. */
+  function there(isAll = false) {
+    const all = ids.map((id): [id: number, out: number, back: number] => [id, 0, 0])
+    for (const [id, { kind, text }] of got) {
+      const { lines = [], billEventId = id } = JSON.parse(text) as { lines?: { picked?: { lot: number; qty: number }[]; lotId: number; qty: number }[]; billEventId?: string }
+      if (isAll || !w.kept.has(billEventId)) for (const { picked, lotId, qty } of lines) if (kind === 'return') all.find(([its]) => its === lotId)![2] += qty; else for (const { lot, qty: of } of picked!) all.find(([its]) => its === lot)![1] += of
+    }
+    return all
+  }
+  /** What the server answers now. It may be kept later. */
+  async function ask(tab: Tab) {
+    const [queue, asked] = [await tab.bills.queue(), (await tab.sale.asking()) as Asked]
     if ('is' in queue) return fail('the queue cannot be read')
-    const isThere = (id: string) => got.has(id) && !w.kept.has(id)
-    const lots = ids.map((id) => ({ id, productId: id, expiresOn: '2099-12-31', sellable: stock - gone(model, id, isThere), quarantined: 0, toDestroy: 0 }))
-    const is = await sale.take({ ...here, epoch: 'a', position: said.length, serverTime: w.now(), products, productCount: ids.length, lots, lotCount: ids.length, shop: file.bill.shop,
+    return { tab, asked, lots: there(), at: w.now(), position: said.length, bills: came('bill'), isSure: !queue.ready.some(({ id }) => got.has(id) && !w.kept.has(id)) }
+  }
+  let asking: Awaited<ReturnType<typeof ask>> | null = null
+  async function pull(tab: Tab, its?: NonNullable<typeof asking>) {
+    const { asked, lots, at, position, bills, isSure } = its ?? (await ask(tab))
+    const is = await tab.sale.take({ ...here, epoch: 'a', position, serverTime: at, products, productCount: ids.length, lots: lots.map(([id, out, back]) => ({ id, productId: id, expiresOn: '2099-12-31', sellable: stock - out, quarantined: back, toDestroy: 0 })), lotCount: ids.length, shop: file.bill.shop,
       settings: { drugBulkPrice: true, drugItemDiscount: true, drugBillDiscount: true, needsShift: null, cashRounding: step, cutoffs: { mode: 'cut', times } } }, asked)
     if (is.is !== 'saved') return fail(`the data to sell with was not kept: ${JSON.stringify(is)}`)
-    clock.hear(w.now())
-    isExact = !queue.ready.some(({ id }) => isThere(id))
+    tab.clock.hear(w.now())
+    if (came('bill') > bills) does('bill came while the server was asked')
+    ;[isExact, asking, model] = [isSure, null, { ...model, setAt: at }]
   }
   /** As the page does it. Gives what it says then. */
-  async function press({ sale, bills, shifts, returns, unlocks, keeper }: Tab, { act: its, view: { mark, seen, expectedSatang = null, netSatang = null } }: Pressed): Promise<string> {
-    const { id, staff: staffId, at } = its
+  async function press(tab: Tab, { act: its, view: { mark, seen, expectedSatang = null, netSatang = null } }: Pressed): Promise<string> {
+    const [{ id, staff: staffId, at }, { sale, bills, shifts, returns, unlocks, keeper }] = [its, tab]
     switch (its.do) {
       case 'sell': {
         const set = await sale.read(here)
         if (set.is !== 'ready') return set.is
         const around = { ...onDay(set, new Date(at + 7 * hour).toISOString().slice(0, 10)), at, person: { id: staffId, seesCost: false, ceiling: 0, sellerPinAt: at }, isShiftOpen: null, staff: [], onDuty: [], posts: [], isOnCredit: false }
         const cart = its.parts.reduce((all, [product, qty]) => addProduct(all, around, product, product, qty).cart, newCart(id, around))
+        ;[tab.holds, tab.cart] = [tab.holds.length ? [...tab.holds, id] : [], cart]
         keeper.keep(here, { cart, names: new Map() })
         while (!keeper.isKept(cart) && !keeper.trouble()) await w.oneTurn()
-        const is = await bills.sell({ set, code: 'A', around, checked: checkCart(cart, around), tendered: 10_000_000, others: its.transfer ? [{ method: 'transfer', channel: 'โอนสมมติ', amount: its.transfer, reference: null }] : [] })
-        if (is.is === 'sold') { for (let n = 0; n < 20; n++) await w.oneTurn(); void keeper.drop(id) } // the page takes a moment to draw it, and only then somebody saw it
+        const is = await bills.sell({ set, code: 'A', around, checked: checkCart(cart, around), tendered, others: its.transfer ? [{ method: 'transfer', channel, amount: its.transfer, reference: null }] : [] })
+        if (is.is === 'sold') { for (let n = 0; n < 20; n++) await w.oneTurn(); [tab.holds, tab.cart] = [[], undefined]; void keeper.drop(id) } // the page takes a moment to draw it, and only then somebody saw it
         return is.is === 'sold' ? `${is.isAgain ? 'again' : 'sold'} ${is.bill.no}` : 'because' in is ? is.because : is.is
       }
       case 'give': {
-        const payments = its.amount ? [{ ...(its.isCash ? { method: 'cash' as const, channel: null } : { method: 'transfer' as const, channel: 'โอนสมมติ' }), amountSatang: its.amount }] : []
+        const payments = its.amount ? [{ ...(its.isCash ? { method: 'cash' as const, channel: null } : { method: 'transfer' as const, channel }), amountSatang: its.amount }] : []
         const lines = its.back.flatMap((qty, i) => (qty ? [{ line: i + 1, lotId: null, qty, condition: 'unchecked' as const }] : []))
         const is = await returns.giveBack({ till: here, id, bill: its.bill, staffId, at, isOpen: () => true, asks: { reason, amountSatang: its.amount, isVoid: its.isVoid, lines, payments } })
         return is.is === 'returned' ? `${is.isAgain ? 'again' : 'returned'} ${is.amountSatang}` : is.because
@@ -265,10 +305,10 @@ async function play(seed: number, nth: number, events: number) {
   /** What somebody does next at this tab. */
   function draw(n: number, event: number): Act {
     const [by, other] = [{ id: chance.id(), staff: tabs[n]!.staff ?? chance.one(staff), at: tabs[n]!.clock.now().at }, chance.int(1000)]
-    if (tabs[n]!.staff === null) return { ...by, do: w.isThere() && chance.is(0.5) ? 'opened' : 'unlock' }
+    if (tabs[n]!.staff === null) return { ...by, at: Date.now(), do: w.isThere() && chance.is(0.5) ? 'opened' : 'unlock' }
     const [{ open, waits: cuts }, seen] = [model, model.open && { uid: model.open.uid, n: model.open.n }]
     if (view.seen.is === 'open' && view.seen.shift.due && view.seen.shift.due.at <= by.at && chance.is(0.3)) return { ...by, do: 'cut' } // as a page that is open at that time
-    if (other < 60) return { ...by, do: 'lock' }
+    if (other < 60) return { ...by, at: Date.now(), do: 'lock' }
     if (other < 110) return { ...by, do: 'customer', name: `ลูกค้าสมมติ ${String(event).padStart(5, '0')}${'กข'[n]}` }
     if (other < 330) {
       const back = [...model.sold].slice(-30).filter(([, { parts, back: its }]) => parts.some(([, qty], i) => qty > its[i]!))
@@ -296,15 +336,28 @@ async function play(seed: number, nth: number, events: number) {
       const [last, { staff: by, clock }] = [pressed[n], tabs[n]!]
       return last && by && chance.is(0.15) ? { ...last, act: { ...last.act, ...(last.act.do === 'give' && { isThere: w.isThere() }), staff: by, at: clock.now().at } as Act } : { act: draw(n, event), view }
     })
-    const [closed, left] = [chance.is(0.15) ? chance.one([[who[0]!], [who[0]!], [0, 1]]) : [], chance.int(90)]
+    // Two people give the same goods back at the same moment. Or both sell while the machine goes off.
+    const [one, { staff: by, clock }] = [all[0]!.act, tabs[1 - who[0]!]!]
+    const isSame = !!by && ((one.do === 'give' && !one.isThere && chance.is(0.4)) || (one.do === 'sell' && chance.is(0.1)))
+    if (isSame) [who[1], all[1]] = [1 - who[0]!, { view, act: { ...one, id: chance.id(), staff: by, at: clock.now().at } }]
+    const [closed, left] = [isSame && one.do === 'sell' ? [0, 1] : chance.is(0.15) ? chance.one([[who[0]!], [who[0]!], [0, 1]]) : [], chance.int(90 * all.length)]
     said.push(`${event} ${new Date(w.now()).toISOString()} ${all.map(({ act: its }, i) => `tab ${who[i]}: ${JSON.stringify({ ...its, at: undefined })}`).join(' and ')}${closed.length ? ` · closed after ${left} turns: ${closed.join(' ')}` : ''}`)
     for (const { act: its } of all) if (its.do === 'sell' && its.isKept) w.kept.add(its.id)
     if (closed.length) w.arm(closed.map((n) => tabs[n]!), left)
     const told = await Promise.all(all.map((its, i) => Promise.race([press(tabs[who[i]!]!, its), tabs[who[i]!]!.isGone])))
     await w.idle(); w.close()
     if (all.length > 1) does('two at once')
+    if (isSame && one.do === 'give') does('the same bill back twice')
     if (closed.length > 1) { does('both closed'); w.secure(chance.is(0.5)) }
-    for (const n of closed) { tabs[n] = await w.open(); await w.idle() }
+    /** Of each that was closed: what was kept and has to be there again. */
+    const held = closed.map((n) => tabs[n]!).map(({ cart, keeper, holds }) => (cart && keeper.isKept(cart) ? [cart.id] : holds))
+    for (const n of closed) {
+      const its = tabs[n] = await w.open()
+      await w.idle()
+      for (const tab of tabs) if (tab !== its && tab.holds.some((id) => its.holds.includes(id))) tab.holds = [] // without HTTPS a page that is opened may take what the other one has open
+    }
+    const lefts = closed.map((n) => tabs[n]!.left)
+    const sold = lefts.flatMap((its) => its.sold.map(({ bill }) => bill))
     // What may be so: one before the other, and without what a tab was closed in. Which it is the till shows.
     const orders = all.length > 1 ? [[0, 1], [1, 0], [0], [1], []] : [[0], []]
     const ways = orders.filter((some) => told.every((its, i) => its === 'gone' || some.includes(i))).map((some) => { const m = copy(model); return { m, may: new Map(some.map((i) => [i, apply(m, all[i]!.act, event)])) } })
@@ -312,73 +365,89 @@ async function play(seed: number, nth: number, events: number) {
     if (!fits.length) fail(`random/S20 the till says ${JSON.stringify(told)}, and not ${ways.map(({ may }) => JSON.stringify([...may.values()])).join(' or ')}`)
     const names = (await Promise.all(all.map(async ({ act: a }) => a.do === 'customer' && (await isHere(a.name)) && a.name))).filter(Boolean)
     const now = await look()
-    const found = fits.find(({ m }) => JSON.stringify(shown(m)) === now && all.every(({ act: a }) => a.do !== 'customer' || m.customers.has(a.name) === names.includes(a.name)))
+    const found = fits.find(({ m }) => sold.every(({ id, no }) => m.sold.get(id)?.no === no) && JSON.stringify(shown(m)) === now && all.every(({ act: a }) => a.do !== 'customer' || m.customers.has(a.name) === names.includes(a.name)))
     if (!found) return fail(`random/S20 the till said ${JSON.stringify(told)} and shows ${now}, and not ${fits.map(({ m }) => JSON.stringify(shown(m))).join(' or ')}`)
     const [before, grew] = [model, found.m.log.length > model.log.length]
     model = found.m
     // Whoever opens the page again has to hear of each bill whether it was sold.
-    const [sold, open] = [closed.flatMap((n) => tabs[n]!.left.sold.map(({ bill }) => bill.id)), closed.flatMap((n) => tabs[n]!.left.open?.row.id ?? [])]
-    if (!sold.every((id) => model.sold.has(id)) || open.some((id) => model.sold.has(id)) || all.some(({ act: a }, i) => told[i] === 'gone' && a.do === 'sell' && !before.sold.has(a.id) && model.sold.has(a.id) !== sold.includes(a.id))) fail(`random/S22 the screen says that ${sold} were sold and ${open} were not`)
+    const [carts, opened] = [await tabs[0]!.opened.db.table<{ id: string; tab: string }>('carts').toArray(), lefts.flatMap((its) => its.open ?? [])]
+    const [waiting, back, isTold] = [carts.flatMap((r) => (r.tab ? [] : [r.id])), opened.map(({ row }) => row.id), (id: string) => sold.some((bill) => bill.id === id)]
+    if ([...waiting, ...back].some((id) => model.sold.has(id)) || opened.some(({ isUnsure }) => isUnsure) || all.some(({ act: a }, i) => told[i] === 'gone' && a.do === 'sell' && !before.sold.has(a.id) && model.sold.has(a.id) !== isTold(a.id))) fail(`random/S22 the screen says that ${sold.map(({ id }) => id)} were sold, and of these that they were not, or that nobody knows: ${JSON.stringify(opened.map(({ row, isUnsure }) => [row.id, isUnsure]))} ${waiting}`)
+    // One that was not sold is open again or waits with the others, and the screen says how many of those there are.
+    for (const some of held) if (some.length && !some.some((id) => model.sold.has(id) || back.includes(id) || waiting.includes(id))) fail(`random/S22 the screen does not say what became of the bill ${some.join(' or ')}, which was not sold`)
+    const others = lefts.reduce((sum, its) => sum + its.others, 0)
+    if (apart.some((id) => !waiting.includes(id)) || waiting.length - apart.length !== others || lefts.some((its) => !its.areWaiting)) fail(`random/S22 ${others} bills wait since now, and the till has ${waiting} after ${apart}`)
+    apart = waiting
+    if (back.length) does('not sold and open again')
+    if (others) does('not sold and waits')
+    for (const { holds } of tabs) if (holds.length && !holds.some((id) => carts.some((r) => r.id === id))) fail(`random/S22 the bill ${holds.join(' or ')} is open and not kept any more`)
     for (const [i, { act: a }] of all.entries()) {
       const its = found.may.get(i) ?? ''
       if (/^(sold|returned|added|cut|saved|kept)/.test(its)) does(a.do === 'give' && a.isVoid ? 'void' : a.do)
       if (its.startsWith('again')) does('pressed again')
-      if (told[i] === 'gone') does(a.do === 'sell' && sold.includes(a.id) ? 'closed before the sale was seen' : `closed ${grew ? 'after' : 'before'} it was kept`)
+      if (its === 'too_many') does('too many back')
+      if (told[i] === 'gone') does(a.do === 'sell' && isTold(a.id) ? 'closed before the sale was seen' : `closed ${grew ? 'after' : 'before'} it was kept`)
       if (!closed.includes(who[i]!) && (a.do === 'lock' || a.do === 'unlock' || a.do === 'opened')) tabs[who[i]!]!.staff = a.do === 'lock' ? null : a.staff
       if ('amount' in a || a.do === 'sell') pressed[who[i]!] = all[i]
     }
     // What was not sold is open again in one page only, and the other one has nothing to press again. The screen says: sell in one tab.
-    for (const n of closed) if (pressed[n]?.act.do === 'sell' && !model.sold.has(pressed[n].act.id) && tabs[n]!.left.open?.row.id !== pressed[n].act.id) pressed[n] = undefined
+    for (const n of [0, 1]) if (pressed[n]?.act.do === 'sell' && !model.sold.has(pressed[n].act.id) && !tabs[n]!.holds.includes(pressed[n].act.id)) pressed[n] = undefined
   }
-  const placed = (isIt: RegExp) => model.log.filter(({ what }) => isIt.test(what)).length
+  const placed = (...these: Got['kind'][]) => model.log.filter(({ kind }) => these.includes(kind)).length
   const came = (...these: Got['kind'][]) => [...got.values()].filter(({ kind }) => these.includes(kind)).length
   async function readAll() {
     const [queue, screen, names, set] = await Promise.all([tabs[0]!.bills.queue(), tabs[0]!.unlocks.unsent(), tabs[0]!.customers.unsent(), tabs[0]!.sale.read(here)])
     return 'is' in queue || 'is' in screen || names === null || set.is !== 'ready' ? fail('the till cannot be read') : { queue, screen, names, set }
   }
-  const left = async () => { const { queue, screen, names } = await readAll(); return [queue.ready.length, view.unsent, screen.waiting, names] }
+  const unsent = async () => { const { queue, screen, names } = await readAll(); return [queue.ready.length, view.unsent, screen.waiting, names] }
   /** Whatever happened: what the server does not have waits here, and it has nothing that nobody sold. */
   async function check() {
     const { queue, screen, names, set } = await readAll()
     const lost = [...model.sold.keys()].filter((id) => !got.has(id) && !queue.ready.some((bill) => bill.id === id))
     if (lost.length) fail(`random/S21 neither the server nor the queue has the bills ${lost}`)
-    const less = [[view.unsent, placed(/^(?!bill|lock|unlock|opened)/) - came('shift', 'return')], [screen.waiting, placed(/^(lock|unlock|opened)/) - came('screen')], [names, model.customers.size - came('customer')]] as const
+    const less = [[view.unsent, placed('shift', 'return') - came('shift', 'return')], [screen.waiting, placed('screen') - came('screen')], [names, model.customers.size - came('customer')]] as const
     if (less.some(([waits, missing]) => waits < missing)) fail(`random/S21 what waits here is less than what the server does not have: ${JSON.stringify(less)}`)
     for (const [id, { kind }] of got) if (kind === 'bill' && !model.sold.has(id)) fail(`random/S22 the server has the bill ${id}, which was not sold`)
     for (const { id, sellable } of set.lots) { const is = stock - gone(model, id); if (sellable > is || (isExact && sellable !== is)) fail(`random/S23 ${sellable} of product ${id} are left, and not ${is}`) }
+    if (queue.stuck.some(({ no, why }) => why !== 'server_error' && (why !== 'kept' || ![...model.sold].some(([id, its]) => its.no === no && w.kept.has(id))))) fail(`random/S21 the till says that people have to look at ${JSON.stringify(queue.stuck)}`)
     if (w.wrong.length) fail(`random/S21 ${w.wrong.join('\n')}`)
-  }
-  /** What came to the server, in the order of this till, as the model puts it. */
-  function order() {
-    let shift: string | null = null
-    return [...got.values()].filter(({ kind }) => kind !== 'customer').map(({ kind, text, seq }) => { const its = JSON.parse(text) as Record<string, string | number | null>; return { kind, its, seq: seq ?? Number(its.seq) } }).toSorted((a, b) => a.seq - b.seq).map(({ kind, its, seq }, i) => {
-      if (seq !== i + 1) fail(`random/S24 the server has place ${seq} of this till, and not ${i + 1}`)
-      if (kind === 'bill') return `bill ${its.no} ${its.total} ${its.seller}`
-      if (kind === 'return') return `return ${its.eventId} ${its.amountSatang} ${its.staffId}`
-      if (kind === 'screen') return `${its.kind} ${its.staffId ?? null}`
-      if (its.kind !== 'open' && its.shiftId !== shift) fail(`random/S24 ${its.kind} in place ${seq} is of another shift`)
-      shift = its.kind === 'cut' ? its.nextShiftId as string : its.kind === 'close' || its.isClosing ? null : its.shiftId as string
-      return its.kind === 'cut' ? 'cut' : `${its.kind} ${its.amountSatang} ${its.staffId}`
-    })
   }
   /** The net is back for good. In the end everything is there, once and in its order. */
   async function finish() {
     said.push('the net is back, and all goes'); w.net('on'); await w.answer()
-    for (let n = 0; n < 300; n++) { await w.pass(minute); await look(); if ((await left()).every((each) => !each)) break }
-    if ((await left()).some(Boolean)) fail(`random/S24 after five hours some still wait: ${await left()}`)
+    for (let n = 0; n < 300; n++) { await w.pass(minute); await look(); if ((await unsent()).every((each) => !each)) break }
+    if ((await unsent()).some(Boolean)) fail(`random/S24 after five hours some still wait: ${await unsent()}`)
     await pull(tabs[0]!); await check()
     if (!isExact) fail('random/S24 the till does not know of all bills that the server has them')
     const [{ queue }, odd] = [await readAll(), [...model.sold].flatMap(([id, { no }]) => (w.kept.has(id) ? [`${no} kept`] : []))]
     if (queue.stuck.map(({ no, why }) => `${no} ${why}`).toSorted().join() !== odd.join()) fail(`random/S21 the till tells of ${JSON.stringify(queue.stuck)}, and people have to look at ${odd}`)
-    // Two things of one moment may be there in either order.
-    const [is, want] = [order(), model.log.map(({ what }) => what)]
+    // All that came, in the order of this till and with all that is in it. Two things of one moment may be there in either order.
+    const [uids, cashes, all] = [[''], [0], [...got.values()].filter(({ kind }) => kind !== 'customer').toSorted((a, b) => a.seq - b.seq)]
+    const uid = (id: string) => (uids.includes(id) ? uids.indexOf(id) : uids.push(id) - 1)
+    const is = all.map((each, i) => {
+      if (each.seq !== i + 1) fail(`random/S24 the server has place ${each.seq} of this till, and not ${i + 1}`)
+      const its = plain(each, uid)
+      // What the server puts in the drawer of each shift, by what came alone.
+      const { kind, payments = [], amountSatang = 0, removedSatang = 0 } = its as { kind?: string; payments?: { method: string; amount?: number; amountSatang?: number }[]; amountSatang?: number; removedSatang?: number }
+      const cash = payments.reduce((sum, { method, amount = 0, amountSatang: back = 0 }) => sum + (method === 'cash' ? amount - back : 0), 0)
+      const last = uids.length - 1
+      cashes[last] = (cashes[last] ?? 0) + cash + (kind === 'cash_in' ? amountSatang : kind === 'cash_out' ? -amountSatang : -removedSatang)
+      return `${each.kind} ${asText(its)}`
+    })
+    const want = model.log.map(({ kind, its }) => `${kind} ${asText(its)}`)
     if (is.length !== want.length) fail(`random/S24 the server has ${is.length} things of this till, and not ${want.length}`)
     for (const [i, { event }] of model.log.entries()) {
-      const [a, b] = [is, want].map((each) => each.filter((_, j) => model.log[j]!.event === event).toSorted().join(' · '))
-      if (a !== b) fail(`random/S24 the server has ${a} about place ${i + 1}, and not ${b}`)
+      const [a, b] = [is, want].map((each) => each.filter((_, j) => model.log[j]!.event === event).toSorted().join('\n'))
+      if (a !== b) fail(`random/S24 the server has about place ${i + 1}\n${a}\nand not\n${b}`)
     }
-    const added = [...got.values()].flatMap(({ kind, text }) => { const { name, staffId } = JSON.parse(text) as { name: string; staffId: number }; return kind === 'customer' ? [`${name} ${staffId}`] : [] })
-    if (added.toSorted().join() !== [...model.customers].map(([name, by]) => `${name} ${by}`).toSorted().join()) fail(`random/S24 the server has the customers ${added}`)
+    const [added, stocks] = [[...got.values()].flatMap((each) => (each.kind === 'customer' ? [asText(plain(each, uid))] : [])).toSorted().join('\n'), ids.map((id) => [id, gone(model, id), cameBack(model, id)])]
+    if (added !== [...model.customers.values()].map(asText).toSorted().join('\n')) fail(`random/S24 the server has the customers ${added}`)
+    if (asText([there(true), cashes]) !== asText([stocks, model.nets])) fail(`random/S24 by what the server has, the goods that went and came back and the cash of each shift are ${asText([there(true), cashes])}, and not ${asText([stocks, model.nets])}`)
+    for (const { seq, before } of w.early) for (const place of before) if (model.log[place - 1]!.kind !== 'bill') fail(`random/S24 the bill in place ${seq} came before what is in place ${place}`)
+    for (const [id, { given, back, isKept }] of model.sold) if (back.some(Boolean)) {
+      const its = await tabs[0]!.returns.look(id, w.now(), { staffId: staff[0]!, salesScope: 'all' })
+      if ('is' in its || its.returns.reduce((sum, each) => sum + each.amountSatang, 0) !== given || its.returns.some((each) => !each.isSent || each.isKept !== isKept)) fail(`random/S21 the till says ${JSON.stringify(its)} of what came back of the bill ${id}, which people ${isKept ? 'have' : 'do not have'} to look at`)
+    }
   }
   // The first set, the series of the numbers and who may unlock it come while there is a server.
   await pull(tabs[0]!)
@@ -393,7 +462,7 @@ async function play(seed: number, nth: number, events: number) {
     const what = chance.int(100)
     if (what < 14) { const to = chance.one(nets); said.push(`${event} the net is ${to}`); does(to); w.net(to) }
     else if (what < 18) { const ms = (chance.int(9) - 4) * minute; said.push(`${event} the clock is off by ${ms}`); does('clock'); w.sets(ms) }
-    else if (what < 24 && w.isThere()) { said.push(`${event} pull`); does('pull'); await pull(chance.one(tabs)) }
+    else if (what < (asking ? 40 : 24) && w.isThere()) { said.push(`${event} pull`); does('pull'); if (asking && tabs.includes(asking.tab)) await pull(asking.tab, asking); else if (chance.is(0.3)) await pull(chance.one(tabs)); else asking = await ask(chance.one(tabs)) }
     else if (w.held() && what < (w.held('/api/bills') > 1 ? 80 : 32)) {
       // The first answer comes, then the data that knows of it, and then the answer that the other tab waited for.
       said.push(`${event} ${w.held()} answers come late`)
