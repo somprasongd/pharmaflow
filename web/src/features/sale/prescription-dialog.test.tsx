@@ -236,7 +236,7 @@ test('POS-07/S126 what is missing is one warning, and filling it in needs no sec
   expect([isSeen, filled, lacks()]).toEqual([true, 0, 1])
 })
 
-test('POS-07/S170 who writes that they do not know leaves it empty, and no name is no prescription', async () => {
+test('POS-07/S190 who writes that they do not know leaves it empty, and no name is no prescription', async () => {
   const { bills } = await open()
   await scan(codeOf(31))
   await fill({ ชื่อผู้สั่งยา: 'ไม่ทราบ', ที่อยู่ผู้ป่วย: ' ไม่รู้ ', เลขใบสั่ง: 'ไม่มี' })

@@ -262,7 +262,7 @@ test('POS-07/S168 whoever leaves with something typed is asked first', async () 
   expect([field('ที่อยู่ผู้ป่วย'), leaves(), sent]).toEqual([null, true, []])
 })
 
-test('POS-07/S170 who writes that they do not know leaves it empty, and a number is never said to be none by itself', async () => {
+test('POS-07/S190 who writes that they do not know leaves it empty, and a number is never said to be none by itself', async () => {
   paper = { ...paper!, state: 'not_arrived', sold: none }
   await edit()
   for (const [label, value] of [['ชื่อผู้สั่งยา', 'ไม่รู้'], ['อายุ (ปี)', 'ไม่ทราบ'], ['ที่อยู่ผู้ป่วย', ' ไม่ทราบ '], ['ที่อยู่หรือ', 'ไม่ทราบเลขที่ ถนนสมมติ'], ['เลขใบสั่ง', 'ไม่มี']] as const) await type(label, value)
