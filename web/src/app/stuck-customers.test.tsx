@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
 import { IDBFactory } from 'fake-indexeddb'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -32,7 +33,7 @@ beforeEach(async () => {
   for (const name of ['ลูกค้าสมมติ 9', 'ลูกค้าสมมติ 8', 'ลูกค้าสมมติ 1']) expect(await store.customers.add(here, rights, { name, phone: '', by: 1, at: Date.now() })).toMatchObject({ is: 'saved' })
   opened.db.close()
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const comes = (check: () => void) => until(async () => { await act(async () => {}); check() })
 const main = () => find('main').textContent
@@ -56,11 +57,49 @@ test('CUS-02/S50 those that the server never takes wait among the work until som
   await comes(() => expect(sent.at(-1)).toMatchObject({ key: sent.find(({ name }) => name.endsWith('9'))!.key, name: 'ลูกค้าสมมติ 2', phone: '0800000002' }))
   await push('ทิ้ง ลูกค้าสมมติ 8')
   await push('ทิ้งรายนี้')
-  await comes(() => expect(main()).toContain('ไม่มีงานค้าง'))
+  await comes(() => expect([main().includes('ไม่มีงานค้าง'), document.activeElement?.closest('main')]).toEqual([true, find('main')]))
 })
 test('CUS-02/S51 whoever may not see customers sees only how many there are', async () => {
   rights = ['sell']
   await mount(<Program />)
   await comes(() => expect(main()).toContain('ลูกค้าที่เพิ่มที่เครื่องนี้ 2 ราย เซิร์ฟเวอร์ไม่รับ'))
   expect([document.body.textContent.includes('ลูกค้าสมมติ'), [...document.querySelectorAll('main button')].map((each) => each.textContent)]).toEqual([false, []])
+})
+const unread = () => { const { getAll } = IDBObjectStore.prototype; vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'newCustomers') throw new DOMException('', 'UnknownError'); return getAll.apply(this, its) }) }
+const changed = async (change: (rows: ReturnType<typeof rowsOf>) => PromiseLike<unknown>) => { const opened = openStore(); await change(rowsOf(opened)); opened.db.close() }
+const rowsOf = ({ db }: ReturnType<typeof openStore>) => db.table<{ name: string; state: string }>('newCustomers')
+test.each([['แก้ ลูกค้าสมมติ 9', 'answers'], ['ทิ้ง ลูกค้าสมมติ 8', 'answers'], ['แก้ ลูกค้าสมมติ 9', 'cannot be read'], ['ทิ้ง ลูกค้าสมมติ 8', 'never answers']])('CUS-02/S57 the right goes while “%s” is open and the store %s: no name and no box is left', async (name, store) => {
+  await mount(<Program />)
+  await push(name)
+  await comes(() => expect(find('[role=dialog]').textContent).toContain('ไม่ทำ'))
+  rights = ['sell']
+  if (store === 'cannot be read') unread()
+  let free = undefined as (() => void) | undefined
+  const holder = openStore()
+  const isHeld = store === 'never answers' && holder.db.transaction('rw', 'newCustomers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
+  await act(async () => { dispatchEvent(new Event('online')); dispatchEvent(new Event('focus')) })
+  await comes(() => expect([document.querySelector('[role=dialog]'), document.body.textContent.includes('ลูกค้าสมมติ'), button('บันทึกแล้วส่งใหม่'), button('ทิ้งรายนี้')]).toEqual([null, false, undefined, undefined]))
+  free?.()
+  await isHeld
+  holder.db.close()
+})
+test('CUS-02/S57 what somebody typed stays when the queue is read again, also when another tab was first, and then it says that nothing was kept', async () => {
+  await mount(<Program />)
+  await push('แก้ ลูกค้าสมมติ 9')
+  await choose(field('ชื่อ'), 'ลูกค้าสมมติ 3')
+  await changed((rows) => rows.filter(({ state }) => state === 'other').delete())
+  await comes(() => expect(main()).toContain('ลูกค้าที่เพิ่มที่เครื่องนี้ 1 ราย'))
+  expect(field('ชื่อ').value).toBe('ลูกค้าสมมติ 3')
+  await changed((rows) => rows.filter(({ state }) => state === 'refused').delete())
+  await comes(() => expect(main()).toContain('ไม่มีงานค้าง'))
+  await push('บันทึกแล้วส่งใหม่')
+  await comes(() => expect(find('[role=dialog]').textContent).toContain('ที่ทำตรงนี้ไม่ได้เก็บ'))
+  expect(field('ชื่อ').value).toBe('ลูกค้าสมมติ 3')
+  await push('ไม่ทำ')
+  await comes(() => expect([document.querySelector('[role=dialog]'), document.activeElement?.closest('main')]).toEqual([null, find('main')]))
+})
+test('CUS-02/S59 nobody can read who waits here: the work says that it is not known, and not that there is none', async () => {
+  unread()
+  await mount(<Program />)
+  await comes(() => expect([main().includes('ไม่ทราบว่ามีลูกค้าที่เพิ่มที่เครื่องนี้และยังไม่ถึงเซิร์ฟเวอร์กี่ราย'), main().includes('ไม่มีงานค้าง')]).toEqual([true, false]))
 })

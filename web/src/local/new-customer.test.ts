@@ -73,6 +73,7 @@ test('CUS-02/S46 a phone that somebody has already is said first, with who that 
 })
 test.each([
   ['', '', ['name']], [' - ', '', ['name']], ['ก'.repeat(201), '', ['name']], ['0800000001', '', ['name']], ['…', '', ['name']], ['ก สมมติ', '08000000', ['phone']], ['ก สมมติ', '0'.repeat(16), ['phone']], ['ก สมมติ', '0800000001 ต่อ 2', ['phone']], ['', '12', ['name', 'phone']],
+  ['ก\u0007 สมมติ', '', ['name']], ['ก\uFFFD สมมติ', '', ['name']], ['ก สมมติ', `080${'-'.repeat(91)}0000001`, ['phone']], ['ก สมมติ', '0800\u0007000001', ['phone']], ['ก สมมติ', `080${'-'.repeat(90)}0000001`, null],
   ['ก'.repeat(200), '-', null], ['ก สมมติ', '๐๘๐-๐๐๐-๐๐๐๑', null],
 ])('CUS-02/S47 %s with the phone %s: wrong is %j', async (name, phone, wrong) => {
   const its = await till()
@@ -186,6 +187,26 @@ test('CUS-02/S52 whoever leaves the shop account sends them first', async () => 
   await sendLast(5_000, openStore({ name: `n${last}` }))
   await its.belongTo(null)
   expect([bodies.length, await its.queue.unsent(), lost()]).toEqual([1, 0, null])
+})
+test.each(['before', 'after'])('CUS-02/S58 this browser becomes another device just %s a customer is written or read: the name neither stays nor goes to the next one', async (when) => {
+  const its = await till()
+  const next = { ...here, shopId: 2 }
+  const { add, getAll } = IDBObjectStore.prototype
+  let moves: Promise<unknown> | undefined
+  // The transaction of the rows is over before the other one may begin.
+  const move = () => { moves ??= openStore({ name: `n${last}` }).db.table('sale').put({ key: 'till', ...next }) }
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, ...row) { if (this.name === 'newCustomers') move(); return add.apply(this, row) })
+  if (when === 'before') await its.belongTo(next)
+  expect([await its.add('ก สมมติ'), await its.rows.count()]).toEqual([{ is: 'refused', because: 'other_till' }, 0])
+  await moves
+  vi.restoreAllMocks()
+  await its.rows.db.table('sale').put({ key: 'till', ...here })
+  expect(await its.add('ข สมมติ')).toEqual(saved)
+  moves = undefined
+  vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...row) { if (this.name === 'newCustomers') move(); return getAll.apply(this, row) })
+  vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(function (this: IDBIndex) { move(); return getAll.call(this.objectStore) as never })
+  expect(await its.queue.toSend()).toEqual([])
+  await moves
 })
 test('CUS-02/S53 who was sent is found until the list of the server has them, never twice, and not for longer than 30 days', async () => {
   const its = await till()

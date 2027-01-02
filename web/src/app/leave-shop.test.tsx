@@ -635,3 +635,11 @@ test('CUS-02/S52 the box to leave the shop account says how many added customers
   await push('รับทราบ')
   expect([document.body.textContent.includes('หายไปก่อนถึง'), localStorage.getItem(lostCustomers)]).toEqual([false, null])
 })
+test('CUS-02/S59 the box to leave the shop account says so when nobody can read how many added customers go', async () => {
+  await addCustomers('ลูกค้าสมมติ ก')
+  const { getAll } = IDBObjectStore.prototype
+  vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'newCustomers') throw new DOMException('', 'UnknownError'); return getAll.apply(this, its) })
+  await open(locked)
+  await push('ออกจากบัญชีร้าน')
+  await boxIs(() => expect(box()).toContain('ไม่ทราบว่ามีลูกค้าที่เพิ่มที่เครื่องนี้และยังไม่ถึงเซิร์ฟเวอร์กี่ราย'))
+})
