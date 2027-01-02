@@ -58,6 +58,15 @@ test('POS-07/S50 what the server found to be wrong is told apart from what nobod
   }
 })
 
+test('BIL-01/S310 a prescription that did not come, or is another one, is told as neither none nor unchecked, with what to do', () => {
+  for (const why of ['prescription_missing', 'prescription_other']) {
+    const [what, next] = wordsOf(why)
+    expect([known.includes(why), isUnchecked(why), what.includes('ใบสั่ง')]).toEqual([true, false, true])
+    expect(next).toMatch(/ขอดูใบสั่งยาตัวจริง.*ให้เภสัชกรผู้มีหน้าที่ดูบิลนี้.*ไม่หายเองแม้ข้อมูลมาทีหลัง.*ปิดพร้อมเหตุผล/)
+    expect(what + next).not.toMatch(/ไม่มีใบสั่ง|ยังไม่ได้ตรวจ|ปลอดภัย/)
+  }
+})
+
 test.each(['new_class_no_right', 'new_class_unproven'])('POS-03/S103 what to do about %s holds whether the product is there or not', (why) => {
   expect(wordsOf(why)[1]).toMatch(/เปิดบิล ดูประเภทที่ระบุ.*ถ้าสินค้านี้อยู่ในรายการสินค้าแล้ว/)
   expect(wordsOf('new_class_unproven')[0]).toContain('PIN')

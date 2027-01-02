@@ -52,6 +52,8 @@ type approved struct {
 	Lines     []approvedLine `json:"lines"`
 	Discount  *Discount      `json:"discount"`
 	Total     *int64         `json:"total"`
+
+	Prescribed *Prescribed `json:"prescribed,omitzero"` // as in the bill, of the lines here. Nil: it had no prescription then, or the device cannot say
 }
 
 type approvedLine struct {
@@ -109,19 +111,22 @@ func areGates(gates []int) bool {
 // read gives what was approved. Not right: some of it cannot be read, or is more than there can be.
 func (a Approval) read() (of approved, isRight bool) {
 	isRight = a.Staff != nil && idOf(a.Event).Valid && areGates(a.Gates) && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && areGates(of.Gates)
+	if p := of.Prescribed; p != nil {
+		isRight = isRight && hex64.MatchString(p.Seal) && areLines(p.Lines) && int(slices.Max(p.Lines)) <= len(of.Lines)
+	}
 	return of, isRight
 }
 
-// tidy writes the approvals of a bill anew with only what an Approval holds, what it says of the gates and of goods in date with only what a Checked and an InDate hold, and of customers only their keys, before
+// tidy writes the approvals of a bill anew with only what an Approval holds, what it says of the gates, of goods in date and of its prescription with only what a Checked, an InDate and a Prescribed hold, and of customers only their keys, before
 // anything of the bill is kept: what somebody answered must never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the
-// content goes, and it has ApprovalUnreadable, GatesUnreadable, InDateUnreadable or CustomerUnreadable. So does that of a ClassProof (tidyProofs).
+// content goes, and it has ApprovalUnreadable, GatesUnreadable, InDateUnreadable, PrescriptionOther or CustomerUnreadable. So does that of a ClassProof (tidyProofs).
 func tidy(body []byte) []byte {
 	var bill map[string]json.RawMessage
 	if json.Unmarshal(body, &bill) != nil || bill == nil {
 		return body
 	}
 	hasProof, customers := false, map[string][]json.RawMessage{}
-	said, checked, inDate, d := []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
+	said, checked, inDate, prescribed, d := []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
 	_, _ = d.Token()
 	for d.More() { // and not over bill, which has only the last of a name
 		var its json.RawMessage
@@ -137,6 +142,9 @@ func tidy(body []byte) []byte {
 		case strings.EqualFold(text, "inDate"):
 			inDate = append(inDate, its)
 			delete(bill, text)
+		case strings.EqualFold(text, "prescribed"):
+			prescribed = append(prescribed, its)
+			delete(bill, text)
 		case strings.EqualFold(text, "customer"):
 			customers["customer"] = append(customers["customer"], its)
 			delete(bill, text)
@@ -148,7 +156,7 @@ func tidy(body []byte) []byte {
 			bill[text], hasProof = tidied, hasProof || isOther
 		}
 	}
-	if len(said)+len(checked)+len(inDate)+len(customers) == 0 && !hasProof {
+	if len(said)+len(checked)+len(inDate)+len(prescribed)+len(customers) == 0 && !hasProof {
 		return body
 	}
 	if len(checked) > 0 {
@@ -158,6 +166,9 @@ func tidy(body []byte) []byte {
 		var its struct{ Lines []json.RawMessage }
 		_ = json.Unmarshal(body, &its) // then it has none, and nothing can be said of them
 		bill["inDate"], _ = json.Marshal(readInDate(inDate, len(its.Lines)))
+	}
+	if len(prescribed) > 0 {
+		bill["prescribed"], _ = json.Marshal(readPrescribed(prescribed))
 	}
 	for name, its := range customers {
 		bill[name], _ = json.Marshal(readCustomer(its))
@@ -258,23 +269,28 @@ func (of approved) holds(gate int, b Bill, products []*catalog.ToPrice) bool {
 		}
 		return reflect.DeepEqual([]any{of.Lines, of.Discount, of.Total}, []any{lines, b.Discount, b.Total})
 	}
+	if of.Prescribed.sealed() != b.Prescribed.sealed() {
+		return false // another prescription than somebody saw, or one that nobody did
+	}
 	type product struct {
 		id  int64
 		new string
+		// Its lines can change places, and then the prescription may be for another product than somebody saw it for.
+		isPrescribed bool
 	}
 	left := map[product]int64{} // of each product, in its base unit
-	for _, l := range of.Lines {
+	for i, l := range of.Lines {
 		its := inBase(l.Qty, l.Factor)
 		if its == nil {
 			return false // an amount that cannot be is none that somebody approved
 		}
-		left[product{l.Product, l.NewProduct}] += int64(*its)
+		left[product{l.Product, l.NewProduct, of.Prescribed.covers(i + 1)}] += int64(*its)
 	}
 	for i, l := range b.Lines {
 		if isPlain(products[i]) {
 			continue
 		}
-		its, one := inBase(l.Qty, l.Factor), product{l.Product, l.NewProduct}
+		its, one := inBase(l.Qty, l.Factor), product{l.Product, l.NewProduct, b.Prescribed.covers(i + 1)}
 		if its == nil || left[one] < int64(*its) {
 			return false
 		}
@@ -311,6 +327,11 @@ func (b Bill) mayBeHandedOver() bool {
 	})
 }
 
+// isOfPharmacist: who sold it may hand over drugs, and the bill says that nobody else did.
+func (b Bill) isOfPharmacist(seller org.Was) bool {
+	return b.Approvals != nil && seller.Standing == org.Worked && seller.May(org.Dispense) && !b.mayBeHandedOver()
+}
+
 // pharmacistsOf gives who had to be on duty for b: whoever approved more than a discount, and who sold when they needed nobody for gate 4. A device with an older program
 // cannot say that somebody else did. Not others, whom the bill does not mean: another reason says so.
 func pharmacistsOf(b Bill, seller org.Was, others []int64) (all []int64) {
@@ -319,7 +340,7 @@ func pharmacistsOf(b Bill, seller org.Was, others []int64) (all []int64) {
 			all = append(all, *a.Staff)
 		}
 	}
-	if b.Approvals != nil && seller.Standing == org.Worked && seller.May(org.Dispense) && !b.mayBeHandedOver() {
+	if b.isOfPharmacist(seller) {
 		all = append(all, *b.Seller)
 	}
 	all = slices.DeleteFunc(all, func(one int64) bool { return slices.Contains(others, one) })

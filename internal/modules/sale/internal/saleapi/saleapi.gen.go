@@ -2128,6 +2128,9 @@ type SettingsInSet struct {
 
 	// ShowPictures False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId
 	ShowPictures bool `json:"showPictures"`
+
+	// TakesPrescriptions True: this server takes the prescription out of what sendBill sends before it keeps the bill. Not there: it may not, and a device must send none, as the name of the patient would stay in the bill
+	TakesPrescriptions bool `json:"takesPrescriptions"`
 }
 
 // Shift Null is not known. Times are by the clock of the device

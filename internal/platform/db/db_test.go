@@ -292,6 +292,7 @@ var (
 			insert into customer.health_access_log (legal_entity_id, customer_id, about, opened_by, opened_at_shop_id, device_id) select 1, customer_id, 'health', 1, 1, device_id from customer.customer_asked where about = 'medicine'`,
 		141: `insert into sale.sale_prescription (shop_id, bill_event_id, device_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, is_late) select 1, event_id, device_id, 1, true, sha256('made up'), '{1}', n, 40, 1, n, n, 'physician', n, n, false from (select * from sale.sale where shop_id = 1 order by id limit 1) s, (values ('made up')) v (n);
 			insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, is_late) select shop_id, bill_event_id, device_id, false, 'x', true from sale.sale_prescription;`,
+		142: `insert into sale.sale_prescription (shop_id, bill_event_id, device_id, is_readable, content_hash, lines, seal_salt, is_late) select shop_id, bill_event_id, device_id, true, 'y', '{1}', repeat('0a', 32), true from sale.sale_prescription where is_readable;`,
 	}
 )
 

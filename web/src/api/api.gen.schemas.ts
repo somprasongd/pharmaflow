@@ -52,6 +52,8 @@ export interface SettingsInSet {
   blocksOverCeiling: boolean;
   /** True: a pharmacist who sells dangerous or specially controlled drugs gives the PIN again after half an hour. Not known: as blocksOverCeiling */
   asksPinAgain: boolean;
+  /** True: this server takes the prescription out of what sendBill sends before it keeps the bill. Not there: it may not, and a device must send none, as the name of the patient would stay in the bill */
+  takesPrescriptions: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
   cutoffs?: CutoffsInSet;

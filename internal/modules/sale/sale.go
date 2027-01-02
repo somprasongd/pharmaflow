@@ -48,6 +48,8 @@ type Bill struct {
 	// Customer is the key of the file of who takes the goods, and BuyerCustomer that of who bought them for somebody else. Nil: the bill does not say. Empty: it could not be read, and is not kept.
 	Customer      *string `json:"customer,omitzero"`
 	BuyerCustomer *string `json:"buyerCustomer,omitzero"`
+	// Prescribed is that the bill was sold with a prescription, which came next to it. Nil: it was not, or the device cannot say.
+	Prescribed *Prescribed `json:"prescribed,omitzero"`
 }
 
 // NewProduct is all that the device says about one (test/scenarios/POS-03.md).
@@ -83,6 +85,12 @@ type ClassProof struct {
 type InDate struct {
 	By    *int64 `json:"by"`
 	Lines []int  `json:"lines"` // from 1
+}
+
+// Prescribed has nothing of whom the prescription is for or from (prescribed.go). Empty: it could not be read, and is not kept.
+type Prescribed struct {
+	Lines []int32 `json:"lines"` // those that it is for, from 1
+	Seal  string  `json:"seal"`  // of all that it says, with a salt that only the prescription has
 }
 
 // Checked is of the gates that need the terminal (gates.go). What the server finds itself counts whatever this says (law.go). Without Lines and Asked it could not be read, and is not kept.
@@ -310,6 +318,12 @@ const (
 	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes
 )
 
+// Of the prescription that the bill says it was sold with (prescribed.go), and of the whole bill. Neither says that there was none. They stay when a prescription comes later.
+const (
+	PrescriptionMissing = "prescription_missing" // the bill says that there was one, and none came with it
+	PrescriptionOther   = "prescription_other"   // one came that cannot be read, is not the one that the bill says, or of which the bill says nothing
+)
+
 // InDateUnreadable: what the bill says of goods that had not expired cannot be read, or names a line that it has not. Nothing of it counts.
 const InDateUnreadable = "in_date_unreadable"
 
@@ -319,7 +333,7 @@ const CustomerUnreadable = "customer_unreadable"
 // What the server found to be wrong when it looked itself (law.go), of a line and as it was when it was sold. The first and the last two are said in place of what
 // nobody looked at below.
 const (
-	NoPrescription   = "no_prescription"   // gate 5: a specially controlled drug, and no bill can have a prescription yet
+	NoPrescription   = "no_prescription"   // gate 5: a specially controlled drug that no prescription is for, or only one that does not say who prescribed
 	TramadolSold     = "tramadol_sold"     // gate 25: whatever has it in it, and no shop can say yet that it sells it
 	OverLimit        = "over_limit"        // gate 26: all such lines together are more than one person may get at once. Of each of them
 	LimitUncountable = "limit_uncountable" // gate 26: there is a limit, and nobody can count the line, as its form, base unit or millilitres are not known or cannot be counted
@@ -331,7 +345,7 @@ const (
 	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
 	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)
 	LimitUnchecked        = "limit_unchecked"        // gate 26: whether it was more than one person may get at once
-	DrugRulesUnchecked    = "drug_rules_unchecked"   // gates 10, 16 to 25 and 27: what a prescription has to say, tramadol and warfarin
+	DrugRulesUnchecked    = "drug_rules_unchecked"   // gates 10, 16 to 25 and 27: whether a pharmacist saw the prescription, tramadol and warfarin
 	GatesUnreadable       = "gates_unreadable"       // what the bill says of the gates that the terminal looked at cannot be read, or names one that it cannot have. Nothing of it counts
 )
 

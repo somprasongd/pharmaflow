@@ -32,8 +32,8 @@ type limited struct {
 }
 
 // ofLaw says what is wrong with the lines as they were sold. Where only later data say so, or the unit or the quantity cannot be right, it says as ofGates
-// does that nobody looked. of: as in ofGates. A line whose product was saved since has none: ProductChanged says so.
-func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]catalog.Contents) (all []ask) {
+// does that nobody looked. of and its paper: as in ofGates. A line whose product was saved since has none: ProductChanged says so.
+func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]catalog.Contents, paper paper) (all []ask) {
 	var ofTablets, coughLiquids, allergyLiquids []limited
 	for i, u := range of {
 		if u == nil {
@@ -41,7 +41,7 @@ func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]cat
 		}
 		l, its, base := b.Lines[i], in[b.Lines[i].Product], inBase(b.Lines[i].Qty, b.Lines[i].Factor)
 		add := func(is bool, why string) { all = addTo(all, is, i+1, why) }
-		add(isClass(*u, "special"), NoPrescription) // no bill can have one yet
+		add(isClass(*u, "special") && !paper.has(5, i+1), NoPrescription)
 		add(its.Has[tramadol] && !its.Since[tramadol], TramadolSold)
 		add(its.Since[tramadol], DrugRulesUnchecked)
 

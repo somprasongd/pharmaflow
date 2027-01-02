@@ -18,6 +18,7 @@ var bySeller = []string{SellerNotUnlocked, SellerPINWrong, SellerInPause, Seller
 
 // proof is what the unlocks of a device say about who sold a bill.
 type proof struct {
+	paper *prescription                                               // what came next to the bill
 	why   string                                                      // one of bySeller, or empty
 	users []int64                                                     // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
 	duty  func(context.Context, db.Reader, []int64) ([]string, error) // see onDuty. Nil: nobody asks, as nothing says from where the bill came

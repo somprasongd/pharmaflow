@@ -705,9 +705,9 @@ where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill);
 
 -- name: AddPrescription :exec
 -- is_new: as in AddReason.
-insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, is_late)
+insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, seal_salt, is_late)
 select sqlc.arg(bill), sqlc.narg(staff), sqlc.narg(lines)::integer[] is not null, sqlc.arg(content_hash), sqlc.narg(lines)::integer[], sqlc.narg(patient_name), sqlc.narg(patient_years), sqlc.narg(patient_months), sqlc.narg(patient_address),
-  sqlc.narg(prescriber_name), sqlc.narg(prescriber_profession), sqlc.narg(prescriber_place), sqlc.narg(prescription_no),
+  sqlc.narg(prescriber_name), sqlc.narg(prescriber_profession), sqlc.narg(prescriber_place), sqlc.narg(prescription_no), sqlc.narg(seal_salt),
   not sqlc.arg(is_new)::boolean and exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))
 on conflict do nothing;
 

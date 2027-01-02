@@ -34,6 +34,7 @@ type added struct {
 	since map[int64]time.Time // for each unit of a new product from when on the server knows it
 	asks  []ask
 	list  []given // those that this bill made, for the owner
+	paper paper   // of the prescription
 	other []int   // the lines, from 0, of a product that is not the drug that the bill says it is
 }
 
