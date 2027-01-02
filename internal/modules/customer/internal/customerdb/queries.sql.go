@@ -736,7 +736,7 @@ const saveDifferent = `-- name: SaveDifferent :many
 insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
 select one.id, one.version, other.id, other.version, coalesce(l.nth, 0) + 1 from customer.customer one join customer.customer other on other.id > one.id
   left join lateral (select max(d.nth) as nth from customer.customer_different d where (d.customer_id, d.other_id, d.version, d.other_version) = (one.id, other.id, one.version, other.version)) l on true
-where one.id = any ($1::bigint[]) and other.id = any ($1::bigint[]) and coalesce(l.nth, 0) % 2 = 0 on conflict do nothing returning id
+where one.id = any ($1::bigint[]) and other.id = any ($1::bigint[]) and coalesce(l.nth, 0) % 2 = 0 order by one.id, other.id on conflict do nothing returning id
 `
 
 // Each of these files with each other one, as they are now. Lock them first. Only what was not said before, or was withdrawn.
@@ -778,7 +778,7 @@ const withdrawDifferent = `-- name: WithdrawDifferent :many
 insert into customer.customer_different (customer_id, version, other_id, other_version, nth)
 select d.customer_id, d.version, d.other_id, d.other_version, d.nth + 1 from customer.customer_different d
   join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
-where d.id = any ($1::bigint[]) and not d.is_withdrawn on conflict do nothing returning customer_id, other_id
+where d.id = any ($1::bigint[]) and not d.is_withdrawn order by d.id on conflict do nothing returning customer_id, other_id
 `
 
 type WithdrawDifferentRow struct {
