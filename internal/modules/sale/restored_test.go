@@ -179,3 +179,23 @@ func TestSentBeforeARestore(t *testing.T) {
 	equal(t, "BIL-01/S71 nothing more", s.rows(t, all), before)
 	equal(t, "BIL-01/S71 what it took", s.lines(t, 1), "1 1:-2 0, 2 2:-1 0")
 }
+
+func TestSellerOfWhatIsNoBillAfterARestore(t *testing.T) {
+	s, with := twice(t, func(shop) {})
+	sent := func(no int, with SoldWith, seller int64) {
+		b := bill(no, pieces(1, 1))
+		b.Seller = &seller
+		s.sendWith(t, with, 1, "none", "A", fmt.Sprint(no), body(b))
+	}
+	sent(1, with, 3) // somebody else has this number now
+	sent(2, with, 4) // nobody yet
+	sent(3, with, 1)
+	sent(4, SoldWith{Epoch: s.set(t, till).Epoch}, 3)
+	s.run(t, "insert into org.staff (organization_id, name) values (1, 'สมมติ คนใหม่'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'owner')")
+	got := []any{}
+	for _, e := range s.page(t, owner, nil).Entries {
+		got = append(got, []any{*e.No, e.SellerId, e.SellerName, e.Kept[0].SellerId, e.Kept[0].SellerName})
+	}
+	line := func(no int, seller string) string { return `["` + bill(no).No + `",` + seller + `,` + seller + `]` }
+	equal(t, "BIL-01/S343", body(got), "["+strings.Join([]string{line(4, `3,"สมมติ หลังกู้"`), line(3, `1,"สมมติ เจ้าของ"`), line(2, "null,null"), line(1, "null,null")}, ",")+"]")
+}

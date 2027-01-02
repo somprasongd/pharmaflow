@@ -193,7 +193,7 @@ function BillList({ scope, asked, rights, mayRefund, isTyping, onWrong, onNoRigh
         <Empty>
           <p className="font-semibold">{isFiltered ? 'ไม่พบบิลที่ตรงกับคำค้นหรือตัวกรอง' : 'ไม่มีบิลในช่วงวันที่ที่กำลังดู'}</p>
           {data?.pages[0]?.from && <p>บิลเก่ากว่าช่วงนี้ให้เลือกวัน</p>}
-          <p>บิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้ {ofScope(scope, ' · คุณเห็นเฉพาะบิลที่ตัวเองขาย', ' · คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย')}</p>
+          <p>บิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้{ofScope(scope, ' · คุณเห็นเฉพาะบิลที่ตัวเองขาย', ' · คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย')}</p>
         </Empty>
       )}
       {!isTyping && !!rows?.length && <DataTable label="รายการบิล" columns={mayRefund ? withCheck : columns} rows={rows} rowKey={({ billId }) => `${billId}`} onSelect={(key) => onOpen(Number(key))} />}
