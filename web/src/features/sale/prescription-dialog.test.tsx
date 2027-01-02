@@ -408,6 +408,9 @@ test('POS-07/S195 the warning of a long number stays at its field until that is 
   const both = ['เลขใบสั่ง', 'ที่อยู่ผู้ป่วย'] as const
   for (const label of both) await codeInto(label, '25690001234', 60)
   await act(async () => field('ที่อยู่หรือที่ทำงานผู้สั่ง')!.focus())
+  await choose(field('ที่อยู่หรือที่ทำงานผู้สั่ง')!, 'Pasted')
+  expect(isWrong(...both, 'ที่อยู่หรือที่ทำงานผู้สั่ง')).toEqual([true, true, false])
+  await choose(field('ที่อยู่หรือที่ทำงานผู้สั่ง')!, '')
   for (const letter of 'Place') await press(letter, { after: 600 })
   expect([...isWrong(...both), ...isWrong('ที่อยู่หรือที่ทำงานผู้สั่ง')]).toEqual([true, true, false])
   await click(document.querySelector<HTMLElement>('[aria-label=เลขใบสั่งตรงกับใบสั่งแล้ว]')!)

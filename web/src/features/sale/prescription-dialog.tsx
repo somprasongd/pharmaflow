@@ -50,6 +50,8 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
   const last = useRef(noKeys)
   const slow = useRef(noKeys)
+  /** The field that got the last key: what is pasted in another one with the mouse did not come from a scanner. */
+  const keyed = useRef<EventTarget>(null)
   /** Fields in which a long number just came, until somebody changes them or says that they are right. */
   const [doubted, setDoubted] = useState<readonly string[]>([])
   /** The field in which the last keys began to come, and how it was then. */
@@ -79,13 +81,14 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
     setTyped((now) => ({ ...now, [of]: to }))
     // The page took a scan out again (use-scans.ts), so the field is as it was before that.
     const back = last.current.text.length > 1 && before.current?.at === document.activeElement && before.current.value === to ? before.current : undefined
-    setDoubted((now) => [...now.filter((each) => each !== of), ...((back ? back.doubted.includes(of) : isLikeCode(slow.current.text)) ? [of] : [])])
+    const isDoubted = back ? back.doubted.includes(of) : keyed.current === document.activeElement && isLikeCode(slow.current.text)
+    setDoubted((now) => [...now.filter((each) => each !== of), ...(isDoubted ? [of] : [])])
     setScanned((now) => [...now.filter((each) => each !== of), ...((back ? back.scanned.includes(of) : hasCode(to) && (now.includes(of) || last.current.text.trim().length >= 6)) ? [of] : [])])
   }
   const field = (of: keyof Typed, label: string, maxLength: number, more: { hint?: string; inputMode?: 'numeric' } = {}) => (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex flex-col gap-2">
       <TextField {...more} label={label} error={wrong[of] ?? (doubted.includes(of) ? 'มีเลขยาวหรือรหัสเพิ่งเข้าช่องนี้ ดูว่าตรงกับใบสั่งก่อนบันทึก' : undefined)} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
-      {!wrong[of] && doubted.includes(of) && <Button size="sm" variant="outline" aria-label={`${label}ตรงกับใบสั่งแล้ว`} onClick={({ currentTarget }) => { currentTarget.parentElement?.querySelector('input')?.focus(); setDoubted((now) => now.filter((each) => each !== of)) }}>ตรงกับใบสั่งแล้ว</Button>}
+      {!wrong[of] && doubted.includes(of) && <Button size="sm" variant="outline" className="self-start" aria-label={`${label}ตรงกับใบสั่งแล้ว`} onClick={({ currentTarget }) => { currentTarget.parentElement?.querySelector('input')?.focus(); setDoubted((now) => now.filter((each) => each !== of)) }}>ตรงกับใบสั่งแล้ว</Button>}
     </div>
   )
 
@@ -116,6 +119,7 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
   }
   function onKeys(event: KeyboardEvent) {
     onKeyDownCapture(event)
+    keyed.current = event.target
     last.current = keysWith(last.current, event.nativeEvent)
     if (last.current.text.length === 1 && event.target instanceof HTMLInputElement) before.current = { at: event.target, value: event.target.value, scanned, doubted }
     // Not an Enter, for a scanner may send two.
