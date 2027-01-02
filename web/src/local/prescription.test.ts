@@ -88,7 +88,7 @@ test('POS-07/S193 it is held to the name when it came or the first one after, an
   expect([ofIn(again), !!named(again, three).prescription, readCart(again).cart]).toEqual([two, true, again])
   expect([JSON.stringify(formOf(later)).includes(one), sent(later)[0]!.includes(one), readCart({ ...later, prescription: { ...later.prescription, of: 7 } }).cart]).toEqual([false, false, null])
 })
-test('POS-07/S191 in whatever order, no approval of drugs is left once a second name took the prescription on, and the first one, the discount and a bill without one are as before', () => {
+test('POS-07/S191 POS-07/S193 in whatever order, no approval of drugs is left once a second name took the prescription on, and the first one, the discount and a bill without one are as before', () => {
   const [one, two, far] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'อีกคนที่ชื่อไกลสมมติ']
   const acts = [...[one, two].map((receiver) => ({ receiver })), ...[one, two, far].map((buyer) => ({ buyer })), { isForAnother: true }, { isForAnother: false }]
   for (const from of [withIt(2, 3), empty]) {
