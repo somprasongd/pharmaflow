@@ -93,7 +93,7 @@ export interface Cart {
   askedOf: Person | 'several' | null
   /** What whoever buys had said of themselves before the bill was for somebody else. It is not checked with, and comes back with them. null: they had said nothing. */
   ownAnswers: Pick<Cart, 'answers' | 'askedOf'> | null
-  /** Of who takes the drug too, and it goes with them. It stays when its drugs go, for those that come in their place. */
+  /** It goes with the answers once the bill is for somebody else, and not when who buys and who takes change places: it says itself whose it is. It stays when its drugs go, for those that come in their place. */
   prescription: PrescriptionOfCart | null
   /** When somebody last changed the bill or an answer. null: not known. */
   changedAt: number | null

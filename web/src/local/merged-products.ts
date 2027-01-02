@@ -58,7 +58,10 @@ export function withMain(cart: Cart, around: Around, mains: Mains): { cart: Cart
     const inDate = before.inDate && { ...before.inDate, items: before.inDate.items.filter((i) => i.productId !== from.productId) }
     return { ...before, inDate, lines, seen: before.seen.flatMap((s) => (s.productId === from.productId ? (mine ? [] : [both]) : s === mine ? [both] : [s])) }
   }, cart) : cart
-  return { cart: next, turned, cleared, tooMany }
+  // Whoever said what the prescription is for saw the one before, so that is said again.
+  const isTurned = (key: number) => turned.some(({ from, into }) => from.key === key || into === key)
+  const prescription = next.prescription && { ...next.prescription, keys: next.prescription.keys.filter((key) => !isTurned(key)) }
+  return { cart: turned.length ? { ...next, prescription } : next, turned, cleared, tooMany }
 }
 
 type Product = ProductOnDay['product']
