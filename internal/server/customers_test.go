@@ -110,6 +110,23 @@ func TestCustomersThroughHTTP(t *testing.T) {
 	say := func(key, version string) string {
 		return `{"customers":[{"key":"` + first + `","version":1},{"key":"` + key + `","version":` + version + `}]}`
 	}
+	// While the two wait, somebody who has one of the two rights and not the other. The table below shows that they did wait.
+	for _, lacks := range []string{"classify-drugs", "view-customers"} {
+		if err := dbtest.Exec(t, d.Owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, '"+lacks+"', false)"); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := ask("a", "GET", "/api/pending", ""); status != 200 || strings.Contains(body, "customer.alike") {
+			t.Errorf("CUS-03/S56 pending work without %s: %d %s", lacks, status, body)
+		}
+		for path, method := range map[string]string{alike: "GET", different: "POST"} {
+			if status, body := ask("a", method, path, say(second, "2")); status != 403 || strings.Contains(body, first) || strings.Contains(body, madeUp[1]) {
+				t.Errorf("CUS-03/S56 %s without %s: %d %s", path, lacks, status, body)
+			}
+		}
+		if err := dbtest.Exec(t, d.Owner, "delete from org.staff_permission"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, one := range []struct {
 		scenario, method, path, body string
 		status                       int
@@ -134,6 +151,9 @@ func TestCustomersThroughHTTP(t *testing.T) {
 				t.Errorf("CUS-03/S56 CUS-03/S60 %s %s: %d %s, want %d", one.method, one.path, status, body, want)
 			}
 		}
+	}
+	if by := dbtest.Rows(t, d.Owner, "select said_by || ' ' || said_at_shop_id || ' ' || device_id from customer.customer_different"); by != "1 1 1" {
+		t.Errorf("CUS-03/S53 who, where and on which device: %q", by)
 	}
 	if _, body := ask("a", "GET", "/api/pending", ""); strings.Contains(body, "customer.alike") {
 		t.Errorf("CUS-03/S60 nothing waits any more: %s", body)
