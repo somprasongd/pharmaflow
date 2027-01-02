@@ -56,11 +56,14 @@ func fieldOf(names []string) *regexp.Regexp {
 			all[i] += fmt.Sprintf(`(?:%c|\\+u00(?:%02x|%02x))`, letter, strings.ToLower(string(letter))[0], strings.ToUpper(string(letter))[0])
 		}
 	}
-	const blanks = `(?:[\x00-\x20]|\\+[bfnrt]|\\+u00(?:[01][0-9a-f]|20))*`
+	const blanks = `(?:[\x00-\x20\x7f-\xa0\x{200b}\x{feff}]|\\+[bfnrt]|\\+u(?:00(?:[0189][0-9a-f]|20|7f|a0)|200b|feff))*`
 	return regexp.MustCompile(`(?i)(?:"|\\+u0022)` + blanks + `(?:` + strings.Join(all, "|") + `)` + blanks + `(?:\\*"|\\+u0022)` + blanks + `:`)
 }
 
-func isBlank(letter rune) bool { return letter <= ' ' }
+// isBlank: a blank, or what nobody sees.
+func isBlank(letter rune) bool {
+	return letter <= ' ' || letter >= 0x7f && letter <= 0xa0 || letter == 0x200b || letter == 0xfeff
+}
 
 // takePrescription gives a body without the prescription, wherever it is in it, and what that says. Nil: there was none. Of a body that is no JSON only what is before it is left, as nobody can tell where it ends.
 func takePrescription(body []byte) (bill []byte, p *prescription) {

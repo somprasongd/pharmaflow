@@ -200,6 +200,7 @@ func isSame(first, body []byte, why string) bool {
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
 func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int64) error {
 	row.Parties, row.HasAllParties = partiesBut(others, row.Body)
+	row.HasAllParties = row.HasAllParties && (row.Why == nil || *row.Why != Cut) // somebody else may be in what was cut off
 	return addKept(ctx, tx, row)
 }
 

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
 // Everybody here is made up, and so is the number.
@@ -269,13 +271,14 @@ func TestThePrescriptionInTheExample(t *testing.T) {
 const keptWhys = "select coalesce(string_agg(why, ' ' order by id), '') from sale.sale_sent where why is not null"
 
 func TestPrescriptionInWhatIsNoJSON(t *testing.T) {
-	s := setup(t)
+	s := withClosers(t)
 	whole := body(bill(1, pieces(1, 1))) // and it goes on after that
 	for range 2 {
 		equal(t, "POS-07/S74 what is left is a whole bill", s.send(t, 1, event(1), "1", whole+`"prescription":`+inPaper+`,"lines":[]}`), keptAnswer)
 	}
 	equal(t, "POS-07/S74 once", s.rows(t, keptWhys), Cut)
 	equal(t, "POS-07/S74 what was before it", s.rows(t, "select convert_from(body, 'UTF8') from sale.sale_sent"), whole)
+	equal(t, "POS-07/S74 whether who closes it was in what was cut off", s.closes(t, 3, s.page(t, of(3), nil).Entries[0].Ref, "เหตุผลสมมติ"), "สมมติ สาม unknown")
 	s.send(t, 1, "x", "2", whole+`"prescription":`+inPaper)
 	equal(t, "POS-07/S74 no event", s.rows(t, keptWhys), Cut+" "+Cut)
 	equal(t, "POS-07/S74 without a prescription", s.send(t, 1, event(3), "3", whole+`"lines":[]}`), keptAnswer)
@@ -302,6 +305,20 @@ func TestPrescriptionWrittenInAnotherWay(t *testing.T) {
 		if p == nil || !reflect.DeepEqual(*p, prescription{}) {
 			t.Errorf("POS-07/S75 %s: %+v, want one that could not be read", one.what, p)
 		}
+	}
+	for _, blank := range []string{"\u007f", "\u0080", "\u0085", "\u009f", "\u00a0", "\u200b", "\ufeff"} {
+		asNumber := fmt.Sprintf(`\u%04x`, []rune(blank)[0])
+		for _, name := range []string{blank + "patientName", "patientName" + blank, asNumber + "patientName", "patientName" + asNumber} {
+			inText, _ := json.Marshal(`{"` + name + `":` + its + `}`)
+			for sent, want := range map[string]string{`{"a":{"` + name + `":` + its + `}}`: `{"a":{}}`, `{"a":` + string(inText) + `}`: `{"a":"{"}`, `{"a":1,"` + name + `":` + its: `{"a":1,`} {
+				if bill, p := takePrescription([]byte(sent)); string(bill) != want || p == nil {
+					t.Errorf("POS-07/S75 %q becomes %q, %+v", sent, bill, p)
+				}
+			}
+		}
+		same := `{"` + blank + `a":"` + asNumber + `salt` + blank + `: 5 g"}`
+		bill, p := takePrescription([]byte(same))
+		equal(t, "POS-07/S75 nothing of a prescription", fmt.Sprintf("%s%v", bill, p == nil), same+"true")
 	}
 	if bill, p := takePrescription([]byte(`{"a":1,"prescription ":` + inPaper + `}`)); string(bill) != `{"a":1}` || p == nil || len(p.Lines) != 2 {
 		t.Errorf("POS-07/S75 a blank after its own name: %s, %+v", bill, p)
@@ -331,7 +348,19 @@ func TestPrescriptionsOfTwoDevices(t *testing.T) {
 	p := madeUp(1, 2)
 	equal(t, "POS-07/S76 another device left no place for it", s.finds(t, SoldWith{}, 1, p.in(special(1, 4), 1), body(p)), "")
 	equal(t, "POS-07/S77 and it came later", s.rows(t, "select concat_ws(' ', is_readable, is_late) from sale.sale_prescription where device_id = 1"), "t t")
+	dir := t.TempDir()
+	done := log.Open(dir)
 	floods(1)
+	done()
+	names, _ := filepath.Glob(filepath.Join(dir, "*"))
+	var written string
+	for _, name := range names {
+		text, _ := os.ReadFile(name) // #nosec G304 -- of this test
+		written += string(text)
+	}
+	if !strings.Contains(written, "a prescription was not kept") || strings.Contains(written, "สมมติ") || strings.Contains(written, paperNo) || strings.Contains(written, saltA) {
+		t.Error("POS-07/S76 the log has ", written)
+	}
 	equal(t, "POS-07/S76 of each device: what could be read, and what not, and too many apart", s.rows(t, `select concat_ws(' ', device_id, count(*) filter (where is_readable), count(*) filter (where not is_readable))
 		from sale.sale_prescription group by device_id order by device_id`), "1 9 2, 2 9 2")
 }
