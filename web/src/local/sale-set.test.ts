@@ -20,8 +20,8 @@ test('OFF-01/S44 OFF-01/S74 what the server sends is read without losing a field
   expect(products.get(3)?.units.map(({ retiredAt, prices }) => [retiredAt, prices[2]?.startsAt])).toEqual([[null, Date.UTC(2099, 0, 1)], [null, undefined], [Date.UTC(2026, 2, 1), undefined]])
 })
 
+const takes = (said: unknown) => readSet(timed({ ...file.set, settings: { ...file.set.settings, takesPrescriptions: said } })).data?.settings.takesPrescriptions === true
 test('POS-07/S73 only a server that says so takes a prescription apart from the bill', () => {
-  const takes = (said: unknown) => readSet(timed({ ...file.set, settings: { ...file.set.settings, takesPrescriptions: said } })).data?.settings.takesPrescriptions === true
   expect([true, false, undefined, null, 'yes', 1].map(takes)).toEqual([true, false, false, false, false, false])
 })
 

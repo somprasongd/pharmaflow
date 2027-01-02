@@ -109,32 +109,32 @@ func TestGate5WithAPrescription(t *testing.T) {
 		is   func(*Bill)
 		want string
 	}{
-		{"S60 both, in another order", madeUp(2, 1), "", nil, ""},
-		{"S60 S61 the bill does not say what the terminal looked at", madeUp(1, 2), "", func(b *Bill) { b.Checked = nil }, rules},
-		{"S60 nothing but who prescribed", none(madeUp(1, 2)), "", nil, ""},
-		{"S60 a veterinarian", change(madeUp(1, 2), func(p *prescription) { p.Profession = new("veterinarian") }), "", nil, ""},
-		{"S61 none", nil, "-", nil, neither},
-		{"S61 for the first line only", madeUp(1), "", nil, "2:drug_rules_unchecked 2:no_prescription"},
-		{"S61 for the soap only", madeUp(3), "", nil, neither},
-		{"S61 nobody prescribed", change(madeUp(1, 2), func(p *prescription) { p.PrescriberName = nil }), "", nil, neither},
-		{"S61 a blank name", change(madeUp(1, 2), func(p *prescription) { p.PrescriberName = new(" ") }), "", nil, neither},
-		{"S61 no profession", change(madeUp(1, 2), func(p *prescription) { p.Profession = nil }), "", nil, neither},
-		{"S62 it did not come", madeUp(1, 2), "-", nil, "0:prescription_missing " + rules},
-		{"S62 it is null", madeUp(1, 2), "null", nil, "0:prescription_missing " + rules},
-		{"S62 S61 and is for one line", madeUp(2), "-", nil, "0:prescription_missing 1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked"},
-		{"S62 of soap alone", madeUp(1), "-", func(b *Bill) { b.Lines, b.Checked.Lines = b.Lines[2:], b.Checked.Lines[2:] }, "0:prescription_missing"},
-		{"S63 another number", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.No = new("RX2") })), nil, both},
-		{"S63 another salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = &saltB })), nil, both},
-		{"S63 no salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = nil })), nil, both},
-		{"S63 what is no salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = new(ofPatient) })), nil, both},
-		{"S63 nobody can read it", madeUp(1, 2), `"x"`, nil, both},
-		{"S63 of another bill", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Seal = madeUp(1, 2).seal(idOf(event(1))) }, both},
-		{"S63 for other lines than the bill says", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Lines = []int32{1} }, "0:prescription_other 1:drug_rules_unchecked 2:drug_rules_unchecked 2:no_prescription"},
-		{"S63 the bill says nothing of it", madeUp(1, 2), "", func(b *Bill) { b.Prescribed = nil }, "0:prescription_other " + neither},
-		{"S63 nobody can read what the bill says", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Lines = []int32{1, 1} }, "0:prescription_other " + neither},
-		{"S64 a line that is not there", madeUp(1, 2, 4), "", nil, both},
-		{"S64 the soap too", madeUp(1, 2, 3), "", nil, ""},
-		{"S65 nobody knows when it was sold", madeUp(1, 2), "-", func(b *Bill) { b.SoldAt = "x" }, "0:prescription_missing"},
+		{"POS-07/S60 both, in another order", madeUp(2, 1), "", nil, ""},
+		{"POS-07/S60 POS-07/S61 the bill does not say what the terminal looked at", madeUp(1, 2), "", func(b *Bill) { b.Checked = nil }, rules},
+		{"POS-07/S60 nothing but who prescribed", none(madeUp(1, 2)), "", nil, ""},
+		{"POS-07/S60 a veterinarian", change(madeUp(1, 2), func(p *prescription) { p.Profession = new("veterinarian") }), "", nil, ""},
+		{"POS-07/S61 none", nil, "-", nil, neither},
+		{"POS-07/S61 for the first line only", madeUp(1), "", nil, "2:drug_rules_unchecked 2:no_prescription"},
+		{"POS-07/S61 for the soap only", madeUp(3), "", nil, neither},
+		{"POS-07/S61 nobody prescribed", change(madeUp(1, 2), func(p *prescription) { p.PrescriberName = nil }), "", nil, neither},
+		{"POS-07/S61 a blank name", change(madeUp(1, 2), func(p *prescription) { p.PrescriberName = new(" ") }), "", nil, neither},
+		{"POS-07/S61 no profession", change(madeUp(1, 2), func(p *prescription) { p.Profession = nil }), "", nil, neither},
+		{"POS-07/S62 it did not come", madeUp(1, 2), "-", nil, "0:prescription_missing " + rules},
+		{"POS-07/S62 it is null", madeUp(1, 2), "null", nil, "0:prescription_missing " + rules},
+		{"POS-07/S62 POS-07/S61 and is for one line", madeUp(2), "-", nil, "0:prescription_missing 1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked"},
+		{"POS-07/S62 of soap alone", madeUp(1), "-", func(b *Bill) { b.Lines, b.Checked.Lines = b.Lines[2:], b.Checked.Lines[2:] }, "0:prescription_missing"},
+		{"POS-07/S63 another number", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.No = new("RX2") })), nil, both},
+		{"POS-07/S63 another salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = &saltB })), nil, both},
+		{"POS-07/S63 no salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = nil })), nil, both},
+		{"POS-07/S63 what is no salt", madeUp(1, 2), body(change(madeUp(1, 2), func(p *prescription) { p.Salt = new(ofPatient) })), nil, both},
+		{"POS-07/S63 nobody can read it", madeUp(1, 2), `"x"`, nil, both},
+		{"POS-07/S63 of another bill", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Seal = madeUp(1, 2).seal(idOf(event(1))) }, both},
+		{"POS-07/S63 for other lines than the bill says", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Lines = []int32{1} }, "0:prescription_other 1:drug_rules_unchecked 2:drug_rules_unchecked 2:no_prescription"},
+		{"POS-07/S63 the bill says nothing of it", madeUp(1, 2), "", func(b *Bill) { b.Prescribed = nil }, "0:prescription_other " + neither},
+		{"POS-07/S63 nobody can read what the bill says", madeUp(1, 2), "", func(b *Bill) { b.Prescribed.Lines = []int32{1, 1} }, "0:prescription_other " + neither},
+		{"POS-07/S64 a line that is not there", madeUp(1, 2, 4), "", nil, both},
+		{"POS-07/S64 the soap too", madeUp(1, 2, 3), "", nil, ""},
+		{"POS-07/S65 nobody knows when it was sold", madeUp(1, 2), "-", func(b *Bill) { b.SoldAt = "x" }, "0:prescription_missing"},
 	} {
 		n++
 		b, came := special(n, 4), one.came
@@ -147,7 +147,7 @@ func TestGate5WithAPrescription(t *testing.T) {
 		if one.is != nil {
 			one.is(&b)
 		}
-		equal(t, "POS-07/"+one.what, s.finds(t, SoldWith{}, n, b, strings.Trim(came, "-")), one.want)
+		equal(t, one.what, s.finds(t, SoldWith{}, n, b, strings.Trim(came, "-")), one.want)
 	}
 	before := SoldWith{Epoch: "made up", SetAt: time.Now().Add(time.Minute).Format(time.RFC3339)} // so every number still means the same
 	equal(t, "POS-07/S65 before a restore, without one", s.finds(t, before, n+1, special(n+1, 4), ""), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
@@ -157,8 +157,10 @@ func TestGate5WithAPrescription(t *testing.T) {
 	unsaid := func(n int) Bill { return with(special(n, 4), looked(6, 7, 8, 25, 26)) }
 	equal(t, "POS-07/S61 nobody is sure of the class", s.finds(t, SoldWith{}, n+4, unsaid(n+4), ""), strings.ReplaceAll(neither, "no_prescription", "prescription_unchecked"))
 	equal(t, "POS-07/S60 and it has one", s.finds(t, SoldWith{}, n+5, madeUp(1, 2).in(unsaid(n+5), n+5), body(madeUp(1, 2))), "")
+	s.run(t, "update catalog.product set needs_pharmacist = false, legal_class = 'dangerous' where id = 1")
+	equal(t, "POS-07/S64 of a dangerous drug", s.finds(t, SoldWith{}, n+6, madeUp(1, 2).in(special(n+6, 4), n+6), body(madeUp(1, 2))), "")
 	equal(t, "POS-07/S66 a bill of before says nothing of it", s.rows(t, fmt.Sprintf("select (content->'prescribed' is null)::text from sale.sale where event_id = '%s'", event(5))), "true")
-	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+5))
+	equal(t, "POS-07/S62 POS-07/S63 every bill is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(n+6))
 	s.tellsNobody(t, "POS-07/S72")
 }
 
@@ -174,16 +176,16 @@ func TestWhoSawThePrescription(t *testing.T) {
 		isWithout    bool // the bill has no prescription
 		want         string
 	}{
-		{"S67 as it was sold", "right", nil, false, ""},
-		{"S68 another one", "right", other, false, "0:approval_other " + rules},
-		{"S68 none", "right", func(of *approved) { of.Seal = "" }, false, "0:approval_other " + rules},
-		{"S68 and the bill has none", "right", other, true, "0:approval_other 1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
-		{"S61 S70 neither has one, and no PIN goes past gate 5", "right", nil, true, "1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
-		{"S70 what is no seal", "right", func(of *approved) { of.Seal = ofPatient }, false, "0:approval_unreadable " + rules},
-		{"S69 a wrong PIN", "wrong", nil, false, "0:approval_pin_wrong"},
-		{"S69 nobody can tell", "unknown", nil, false, "0:approval_pin_unknown"},
-		{"S69 in a pause", "waiting", nil, false, "0:approval_in_pause"},
-		{"S69 it did not come", "", nil, false, "0:approval_missing"},
+		{"POS-07/S67 as it was sold", "right", nil, false, ""},
+		{"POS-07/S68 another one", "right", other, false, "0:approval_other " + rules},
+		{"POS-07/S68 none", "right", func(of *approved) { of.Seal = "" }, false, "0:approval_other " + rules},
+		{"POS-07/S68 and the bill has none", "right", other, true, "0:approval_other 1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
+		{"POS-07/S61 POS-07/S70 neither has one, and no PIN goes past gate 5", "right", nil, true, "1:drug_rules_unchecked 1:no_prescription 2:drug_rules_unchecked 2:no_prescription"},
+		{"POS-07/S70 what is no seal", "right", func(of *approved) { of.Seal = ofPatient }, false, "0:approval_unreadable " + rules},
+		{"POS-07/S69 a wrong PIN", "wrong", nil, false, "0:approval_pin_wrong"},
+		{"POS-07/S69 nobody can tell", "unknown", nil, false, "0:approval_pin_unknown"},
+		{"POS-07/S69 in a pause", "waiting", nil, false, "0:approval_in_pause"},
+		{"POS-07/S69 it did not come", "", nil, false, "0:approval_missing"},
 	} {
 		n, p := i+1, madeUp(1, 2)
 		b, came := special(n, 3), ""
@@ -198,7 +200,7 @@ func TestWhoSawThePrescription(t *testing.T) {
 		if one.result != "" {
 			s.entered(t, n, 4, june, one.result, one.result == "waiting", body(of))
 		}
-		equal(t, "POS-07/"+one.what, s.finds(t, SoldWith{}, n, b, came), one.want)
+		equal(t, one.what, s.finds(t, SoldWith{}, n, b, came), one.want)
 		if one.is == nil && !one.isWithout {
 			_, count, _ := strings.Cut(s.send(t, 1, event(n), fmt.Sprint(n), body(b)), `"checks":`)
 			heard[count] = true
