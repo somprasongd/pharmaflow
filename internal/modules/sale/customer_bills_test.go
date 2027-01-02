@@ -122,8 +122,8 @@ func TestABillAgainAfterAnUpdate(t *testing.T) {
 		n := 10 + i
 		older(n, text)
 		again(fmt.Sprint("CUS-02/S60 another one ", i), n, other, "other")
-		// The last one differs in what no bill can hold, so that is kept beside what was sent alone.
-		equal(t, fmt.Sprint("CUS-02/S60 it is kept apart ", i), strings.Fields(kept(n))[1], []string{"1", "1", "1", "0"}[i])
+		// The last two are the bill that is here already but for what it does not hold, so all of them is kept with what was sent.
+		equal(t, fmt.Sprint("CUS-02/S60 it is kept ", i), kept(n), []string{"1 1 2", "1 1 2", "1 0 2", "1 0 2"}[i])
 		again(fmt.Sprint("CUS-02/S60 and then the same ", i), n, text, "same")
 	}
 	older(20, strings.Replace(text, "{", `{"coupon":1,`, 1))
