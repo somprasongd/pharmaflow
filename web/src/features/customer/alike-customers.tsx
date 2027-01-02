@@ -1,0 +1,150 @@
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import type { AlikeCustomer, AlikeGroup } from '@/api/api.gen.schemas'
+import { getListAlikeCustomersQueryKey, listAlikeCustomers, sayCustomersDiffer } from '@/api/customer'
+import { getListPendingQueryKey } from '@/api/report'
+import { useGone, useTooSoon } from '@/ui/after-press'
+import { inTime, loaded, problemOf, resultOf } from '@/ui/answers'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { useScanGuard } from '@/ui/dialog'
+import { Empty } from '@/ui/empty'
+import { CheckboxField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
+import { UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import { CustomerDialog } from './customer-dialog'
+import { barring } from './find-customers'
+import { bringUp, HowByKeys, MeantPress } from './meant-press'
+import { OnlyTheSame } from './merge-customer'
+
+// Files that may be of one customer (test/scenarios/CUS-03.md, from S61 on). Two tills add the same person twice, and a mother and her child share a phone: only somebody who knows them can say which it is.
+
+/** no: its number in the group, as several files may have one name. */
+type Numbered = AlikeCustomer & { no: number }
+type Said = { kind: 'done' | 'warn' | 'unknown'; title: string; text: string }
+
+const phoneOf = ({ phoneEnd }: AlikeCustomer) => (phoneEnd ? `เบอร์ลงท้าย ${phoneEnd}` : `เบอร์${UNKNOWN}`)
+const whoIs = (one: AlikeCustomer) => `“${one.name}” ${phoneOf(one)}${one.foundAs ? ` (มีแฟ้ม “${one.foundAs}” รวมอยู่)` : ''}`
+/** Another one once a file in it is not as it was: then nothing that was chosen stays. */
+const idOf = ({ by, customers }: AlikeGroup) => JSON.stringify([by, customers.map(({ key, version, foundAs }) => [key, version, foundAs]).toSorted()])
+
+/** Only for who may see customers and is a pharmacist. onBarred: they may not see customers any more. */
+export function AlikeCustomers({ onBarred }: { onBarred: () => void }) {
+  const client = useQueryClient()
+  const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+    queryKey: getListAlikeCustomersQueryKey(),
+    queryFn: ({ pageParam, signal }) => loaded(listAlikeCustomers(pageParam ? { after: pageParam } : {}, { signal: AbortSignal.any([signal, inTime()]) })).catch(barring(onBarred)),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next,
+    retry: false,
+    networkMode: 'always',
+    refetchOnWindowFocus: false, // what somebody looks at would change under the finger
+    gcTime: 0, // names stay no longer than they are looked at
+  })
+  const [answering, setAnswering] = useState<Numbered[]>()
+  const [merging, setMerging] = useState<[AlikeCustomer, AlikeCustomer]>()
+  const [told, setTold] = useState<Said>()
+  const [isRefused, setIsRefused] = useState(false)
+  const place = useRef<HTMLDivElement>(null)
+  const opener = useRef<Element>(null)
+  const keepFocus = useFocusKept(place)
+  if (isRefused || problemOf(error).code === 'pharmacist_only') return <Notice kind="block" title="คุณดูหรือตอบรายการนี้ไม่ได้แล้ว">รายการนี้สำหรับเภสัชกรที่มีเลขใบประกอบ ให้เภสัชกรมาทำต่อ</Notice>
+
+  const groups = data?.pages.flatMap((page) => page.groups)
+  const begin = () => { opener.current = document.activeElement; setTold(undefined) }
+  /** From the first page on, as an answer may move the groups. */
+  const look = () => { void client.invalidateQueries({ queryKey: getListPendingQueryKey() }); void refetch() }
+  const focusAfter = () => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : place.current)
+  function answered(its?: Said) {
+    setAnswering(undefined)
+    if (!its) return
+    opener.current = null // it may go with the group
+    setTold(its)
+    look()
+  }
+  return (
+    <>
+      <p className="text-md">แฟ้มที่ใช้เบอร์หรือชื่อเดียวกัน อาจเป็นคนเดียวกันที่เพิ่มซ้ำ หรือคนละคน เช่น แม่กับลูกที่ใช้เบอร์เดียวกัน โปรแกรมไม่รวมให้เอง</p>
+      <OnlyTheSame />
+      <div ref={place} role="status" tabIndex={-1} className="flex flex-col gap-2 rounded-md">
+        {told && (told.kind === 'done' ? <p className="wrap-anywhere"><span className="font-semibold">{told.title}</span> {told.text}</p> : <Notice quiet kind={told.kind} title={told.title}>{told.text}</Notice>)}
+        <p className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังโหลดค่าตอนนี้…' : 'กำลังโหลด…') : groups && !error && `แสดง ${groups.length} กลุ่ม ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}</p>
+      </div>
+      {error && (
+        <Notice kind={groups ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>
+          {isFetchNextPageError ? 'ยังมีกลุ่มอีก แต่โหลดต่อไม่ได้' : groups ? 'ที่เห็นอาจเป็นค่าเก่า' : 'จึงไม่ทราบว่ามีแฟ้มที่อาจเป็นคนเดียวกันหรือไม่'}
+        </Notice>
+      )}
+      {groups?.length === 0 && !error && !isFetching && <Empty>ไม่มีแฟ้มที่รอดูว่าเป็นคนเดียวกันหรือไม่</Empty>}
+      {groups?.map((group) => <Group key={idOf(group)} group={group} isBusy={isFetching} onDiffer={(all) => { begin(); setAnswering(all) }} onCompare={(...two) => { begin(); setMerging(two) }} />)}
+      {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
+      {answering && <Differ all={answering} focusAfter={focusAfter} onDone={answered} onBarred={onBarred} onRefused={() => setIsRefused(true)} />}
+      {merging && <CustomerDialog id={merging[0].key} name={merging[0].name} mergeWith={merging[1]} isNew={false} mayMerge focusAfter={focusAfter} onChanged={look} onBarred={onBarred} onClose={() => setMerging(undefined)} />}
+    </>
+  )
+}
+
+type GroupProps = { group: AlikeGroup; isBusy: boolean; onDiffer: (all: Numbered[]) => void; onCompare: (one: AlikeCustomer, other: AlikeCustomer) => void }
+
+function Group({ group: { by, phoneEnd, customers, isMore }, isBusy, onDiffer, onCompare }: GroupProps) {
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const all = customers.map((each, i) => ({ ...each, no: i + 1 }))
+  const its = chosen.size ? all.filter(({ key }) => chosen.has(key)) : all
+  const [one, other] = its
+  const title = `${by === 'phone' ? `เบอร์เดียวกัน ลงท้าย ${phoneEnd ?? UNKNOWN}` : 'ชื่อเดียวกัน'} · ${isMore ? 'มากกว่า ' : ''}${customers.length} แฟ้ม`
+  return (
+    <section aria-label={title} {...useScanGuard()} className="flex max-w-4xl flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-card-foreground">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {isMore && <p className="text-sm text-muted-foreground">แสดง {customers.length} แฟ้มแรก ยังมีอีก ตอบหรือรวมชุดนี้แล้วแฟ้มที่เหลือจะขึ้น</p>}
+      <ul className="flex flex-col gap-1">
+        {all.map((each) => (
+          <li key={each.key} className="wrap-anywhere">
+            <CheckboxField label={`${each.no}. ${each.name} · ${phoneOf(each)}`} checked={chosen.has(each.key)} onChange={(is) => setChosen((old) => new Set(is ? [...old, each.key] : [...old].filter((key) => key !== each.key)))}
+              hint={[each.foundAs && `พบจากแฟ้ม “${each.foundAs}” ที่รวมอยู่กับแฟ้มนี้`, each.differentFrom.length > 0 && `ตอบแล้วว่าคนละคนกับแฟ้มที่ ${all.filter(({ key }) => each.differentFrom.includes(key)).map(({ no }) => no).join(', ')}`].filter(Boolean).join(' · ') || undefined} />
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" busy={isBusy} disabledReason={its.length < 2 ? 'เลือกอย่างน้อย 2 แฟ้ม' : undefined} onClick={() => onDiffer(its)}>{chosen.size ? `${its.length} แฟ้มที่เลือกเป็นคนละคน` : `ทั้ง ${its.length} แฟ้ม${isMore ? 'ที่แสดง' : ''}เป็นคนละคน`}</Button>
+        <Button variant="outline" busy={isBusy} disabledReason={its.length === 2 ? undefined : 'เลือก 2 แฟ้มก่อนเทียบ'} onClick={() => { if (one && other) onCompare(one, other) }}>เทียบสองแฟ้ม</Button>
+      </div>
+    </section>
+  )
+}
+
+type DifferProps = { all: Numbered[]; focusAfter: () => HTMLElement | null; /** Nothing: it was never sent. */ onDone: (said?: Said) => void; onBarred: () => void; /** They may not do this any more. */ onRefused: () => void }
+
+/** Nobody can take the answer back yet, so it shows first of whom it is. */
+function Differ({ all, focusAfter, onDone, onBarred, onRefused }: DifferProps) {
+  const [isUnsure, setIsUnsure] = useState(false)
+  const [why, setWhy] = useState<string>()
+  const isGone = useGone()
+  const isTooSoon = useTooSoon(all)
+  const name = isUnsure ? 'กดตอบอีกครั้ง' : 'เป็นคนละคนทุกแฟ้ม'
+
+  async function say() {
+    if (isTooSoon()) return
+    setWhy(undefined)
+    const answer = await sayCustomersDiffer({ customers: all.map(({ key, version }) => ({ key, version })) }, { signal: inTime() }).catch(() => undefined)
+    if (isGone.current) return // what comes next would be for who is there now
+    const { isDone, isUnsure: isLost, problem } = resultOf(answer)
+    if (isDone) return onDone({ kind: 'done', title: 'บันทึกคำตอบแล้ว', text: `เป็นคนละคน: ${all.map(whoIs).join(' · ')} · ถ้าตอบผิด ยังค้นแล้วรวมได้ที่หน้าลูกค้า` })
+    setIsUnsure(isLost)
+    if (isLost) return
+    if (answer?.status === 403) return problem.code === 'pharmacist_only' ? onRefused() : onBarred()
+    if (problem.code === 'changed' || problem.code === 'customer_not_found') return onDone({ kind: 'warn', title: problem.code === 'changed' ? 'มีแฟ้มที่ถูกแก้หรือรวมกับแฟ้มอื่นไปก่อน' : 'ไม่พบแฟ้มใดแฟ้มหนึ่งแล้ว', text: 'ครั้งนี้จึงไม่ได้บันทึกคำตอบของแฟ้มใด ดูค่าใหม่ในรายการ แล้วตอบอีกครั้ง' })
+    setWhy(problem.message)
+  }
+  const close = () => onDone(isUnsure ? { kind: 'unknown', title: 'ไม่ทราบว่าบันทึกคำตอบแล้วหรือยัง', text: 'ดูในรายการว่ากลุ่มนั้นยังรอคำตอบอยู่หรือไม่ ถ้ายังอยู่ ตอบอีกครั้งได้ ได้ผลเดียว' } : undefined)
+  return (
+    <MeantPress isTooSoon={isTooSoon}><ConfirmDialog startAtTop title={`ตอบว่า ${all.length} แฟ้มนี้เป็นคนละคน`} description="แต่ละแฟ้มเป็นคนละคนกับทุกแฟ้มในรายชื่อนี้" confirm={name} cancel={isUnsure ? 'ปิด' : 'ยังไม่ตอบ'} onConfirm={say} onCancel={close} focusAfter={focusAfter}>
+      <ol aria-label="แฟ้มที่กำลังตอบ" className="list-decimal pl-7 wrap-anywhere">{all.map((one) => <li key={one.key} value={one.no}>{whoIs(one)}</li>)}</ol>
+      <p>ตอบแล้วโปรแกรมไม่ถามคู่เหล่านี้อีกจนกว่าชื่อหรือเบอร์จะเปลี่ยน และยังถอนคำตอบไม่ได้ ไม่แน่ใจให้ถามลูกค้าก่อน</p>
+      {/* Seen also when the names take all of a small screen. */}
+      {isUnsure && <div ref={bringUp}><Notice kind="unknown" title="ไม่ทราบว่าบันทึกแล้วหรือยัง">กดอีกครั้งได้ ได้ผลเดียว หรือปิดแล้วดูในรายการ</Notice></div>}
+      {why && <div ref={bringUp}><Notice kind="block" title="ยังไม่ได้บันทึก">{why}</Notice></div>}
+      <HowByKeys name={name} />
+    </ConfirmDialog></MeantPress>
+  )
+}
