@@ -26,8 +26,7 @@ var (
 	errHasField = problem.New(problem.Conflict, "prescription_has_it", "ใบสั่งยาที่มากับบิลมีช่องที่คุณเติมอยู่แล้ว เปลี่ยนไม่ได้ จึงยังไม่ได้บันทึก โหลดใหม่แล้วเติมเฉพาะช่องที่ขาด")
 )
 
-// paperFields are what can be filled in.
-type paperFields = saleapi.PrescriptionFields
+type paperFields = saleapi.PrescriptionFields // what can be filled in
 
 func (p prescription) fields() paperFields {
 	return paperFields{PatientName: p.PatientName, PatientYears: p.PatientYears, PatientMonths: p.PatientMonths, PatientAddress: p.PatientAddress, PrescriberName: p.PrescriberName, PrescriberProfession: p.Profession, PrescriberPlace: p.Place, PrescriptionNo: p.No}
@@ -124,7 +123,7 @@ func (s *Service) fillPaper(ctx context.Context, who db.Actor, bill int64, saw i
 			return err
 		}
 		n, isSame := len(its.fills), reflect.DeepEqual(f, its.last())
-		if isSame && (int(saw) == n || int(saw) == n-1 && its.fills[n-1].CreatedBy == who.Staff) { // nothing new, or the same request again
+		if isSame && (int(saw) == n || n > 0 && int(saw) == n-1 && its.fills[n-1].CreatedBy == who.Staff) { // nothing new, or the same request again
 			return nil
 		} else if int(saw) != n {
 			return errFilled

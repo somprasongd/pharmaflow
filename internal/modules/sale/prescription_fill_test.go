@@ -64,6 +64,7 @@ func TestFillingInAPrescription(t *testing.T) {
 		{"POS-07/S154 no number, and a number", till, 1, 0, paperFields{PrescriptionNo: new("1"), HasNoNumber: true}, "invalid fields.hasNoNumber"},
 		{"POS-07/S156 nothing", till, 1, 0, paperFields{PatientName: new(" - ")}, "kept <nil>"},
 		{"POS-07/S150 no prescription", till, 2, 0, good, "not_found"},
+		{"POS-07/S155 fewer fills than none", till, 1, -1, paperFields{}, "prescription_filled"},
 		{"POS-07/S155 a fill that is not there", till, 1, 1, good, "prescription_filled"},
 		{"POS-07/S150", till, 1, 0, good, "kept <nil>"},
 		{"POS-07/S155 the same request again", till, 1, 0, good, "kept <nil>"},
