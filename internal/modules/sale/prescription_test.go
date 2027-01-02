@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -331,6 +331,7 @@ func TestPrescriptionWrittenInAnotherWay(t *testing.T) {
 }
 
 func TestPrescriptionsOfTwoDevices(t *testing.T) {
+	dbtest.Alone(t, "it reads the log")
 	s := setup(t)
 	s.run(t, ofSpecial+has("ING-90004"))
 	floods := func(device int) {
@@ -352,14 +353,15 @@ func TestPrescriptionsOfTwoDevices(t *testing.T) {
 	done := log.Open(dir)
 	floods(1)
 	done()
-	names, _ := filepath.Glob(filepath.Join(dir, "*"))
 	var written string
+	files := os.DirFS(dir)
+	names, err := fs.Glob(files, "*")
 	for _, name := range names {
-		text, _ := os.ReadFile(name) // #nosec G304 -- of this test
-		written += string(text)
+		text, wrong := fs.ReadFile(files, name)
+		written, err = written+string(text), errors.Join(err, wrong)
 	}
-	if !strings.Contains(written, "a prescription was not kept") || strings.Contains(written, "สมมติ") || strings.Contains(written, paperNo) || strings.Contains(written, saltA) {
-		t.Error("POS-07/S76 the log has ", written)
+	if err != nil || !strings.Contains(written, "a prescription was not kept") || strings.Contains(written, "สมมติ") || strings.Contains(written, paperNo) || strings.Contains(written, saltA) {
+		t.Error("POS-07/S76 the log has ", written, err)
 	}
 	equal(t, "POS-07/S76 of each device: what could be read, and what not, and too many apart", s.rows(t, `select concat_ws(' ', device_id, count(*) filter (where is_readable), count(*) filter (where not is_readable))
 		from sale.sale_prescription group by device_id order by device_id`), "1 9 2, 2 9 2")
