@@ -339,6 +339,52 @@ func (q *Queries) AddPayment(ctx context.Context, arg AddPaymentParams) error {
 	return err
 }
 
+const addPrescription = `-- name: AddPrescription :exec
+insert into sale.sale_prescription (bill_event_id, staff_id, is_readable, content_hash, lines, patient_name, patient_years, patient_months, patient_address, prescriber_name, prescriber_profession, prescriber_place, prescription_no, is_late)
+select $1, $2, $3::integer[] is not null, $4, $3::integer[], $5, $6, $7, $8,
+  $9, $10, $11, $12,
+  not $13::boolean and exists (select from sale.sale s where s.shop_id = $14::bigint and s.event_id = $1)
+on conflict do nothing
+`
+
+type AddPrescriptionParams struct {
+	Bill                 pgtype.UUID
+	Staff                *int64
+	Lines                []int32
+	ContentHash          []byte
+	PatientName          *string
+	PatientYears         *int32
+	PatientMonths        *int32
+	PatientAddress       *string
+	PrescriberName       *string
+	PrescriberProfession *string
+	PrescriberPlace      *string
+	PrescriptionNo       *string
+	IsNew                bool
+	Shop                 int64
+}
+
+// is_new: as in AddReason.
+func (q *Queries) AddPrescription(ctx context.Context, arg AddPrescriptionParams) error {
+	_, err := q.db.Exec(ctx, addPrescription,
+		arg.Bill,
+		arg.Staff,
+		arg.Lines,
+		arg.ContentHash,
+		arg.PatientName,
+		arg.PatientYears,
+		arg.PatientMonths,
+		arg.PatientAddress,
+		arg.PrescriberName,
+		arg.PrescriberProfession,
+		arg.PrescriberPlace,
+		arg.PrescriptionNo,
+		arg.IsNew,
+		arg.Shop,
+	)
+	return err
+}
+
 const addPriced = `-- name: AddPriced :exec
 insert into sale.sale_priced (sale_id, line_id, total, discount) select $1::bigint, nullif(($2::bigint[])[i], 0), ($3::bigint[])[i],
   case when $4::boolean and ($2::bigint[])[i] <> 0 then ($5::bigint[])[i] end from generate_subscripts($2::bigint[], 1) i
@@ -1887,6 +1933,31 @@ func (q *Queries) HeardOfShifts(ctx context.Context, shop int64) ([]HeardOfShift
 		return nil, err
 	}
 	return items, nil
+}
+
+const isFullOfPrescriptions = `-- name: IsFullOfPrescriptions :one
+select (count(*) >= $1::integer and not coalesce(bool_or(p.content_hash = $2), false))::boolean from sale.sale_prescription p
+where p.shop_id = $3::bigint and p.bill_event_id = $4
+`
+
+type IsFullOfPrescriptionsParams struct {
+	Most        int32
+	ContentHash []byte
+	Shop        int64
+	Bill        pgtype.UUID
+}
+
+// Nobody can fill the disk with those of one bill. Not when this one is there.
+func (q *Queries) IsFullOfPrescriptions(ctx context.Context, arg IsFullOfPrescriptionsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isFullOfPrescriptions,
+		arg.Most,
+		arg.ContentHash,
+		arg.Shop,
+		arg.Bill,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const isNumberGood = `-- name: IsNumberGood :one
