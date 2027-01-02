@@ -19,6 +19,8 @@ interface ParkedDialogProps {
   products: SaleSet['products']
   totalOf: Sale['totalOf']
   staffName: (id: number) => string
+  /** Whoever is here may read a name that is of a file. */
+  seesCustomers: boolean
   /** null: it is on the screen now. */
   onBack: (id: string) => Promise<NotMoved | 'busy' | null>
   /** Something is on the screen, and is put aside when another one comes back. */
@@ -32,7 +34,7 @@ interface ParkedDialogProps {
 /** After one is thrown away the next one comes up to its place, so for a moment nothing there can be pressed: somebody may press twice. */
 const pause = () => new Promise<null>((done) => { setTimeout(() => done(null), 600) })
 /** The bills that wait, the last one first: one press brings one back, and two throw one away (test/scenarios/POS-08.md). */
-export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack, isOpen, children, focusAfter, onClose }: ParkedDialogProps) {
+export function ParkedDialog({ bills, rows, products, totalOf, staffName, seesCustomers, onBack, isOpen, children, focusAfter, onClose }: ParkedDialogProps) {
   const [asked, setAsked] = useState<string>()
   const [isBusy, setBusy] = useState(false)
   const [why, setWhy] = useState<{ title: string; text: string }>()
@@ -62,7 +64,7 @@ export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack
           <ul aria-label="บิลที่พักไว้" className="flex flex-col empty:hidden">
             {rows?.map((row) => {
               const { open, missing } = readKept(row, products)
-              const [name, by, isAsked] = [bills.nameOfWaiting(row) ?? 'ไม่มีชื่อ', row.waits?.by ?? null, asked === row.id]
+              const [name, by, isAsked] = [bills.nameOfWaiting(row, seesCustomers) ?? 'ไม่มีชื่อ', row.waits?.by ?? null, asked === row.id]
               return (
                 <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-3">
                   <div className="min-w-40 flex-1">

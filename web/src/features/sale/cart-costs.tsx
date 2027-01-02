@@ -57,7 +57,7 @@ function CostsDialog({ sale, ask, focusAfter, onClose }: Omit<CostsProps, 'isPay
   return (
     <ConfirmDialog title="ทุนและกำไรของบิลนี้" description="เห็นเฉพาะคนที่มีสิทธิ์ · ไม่เก็บในเครื่องนี้" cancel="กลับไปขายต่อ" startAtTop focusAfter={focusAfter} onConfirm={onClose} onCancel={onClose}>
       {/* On top of the lines, wherever somebody is in a long bill. */}
-      <div className="sticky top-0 empty:hidden"><ToldSince sale={sale} /></div>
+      <div className="sticky -top-4 z-10 flex flex-col gap-2 empty:hidden"><ToldSince sale={sale} /></div>
       {error && <Notice kind="unknown" title="ดูทุนไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={(event) => { stay(event.currentTarget); void refetch() }}>ลองใหม่</Button>}>{error.message} · ทุนดูได้เฉพาะตอนต่อเซิร์ฟเวอร์ได้ ขายต่อได้ตามปกติ</Notice>}
       {!all && !error && <p role="status">กำลังโหลด…</p>}
       {all && <>

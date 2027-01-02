@@ -9,7 +9,7 @@ import type { billStore } from '@/local/bill-store'
 import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
-import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { navigate } from './location'
 import { Program } from './program'
 import { askCosts, hasPost, sellerOf } from './selling'
@@ -186,6 +186,25 @@ test('POS-02/S181 POS-02/S183 more lots than one request takes are asked for in 
   replies['/api/lot-costs?ids=51'] = { status: 403, body: { code: 'forbidden', message: 'สมมติ' } }
   await expect(ask()).rejects.toThrow('สมมติ')
 })
+test('POS-04/S2 POS-04/S18 POS-04/S19 only who may see customers finds them here and at the server, and a right that goes takes those found with it', async () => {
+  history.replaceState(null, '', '/sale')
+  const found = { key: '00000000-0000-4000-8000-000000000001', name: 'ลูกค้าสมมติ', phoneEnd: '0001' }
+  replies['/api/customers/search'] = { status: 200, body: { customers: [found], isMore: false } }
+  await mount(<Program />)
+  await ready()
+  await press('F8')
+  expect([dialog(), button('ลูกค้า')]).toEqual(['', undefined])
+  await says(is(me({ rights: ['sell', 'view-customers'] })))
+  await shows(() => expect(button('ลูกค้า')).toBeTruthy())
+  await press('F8')
+  await choose(find<HTMLInputElement>('[role=dialog] input'), 'สมมติ')
+  await pass(300)
+  await shows(() => expect(dialog()).toContain('พบ 1 ราย'))
+  await says(is(me()))
+  await shows(() => expect(dialog()).toBe(''))
+  expect(text()).not.toContain(found.name)
+})
+
 test('PAY-01/S16 the right to sell goes during a sale: the page says that a bill is left, and it is all there when the right is back', async () => {
   await selling()
   await scan(code)
