@@ -886,6 +886,13 @@ test('POS-07/S105 a tab that still holds a bill that another one had sent does n
   expect(await page.bills.isNext(held)).toBe(true)
   await open(page.name).bills.mark(here, uuid(1), 'sent', noon, { epoch: 'a' })
   expect([await page.bills.isNext(held), await page.bills.mark(held, uuid(1), 'stuck', noon, { why: 'server_error', epoch: 'a' }), (await row()).state]).toEqual([false, { is: 'marked' }, 'sent'])
+  for (const why of ['kept', 'other'] as const) { // the server has it, and a person has to look at it there
+    await page.db.table('bills').put(held)
+    await open(page.name).bills.mark(here, uuid(1), 'stuck', noon, { why, epoch: 'a' })
+    await page.bills.mark(held, uuid(1), 'stuck', noon, { why: 'server_error', epoch: 'a' })
+    const now = await row()
+    expect([now.state, now.why, now.prescription, (await page.bills.queue()) as unknown], why).toMatchObject(['stuck', why, undefined, { waiting: 0, unsent: 0 }])
+  }
   const { prescription: _, ...without } = held
   await page.db.table('bills').put(without)
   expect([await page.bills.isNext(held), await page.bills.isNext(without)], 'it went with the data of the device, which signed in again').toEqual([false, true])
