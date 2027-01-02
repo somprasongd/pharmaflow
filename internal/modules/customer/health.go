@@ -155,7 +155,7 @@ func (h *Health) readAllergies(ctx context.Context, q *customerdb.Queries, files
 	return err
 }
 
-// allergyOf is yes as long as something on a list has not ended, or somebody said yes without a list and a pharmacist did not confirm a later no. It is none only
+// allergyOf is yes as long as something on a list has not ended, or somebody said yes without a list and no answer endsIt. It is none only
 // when the last answer is, of all files together. When a pharmacist ended all that the last one was about, somebody has to ask again.
 func allergyOf(all []answered, rows []customerdb.ListAllergiesRow) Answer {
 	isLeft, counts := false, map[int64]bool{} // for each answer with a list: whether something of it still counts
@@ -167,7 +167,7 @@ func allergyOf(all []answered, rows []customerdb.ListAllergiesRow) Answer {
 	}
 	yes := slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
 		isOn, hasList := counts[a.ID]
-		return !a.IsYes || hasList && !isOn || !hasList && slices.ContainsFunc(all, func(b answered) bool { return !b.IsYes && b.IsConfirmed && isLater(b, a) })
+		return !a.IsYes || hasList && !isOn || !hasList && slices.ContainsFunc(all, func(b answered) bool { return endsIt(b, a) })
 	})
 	switch {
 	case isLeft || len(yes) > 0:
@@ -209,23 +209,28 @@ func (h *Health) readHealth(ctx context.Context, q *customerdb.Queries, files []
 func medicinesOf(all []answered) []answered {
 	return slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
 		return slices.ContainsFunc(all, func(b answered) bool {
-			return byTime(b, a) > 0 && (b.CustomerID == a.CustomerID || isSinceMerge(b, a))
+			return byTime(b, a) > 0 && isOfSame(b, a)
 		})
 	})
 }
 
-// conditionOf starts from the last answer of each file before the merge, and adds every later one. Of those only a later one that says the opposite takes one
-// away, and only when it was asked after the merge and a pharmacist confirmed it. A file that is alone has its last answer.
+// conditionOf starts from the last answer of each file before the merge, and adds every later one, until one of those endsIt. A file that is alone has its last answer.
 func conditionOf(all []answered) Answer {
 	return answerOf(slices.DeleteFunc(slices.Clone(all), func(a answered) bool {
 		return slices.ContainsFunc(all, func(b answered) bool {
 			return b.CustomerID == a.CustomerID && byTime(b, a) > 0 && !isSinceMerge(b, b) ||
-				b.IsYes != a.IsYes && b.IsConfirmed && isLater(b, a) && isSinceMerge(b, a)
+				endsIt(b, a)
 		})
 	}))
 }
 
-func isLater(b, a answered) bool { return b.AskedAt.Time.After(a.AskedAt.Time) }
+// endsIt: b says the opposite of a, later, and a pharmacist confirmed it. What one file said before the merge ends nothing of another.
+func endsIt(b, a answered) bool {
+	return b.IsYes != a.IsYes && b.IsConfirmed && b.AskedAt.Time.After(a.AskedAt.Time) && isOfSame(b, a)
+}
+
+// isOfSame: whoever answered b did so for the file of a too.
+func isOfSame(b, a answered) bool { return b.CustomerID == a.CustomerID || isSinceMerge(b, a) }
 
 // isSinceMerge: b was asked when the files of both already counted as one. Never of a file that is alone.
 func isSinceMerge(b, a answered) bool {

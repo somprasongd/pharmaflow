@@ -5793,6 +5793,131 @@ export interface Customer {
   merged?: MergedCustomer[];
 }
 
+/**
+ * health: the conditions, and what the customer takes
+ */
+export type HealthAbout = typeof HealthAbout[keyof typeof HealthAbout];
+
+
+export const HealthAbout = {
+  AboutAllergies: 'allergies',
+  AboutHealth: 'health',
+  AboutBoth: 'both',
+} as const;
+
+/**
+ * Everything else of this part is null unless it is usable. That does not say that there is nothing
+ */
+export type HealthUse = typeof HealthUse[keyof typeof HealthUse];
+
+
+export const HealthUse = {
+  HealthUsable: 'usable',
+  HealthNoRight: 'no_right',
+  HealthNoConsent: 'no_consent',
+} as const;
+
+/**
+ * none: somebody asked, and there is none. It never says that a drug is safe
+ */
+export type HealthIs = typeof HealthIs[keyof typeof HealthIs];
+
+
+export const HealthIs = {
+  HealthNotAsked: 'not_asked',
+  HealthNone: 'none',
+  HealthYes: 'yes',
+} as const;
+
+export interface HealthSaid {
+  /** When the customer was asked */
+  at: string;
+  /**
+     * The name of who wrote it down. Null: not known
+     * @nullable
+     */
+  staffName: string | null;
+  /** The shop where that was */
+  shopId: number;
+  /** true: by a pharmacist */
+  isConfirmed: boolean;
+}
+
+export interface HealthAnswer {
+  is: HealthIs;
+  /** The last time that somebody said this. Null: nobody was asked, or it came from another program */
+  said: HealthSaid | null;
+  /** true: it is yes, but the last time that anybody was asked, the answer was no. Say so */
+  isConflict: boolean;
+}
+
+export interface HealthIngredient {
+  /** Of the register of ingredients */
+  code: string;
+  /** In English */
+  name: string;
+}
+
+/**
+ * At least one of ingredient, group and text is there
+ */
+export interface HealthDrug {
+  /** Null: nobody matched it with one */
+  ingredient: HealthIngredient | null;
+  /**
+     * The code of a topic of the central data, for an allergy to a group of drugs
+     * @nullable
+     */
+  group: string | null;
+  /**
+     * As it was said
+     * @nullable
+     */
+  text: string | null;
+  /** Null: it came from another program */
+  said: HealthSaid | null;
+}
+
+export interface CustomerAllergies {
+  use: HealthUse;
+  answer: HealthAnswer | null;
+  /**
+     * Those that no pharmacist ended. Empty while answer is yes: nobody wrote down which
+     * @nullable
+     */
+  drugs: HealthDrug[] | null;
+}
+
+export interface HealthCondition {
+  /** The code of a topic of the central data */
+  topic: string;
+  answer: HealthAnswer;
+}
+
+export interface CustomerConditions {
+  use: HealthUse;
+  /**
+     * Nobody asked about one that is not here. Say so
+     * @nullable
+     */
+  conditions: HealthCondition[] | null;
+  /** Whether the customer takes something */
+  medicine: HealthAnswer | null;
+  /**
+     * Empty while medicine is yes: nobody wrote down which
+     * @nullable
+     */
+  medicines: HealthDrug[] | null;
+}
+
+/**
+ * Not there: it was not asked for
+ */
+export interface CustomerHealth {
+  allergies?: CustomerAllergies;
+  health?: CustomerConditions;
+}
+
 export interface CustomerNotChanged {
   /** As in Problem */
   code: string;
@@ -6586,6 +6711,11 @@ export type ListCustomerBillsParams = {
    * @maxLength 60
    */
   page?: string;
+};
+
+export type OpenCustomerHealthParams = {
+  /** Ask for no more than what is shown */
+  about: HealthAbout;
 };
 
 export type ListBackorderEndsParams = {
