@@ -634,7 +634,7 @@ test('POS-04/S55 after all of these in any order “มี” brings back only w
   expect(wrong).toEqual([])
   expect(same).toEqual(expect.arrayContaining([none, `${none} > one name`, `one name > ${none}`, `for another > ${none} > for themselves`]))
   expect(all.length).toBeGreaterThan(150)
-}, 60_000)
+}, 240_000) // all of them take 5 s here, and took more than 60 s once on a busy machine of GitHub
 
 test.each([['slow', 60, true], ['without Enter', 5, false]])('POS-05/S26 a scanner that is %s leaves no answer and changes none, and the field says so', async (_, after, hasEnter) => {
   const bills = openBills()

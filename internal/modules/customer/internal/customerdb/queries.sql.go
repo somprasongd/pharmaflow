@@ -179,6 +179,62 @@ func (q *Queries) FindCustomers(ctx context.Context, arg FindCustomersParams) ([
 	return items, nil
 }
 
+const listAlike = `-- name: ListAlike :many
+with file as (select c.id, coalesce(m.into_id, c.id) as main_id, c.phone, c.name_key from customer.customer c left join customer.customer_merge m on m.customer_id = c.id and m.undone_at is null),
+has as (select f.id, f.main_id, f.phone, f.name_key, false as by_name, f.phone as value from file f where f.phone is not null union all select f.id, f.main_id, f.phone, f.name_key, true, f.name_key from file f),
+shared as (select h.by_name, h.value, min(h.id) * 2 + h.by_name::integer as place from has h group by h.by_name, h.value
+  having min(h.main_id) <> max(h.main_id) and not (h.by_name and count(h.phone) = count(*) and min(h.phone) = max(h.phone))),
+person as (select s.place, s.by_name, h.main_id, (array_agg(h.id order by h.id <> h.main_id, h.id))[1] as file_id from shared s join has h on h.by_name = s.by_name and h.value = s.value group by s.place, s.by_name, h.main_id)
+select p.place::bigint as place, p.by_name, main.id, main.key, main.version, main.name, main.phone, (found.id <> main.id)::boolean as is_merged, found.name as found_name, found.phone as found_phone
+from person p join customer.customer main on main.id = p.main_id join customer.customer found on found.id = p.file_id order by p.place, main.id
+`
+
+type ListAlikeRow struct {
+	Place      int64
+	ByName     bool
+	ID         int64
+	Key        pgtype.UUID
+	Version    int32
+	Name       string
+	Phone      *string
+	IsMerged   bool
+	FoundName  string
+	FoundPhone *string
+}
+
+// Everybody of whom some file has the phone or the name of a file of somebody else. Who shares one has the same place: of the first file that has it. found_name and found_phone are of the file of this
+// person that has it, the main one when it does. Not by name when all files with that name have one phone: they are there by phone. It reads each file once and compares no pairs.
+func (q *Queries) ListAlike(ctx context.Context) ([]ListAlikeRow, error) {
+	rows, err := q.db.Query(ctx, listAlike)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlikeRow
+	for rows.Next() {
+		var i ListAlikeRow
+		if err := rows.Scan(
+			&i.Place,
+			&i.ByName,
+			&i.ID,
+			&i.Key,
+			&i.Version,
+			&i.Name,
+			&i.Phone,
+			&i.IsMerged,
+			&i.FoundName,
+			&i.FoundPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllergies = `-- name: ListAllergies :many
 select a.asked_id, a.ingredient_id, a.drug_group, a.raw_text, (a.ended_at is not null)::boolean as is_ended
 from customer.customer_allergy a where a.customer_id = any ($1::bigint[]) order by a.id desc
@@ -263,6 +319,37 @@ func (q *Queries) ListAsked(ctx context.Context, arg ListAskedParams) ([]ListAsk
 			&i.IsConfirmed,
 			&i.MergedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDifferent = `-- name: ListDifferent :many
+select d.customer_id, d.other_id from customer.customer_different d
+  join customer.customer one on one.id = d.customer_id and one.version = d.version join customer.customer other on other.id = d.other_id and other.version = d.other_version
+`
+
+type ListDifferentRow struct {
+	CustomerID int64
+	OtherID    int64
+}
+
+// Who was said to be two people, as long as neither file changed since.
+func (q *Queries) ListDifferent(ctx context.Context) ([]ListDifferentRow, error) {
+	rows, err := q.db.Query(ctx, listDifferent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDifferentRow
+	for rows.Next() {
+		var i ListDifferentRow
+		if err := rows.Scan(&i.CustomerID, &i.OtherID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -555,6 +642,21 @@ func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) erro
 		arg.ID,
 	)
 	return err
+}
+
+const saveDifferent = `-- name: SaveDifferent :execrows
+insert into customer.customer_different (customer_id, version, other_id, other_version)
+select one.id, one.version, other.id, other.version from customer.customer one join customer.customer other on other.id > one.id
+where one.id = any ($1::bigint[]) and other.id = any ($1::bigint[]) on conflict do nothing
+`
+
+// Each of these files with each other one, as they are now. Lock them first. None: all of it was said before.
+func (q *Queries) SaveDifferent(ctx context.Context, ids []int64) (int64, error) {
+	result, err := q.db.Exec(ctx, saveDifferent, ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const splitCustomer = `-- name: SplitCustomer :exec

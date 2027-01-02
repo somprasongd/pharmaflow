@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	errPharmacistOnly = problem.New(problem.Forbidden, "pharmacist_only", "รวมหรือแยกแฟ้มลูกค้าได้เฉพาะเภสัชกรที่มีเลขใบประกอบ")
+	errPharmacistOnly = problem.New(problem.Forbidden, "pharmacist_only", "รวมหรือแยกแฟ้มลูกค้า และดูหรือตอบว่าแฟ้มใดเป็นคนละคน ได้เฉพาะเภสัชกรที่มีเลขใบประกอบ")
 	errConfirm        = problem.New(problem.Conflict, "confirm_required", "ดูทั้งสองแฟ้มก่อน ถ้าเป็นคนเดียวกันแน่นอนจึงยืนยัน")
 	errSameCustomer   = problem.New(problem.Conflict, "same_customer", "เลือกอีกแฟ้ม รวมกับตัวเองไม่ได้")
 	errMerged         = problem.New(problem.Conflict, "merged", "แฟ้มนี้รวมกับแฟ้มอื่นแล้ว จึงยังไม่ได้บันทึก เปิดแฟ้มอีกครั้งเพื่อดูและแก้ที่แฟ้มหลัก")
@@ -86,7 +86,7 @@ func readMain(ctx context.Context, r db.Reader, key pgtype.UUID) (row customerdb
 	return row, isMerged, err
 }
 
-// lockToMerge is for who merges or splits, before anything tells them whether there is such a file.
+// lockToMerge is for who merges, splits or says that two are different people, before anything tells them whether there is such a file.
 func lockToMerge(ctx context.Context, tx *db.Tx) error {
 	if err := org.LockRights(ctx, tx, org.ViewCustomers); err != nil {
 		return err
