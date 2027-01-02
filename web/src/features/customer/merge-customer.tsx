@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ComparedCustomer, Customer, CustomerInList, CustomerMergeRefused, Problem } from '@/api/api.gen.schemas'
 import { mergeCustomer } from '@/api/customer'
 import { useAnswerFocus, useGone, useTooSoon } from '@/ui/after-press'
@@ -38,10 +38,13 @@ function changesIn(before: Seen, now: Seen, own: string) {
   return lines.length > 0 ? lines : ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']
 }
 
-type MergeCustomerProps = { /** The file that is open. */ of: Customer; /** What the server has of it now. */ look: () => Promise<Customer | undefined>; /** isLooked: look gave what came of it. */ onDone: (said: string, isLooked: boolean) => void; /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */ onCancel: (isOld: boolean, isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
+/** Before somebody compares two files, wherever they do. */
+export const OnlyTheSame = () => <Notice kind="warn" title="รวมเฉพาะเมื่อเป็นคนเดียวกันจริง">ชื่อหรือเบอร์เหมือนกันยังไม่พอ ไม่แน่ใจให้ถามลูกค้าก่อน รวมผิดคนอันตราย เพราะต่อไปเรื่องแพ้ยาและยาที่กินอยู่ของสองแฟ้มจะใช้ร่วมกัน</Notice>
 
-export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred }: MergeCustomerProps) {
-  const [other, setOther] = useState<One>()
+type MergeCustomerProps = { /** The file that is open. */ of: Customer; /** Somebody chose the other one before this opened. */ chosen?: One | undefined; /** What the server has of it now. */ look: () => Promise<Customer | undefined>; /** isLooked: look gave what came of it. */ onDone: (said: string, isLooked: boolean) => void; /** isOld: the file may not be as it is shown. isUnsure: nobody knows whether they are merged. */ onCancel: (isOld: boolean, isUnsure: boolean) => void; /** They may not do this any more. */ onRefused: () => void; onBarred: () => void }
+
+export function MergeCustomer({ of, chosen, look, onDone, onCancel, onRefused, onBarred }: MergeCustomerProps) {
+  const [other, setOther] = useState(chosen)
   const [seen, setSeen] = useState<Seen>()
   const [told, setTold] = useState<Told>()
   /** No answer came to what was confirmed. Until one does nothing else is chosen. */
@@ -132,6 +135,12 @@ export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred 
     setTold(undefined)
     if (one) void run(() => ask(one, of.key))
   }
+  const isAsked = useRef(false)
+  useEffect(() => {
+    if (!chosen || isAsked.current) return
+    isAsked.current = true
+    void run(() => ask(chosen, of.key))
+  })
   const close = () => { if (!running.current) onCancel(isOld.current, isUnsure) }
   const main = seen?.of[seen.mainKey]
   const mergeName = isUnsure ? 'กดรวมอีกครั้ง' : 'เป็นคนเดียวกัน รวมแฟ้ม'
@@ -149,7 +158,7 @@ export function MergeCustomer({ of, look, onDone, onCancel, onRefused, onBarred 
           {other && seen && main && (
             <>
               {/* First, as the button to merge is there before somebody scrolls. */}
-              <Notice kind="warn" title="รวมเฉพาะเมื่อเป็นคนเดียวกันจริง">ชื่อหรือเบอร์เหมือนกันยังไม่พอ ไม่แน่ใจให้ถามลูกค้าก่อน รวมผิดคนอันตราย เพราะต่อไปเรื่องแพ้ยาและยาที่กินอยู่ของสองแฟ้มจะใช้ร่วมกัน</Notice>
+              <OnlyTheSame />
               <Compared seen={seen} keys={[of.key, other.key]} />
               <p className="wrap-anywhere">รวมแล้วใช้ชื่อ <strong>{main.name}</strong> เบอร์ <strong>{main.phone ?? UNKNOWN}</strong> · บิลของทั้งสองแฟ้มขึ้นที่แฟ้มหลัก · ไม่มีแฟ้มใดถูกลบ แยกกลับได้</p>
             </>
