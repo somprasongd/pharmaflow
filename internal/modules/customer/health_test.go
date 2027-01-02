@@ -124,13 +124,15 @@ func TestHealthOnFile(t *testing.T) {
 	says(t, owner, 1, "allergy", true, "03-03", "ยาสมมติ ก", "ยาสมมติ ข")
 	says(t, owner, 1, "medicine", true, "03-03", "ยาสมมติ ค")
 	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up' where raw_text = 'ยาสมมติ ก'`)
-	equal(t, "CUS-01/S31 CUS-01/S32 what still counts, as it was said", s.health(t, 1), "allergy yes 03-03/4/1 conflict +ยาสมมติ ข 03-03/4/1, made_up yes 03-02/4/1, medicine yes 03-03/4/1 +ยาสมมติ ค 03-03/4/1")
+	equal(t, "CUS-01/S31 CUS-01/S32 what still counts, as it was said", s.health(t, 1), "allergy yes 03-03/4/1 +ยาสมมติ ข 03-03/4/1, made_up yes 03-02/4/1, medicine yes 03-03/4/1 +ยาสมมติ ค 03-03/4/1")
 	says(t, owner, 2, "allergy", true, "03-01", "ยาสมมติ ก")
 	change(t, owner, `update customer.customer_allergy set ended_at = now(), ended_by = 4, ended_shop_id = 1, ended_reason = 'made up' where ended_at is null`)
 	equal(t, "CUS-01/S32 all ended, and nobody said none", s.health(t, 2), "allergy not_asked, medicine not_asked")
 	equal(t, "CUS-01/S32 the rows stay", rows(t, owner, "select count(*) from customer.customer_allergy"), 3)
 	change(t, owner, `insert into customer.customer_allergy (legal_entity_id, customer_id, ingredient_id, drug_group, created_by, created_shop_id) select 1, 3, id, 'allergy_made_up', 4, 1 from drugref.ingredient where code = 'ING-99999'`)
 	equal(t, "CUS-01/S31 from another program", s.health(t, 3), "allergy yes +allergy_made_up +ingredient, medicine not_asked")
+	says(t, owner, 3, "allergy", false, "03-01")
+	equal(t, "CUS-01/S32 and then none", s.health(t, 3), "allergy yes conflict +allergy_made_up +ingredient, medicine not_asked")
 }
 
 func TestHealthIsKept(t *testing.T) {
@@ -323,13 +325,13 @@ func told(its []one, isMerged bool) string {
 	isAllergic := some(func(a one) bool {
 		return a.list == "on" || a.yes && a.list == "" && !some(func(b one) bool { return !b.yes && b.day > a.day && b.isConfirmed })
 	})
-	return outcome(isAllergic, said(false, all), said(false, func(a one) bool { return isLast(a, all) })) +
-		outcome(said(true, stands), said(false, stands), said(false, stands)) + outcome(said(true, takes), said(false, takes), said(false, takes))
+	isLastNo := said(false, func(a one) bool { return isLast(a, all) })
+	return outcome(isAllergic, isLastNo, isLastNo) + outcome(said(true, stands), isLastNo, said(false, stands)) + outcome(said(true, takes), isLastNo, said(false, takes))
 }
 
-func outcome(isYes, isNo, isNone bool) string {
+func outcome(isYes, isLastNo, isNone bool) string {
 	if isYes {
-		return fmt.Sprintf("yes %t, ", isNo)
+		return fmt.Sprintf("yes %t, ", isLastNo)
 	}
 	return map[bool]string{true: "none false, ", false: "not_asked false, "}[isNone]
 }

@@ -44,7 +44,7 @@ type Said struct {
 type Answer struct {
 	Is         Is
 	Said       *Said // the last time that somebody said this. Nil: nobody was asked, or it came from another program
-	IsConflict bool  // somebody also said the opposite, and Yes counts until a pharmacist has decided
+	IsConflict bool  // it is Yes, but the last time that anybody was asked, the answer was no. Asking again and hearing yes ends it
 }
 
 // Drug is one thing on a list: an ingredient, a group of them (a topic of the central data), or only the words that were said.
@@ -171,8 +171,8 @@ func allergyOf(all []answered, rows []customerdb.ListAllergiesRow) Answer {
 	})
 	switch {
 	case isLeft || len(yes) > 0:
-		return Answer{Yes, newest(yes), slices.ContainsFunc(all, func(a answered) bool { return !a.IsYes })}
-	case len(all) > 0 && !slices.MaxFunc(all, byTime).IsYes:
+		return Answer{Yes, newest(yes), isLastNo(all)}
+	case isLastNo(all):
 		return Answer{Is: None, Said: newest(all)}
 	}
 	return Answer{Is: NotAsked}
@@ -243,7 +243,9 @@ func byTime(a, b answered) int {
 	return order
 }
 
-// answerOf is yes when one of these is.
+func isLastNo(all []answered) bool { return len(all) > 0 && !slices.MaxFunc(all, byTime).IsYes }
+
+// answerOf is yes when one of these is. The last answer of all files is always one of these.
 func answerOf(stand []answered) Answer {
 	yes := slices.DeleteFunc(slices.Clone(stand), func(a answered) bool { return !a.IsYes })
 	switch {
@@ -252,7 +254,7 @@ func answerOf(stand []answered) Answer {
 	case len(yes) == 0:
 		return Answer{Is: None, Said: newest(stand)}
 	}
-	return Answer{Yes, newest(yes), len(yes) < len(stand)}
+	return Answer{Yes, newest(yes), isLastNo(stand)}
 }
 
 func newest(all []answered) *Said {
