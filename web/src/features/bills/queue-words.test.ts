@@ -32,8 +32,12 @@ test('BIL-01/S260 each reason of a product that was added during a sale says wha
 })
 
 // Of a line, of the bill, or of what was only kept. Of these the server has no *_unchecked (ofGates in internal/modules/sale/gates.go, look in check.go and send.go).
-test.each(['product_unknown', 'goods_other', 'product_changed', 'sold_at_wrong', 'check_failed', 'unreadable', 'too_much', 'event_wrong', 'failed', 'other_content'])('BIL-01/S104 %s says that nobody looked at it as a drug', (why) => {
+test.each(['product_unknown', 'goods_other', 'product_changed', 'sold_at_wrong', 'check_failed', 'unreadable', 'unreadable_cut', 'too_much', 'event_wrong', 'failed', 'other_content'])('BIL-01/S104 %s says that nobody looked at it as a drug', (why) => {
   expect(wordsOf(why)[1]).toMatch(/ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน .*ใบสั่งยา.*เภสัชกรที่อยู่เวร.* ถ้าเป็นยาให้เภสัชกรดู/)
+})
+
+test('POS-07/S74 what was cut off because of a prescription is told as not kept', () => {
+  expect(wordsOf('unreadable_cut')[0]).toMatch(/อ่าน.*ไม่ได้.*ใบสั่งยา.*ถูกตัดออกและไม่ได้เก็บไว้/)
 })
 
 test('SYS-04/S71 whether a pharmacist was on duty is told in two ways, and neither says anything of a PIN', () => {

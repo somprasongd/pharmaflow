@@ -47,7 +47,8 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 	if len(body) > mostSent {
 		return Sent{}, errNotKept
 	}
-	body, paper := takePrescription(body) // before anything else looks at it
+	all := body
+	body, paper := takePrescription(all) // before anything else looks at it
 	if len(body) > mostBody {
 		return Sent{}, errNotKept
 	}
@@ -67,6 +68,9 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 	b, why := understand(body)
 	if row.Event.Scan(event) != nil {
 		row.Event, why = pgtype.UUID{}, EventWrong
+	}
+	if paper != nil && !json.Valid(all) { // what is left may look like a whole bill
+		why = Cut
 	}
 	if why == "" || why == UnknownFields {
 		out, err := s.add(ctx, who, b, with, row, isClockOther, why, body, reasons, paper)
@@ -196,6 +200,7 @@ func isSame(first, body []byte, why string) bool {
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
 func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int64) error {
 	row.Parties, row.HasAllParties = partiesBut(others, row.Body)
+	row.HasAllParties = row.HasAllParties && (row.Why == nil || *row.Why != Cut) // somebody else may be in what was cut off
 	return addKept(ctx, tx, row)
 }
 

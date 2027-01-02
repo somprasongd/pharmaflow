@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ const ofPaperOnly = `select coalesce(string_agg(concat(coalesce(l.position, 0), 
 var saltA, saltB = strings.Repeat("0a", 32), strings.Repeat("0b", 32)
 
 func madeUp(lines ...int32) *prescription {
-	return &prescription{lines, new(ofPatient), new(int32(40)), nil, new(atHome), new(ofPrescriber), new("physician"), new(atWork), new(paperNo), &saltA}
+	return &prescription{lines, new(ofPatient), new(int32(40)), nil, new(atHome), new(ofPrescriber), new("physician"), new(atWork), new(paperNo), &saltA, false}
 }
 
 // in is b with what it says of p as its prescription.
@@ -195,6 +196,7 @@ func TestWhoSawThePrescription(t *testing.T) {
 		{"POS-07/S69 nobody can tell", "unknown", nil, false, "0:approval_pin_unknown"},
 		{"POS-07/S69 in a pause", "waiting", nil, false, "0:approval_in_pause"},
 		{"POS-07/S69 it did not come", "", nil, false, "0:approval_missing"},
+		{"POS-07/S69 who approved may not", "right", func(of *approved) { of.Staff = 1 }, false, "0:approver_no_right"},
 	} {
 		n, p := i+1, madeUp(1, 2)
 		b, came := special(n, 3), ""
@@ -207,10 +209,10 @@ func TestWhoSawThePrescription(t *testing.T) {
 		}
 		b.Approvals = of.with(n)
 		if one.result != "" {
-			s.entered(t, n, 4, june, one.result, one.result == "waiting", body(of))
+			s.entered(t, n, of.Staff, june, one.result, one.result == "waiting", body(of))
 		}
 		equal(t, one.what, s.finds(t, SoldWith{}, n, b, came), one.want)
-		if one.is == nil && !one.isWithout {
+		if (one.is == nil || of.Staff != 4) && !one.isWithout {
 			_, count, _ := strings.Cut(s.send(t, 1, event(n), fmt.Sprint(n), body(b)), `"checks":`)
 			heard[count] = true
 		}
@@ -301,6 +303,42 @@ func TestAPharmacistSawWhatThePrescriptionIsFor(t *testing.T) {
 		one.sold.Approvals = its.with(n)
 		equal(t, one.what, s.finds(t, SoldWith{}, n, one.sold, body(madeUp(one.line))), one.want)
 	}
+}
+
+func TestABillOfATerminalFromBefore(t *testing.T) {
+	s := setup(t)
+	s.run(t, ofSpecial+has("ING-90004"))
+	approved := special(3, 3)
+	of := asSeen(event(3), approved, 4, ofControlled)
+	approved.Approvals = of.with(3)
+	s.entered(t, 3, 4, june, "right", false, body(of))
+	unsaid := special(2, 4)
+	unsaid.Checked = nil
+	const usual = "0:no_pharmacist_on_duty 0:seller_not_unlocked 0:sold_long_ago 1:drug_rules_unchecked 1:no_prescription 1:short 2:drug_rules_unchecked 2:no_prescription 2:short 3:short"
+	for i, one := range []struct{ sent, answer, whys string }{
+		{body(special(1, 4)), `{"result":"recorded","billId":1,"checks":8}`, usual},
+		{body(unsaid), `{"result":"recorded","billId":2,"checks":12}`, strings.ReplaceAll(strings.ReplaceAll(usual, "1:no_", "1:history_unchecked 1:limit_unchecked 1:no_"), "2:no_", "2:history_unchecked 2:limit_unchecked 2:no_")},
+		{body(approved), `{"result":"recorded","billId":3,"checks":8}`, usual},
+		{beside(body(special(4, 4)), `"more":{"a":[1.50,null]}`), `{"result":"recorded","billId":4,"checks":9}`, strings.Replace(usual, " 1:", " 0:unknown_fields 1:", 1)},
+		{`{"no":"x"}`, keptAnswer, ""},
+	} {
+		n := i + 1
+		if strings.Contains(one.sent, "prescri") {
+			t.Fatal("POS-07/S66 it is not from before: ", one.sent)
+		}
+		equal(t, fmt.Sprint("POS-07/S66 the answer ", n), s.send(t, 1, event(n), fmt.Sprint(n), one.sent), one.answer)
+		equal(t, fmt.Sprint("POS-07/S66 every reason ", n), s.rows(t, fmt.Sprintf(`select coalesce(string_agg(concat(coalesce(l.position, 0), ':', c.why), ' ' order by coalesce(l.position, 0), c.why), '')
+			from sale.sale_check c join sale.sale s on s.id = c.sale_id left join sale.sale_line l on l.id = c.line_id where s.event_id = '%s'`, event(n))), one.whys)
+		kept := s.rows(t, fmt.Sprintf("select content::text from sale.sale where event_id = '%[1]s' union all select convert_from(body, 'UTF8') from sale.sale_sent where event_id = '%[1]s' and body is not null", event(n)))
+		want := one.sent
+		if n == 4 { // a Bill, and all that came
+			want = body(special(4, 4)) + ", " + one.sent
+		}
+		if got := "[" + kept + "]"; !reflect.DeepEqual(tree([]byte(got)), tree([]byte("["+want+"]"))) {
+			t.Errorf("POS-07/S66 what is kept of %d: %s, want %s", n, got, want)
+		}
+	}
+	equal(t, "POS-07/S66 no prescription", s.rows(t, "select count(*)::text from sale.sale_prescription"), "0")
 }
 
 func TestAPrescriptionThatIsNotKeptIsNone(t *testing.T) {
