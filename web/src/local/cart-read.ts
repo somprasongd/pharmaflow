@@ -22,6 +22,7 @@ const given = (isHow: (x: unknown) => boolean) => orNull(fields({ how: is(isHow)
 
 // What was seen is data of the device, which may be wrong as it is. The rules say so without failing. Only its fields are known.
 const only = (names: readonly string[]) => fields(Object.fromEntries(names.map((name) => [name, is(() => true)])))
+const answers = fields(Object.fromEntries([...topics.map((topic) => [topic, is((x) => isAnswer(topic, x))] as const), ['warfarin', is((x) => x === undefined || isOfWarfarin(x))]]))
 const customer = orNull(fields({ key: is((x) => typeof x === 'string' && x !== ''), name: is((x) => typeof x === 'string') }))
 const cart = fields({
   version: is((x) => x === 1),
@@ -35,8 +36,9 @@ const cart = fields({
   })),
   discount: given(isBillDiscount),
   seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: only(topicNames), product: only(productFields), units: list(only(unitFields)), lots: is(Array.isArray) })),
-  receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), customer, buyerCustomer: customer, answers: fields(Object.fromEntries([...topics.map((topic) => [topic, is((x) => isAnswer(topic, x))] as const), ['warfarin', is((x) => x === undefined || isOfWarfarin(x))]])),
+  receiver: is(isName), buyer: is(isName), isForAnother: is(isYesNo), customer, buyerCustomer: customer, answers,
   changedAt: orNull(is(Number.isSafeInteger)), areAnswersCleared: is((x) => typeof x === 'boolean'), areAnswersOfOther: is((x) => typeof x === 'boolean'),
+  ownAnswers: orNull(fields({ answers, areAnswersOfOther: is((x) => typeof x === 'boolean') })),
   // Who, when and how many is for the rules, which look at it each time.
   inDate: orNull(fields({ by: id, on: is((x) => typeof x === 'string'), items: list(fields({ productId: id, quantity: id, held: list(fields({ lotId: id, quantity: id })), numbers: is((x) => x === undefined || typeof x === 'string') })) })),
 })
@@ -46,7 +48,7 @@ export type ReadCart = { cart: Cart; wrong: null } | { cart: null; wrong: string
 
 export function readCart(kept: unknown): ReadCart {
   // Before there was a button or a field for these, nobody said them.
-  const later = { inDate: null, customer: null, buyerCustomer: null, areAnswersOfOther: false }
+  const later = { inDate: null, customer: null, buyerCustomer: null, areAnswersOfOther: false, ownAnswers: null }
   const isOlder = isObject(kept) && Object.keys(notAsked).every((name) => Object.hasOwn(later, name) || !Object.hasOwn(kept, name))
   const its = isObject(kept) ? { ...later, ...kept, ...(isOlder && notAsked) } : kept
   const wrong = cart(its) ?? unlike(its as unknown as Cart)

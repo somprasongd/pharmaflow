@@ -231,7 +231,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const askCustomer = () => { if (customers) setAsking({ bill: cart.id, since: sale.nextId, customer: around.person.id }) }
   function chooseCustomer(customer: CustomerOfBill | null) {
     const its = customer && { key: customer.key, name: customer.name }
-    sale.run('ลูกค้า', (now, at) => setCustomer(now, at, its), (_, { customer: was }) => ({ text: `${its ? `ลูกค้า ${its.name}` : 'เอาลูกค้าออกแล้ว'}${was && was.key !== its?.key ? ' · คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่' : ''}`, line: null }))
+    sale.run('ลูกค้า', (now, at) => setCustomer(now, at, its), (_, { customer: was }) => ({ text: `${its ? 'เลือกลูกค้าแล้ว' : 'เอาลูกค้าออกแล้ว'}${was && was.key !== its?.key ? ' · คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่' : ''}`, line: null }))
     setAsking(undefined)
   }
   /** What has a label: of the line with that key, or all of them. */
@@ -241,7 +241,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const mayCreate = !!props.onNewProduct && !payment && result.isSeller
   const openNew = (create: ToCreate & { trouble?: number }) => { if (mayCreate && !isCovered()) setAsking({ bill: cart.id, since: sale.nextId, create }) }
   const over = asking?.since ?? listing
-  const scannedNotice = over !== undefined && toldSince(troubles, over).map((its) => <Notice key={its.id} kind={its.kind} title={its.title}>{its.text}</Notice>)
+  const scanned = over !== undefined && toldSince(troubles, over).map((its) => <Notice key={its.id} kind={its.kind} title={its.title}>{its.text}</Notice>)
+  const scannedNotice = scanned && scanned.length > 0 && scanned
   /** Those that were added here, and have the barcode of a drug of the shop. */
   const likeDrugs = cart.lines.flatMap(({ key, productId, quantity }) => {
     const added = around.products.get(productId)?.added
@@ -387,7 +388,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
         <div className={beside}>
-          {customers && <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={() => { if (!isCovered()) askCustomer() }} />}
+          <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={customers && (() => { if (!isCovered()) askCustomer() })} />
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
           {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current} />}
@@ -403,7 +404,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </div>
       </section>
       {listing !== undefined && (
-        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
+        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} seesCustomers={!!customers} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
           {scannedNotice}
         </ParkedDialog>
       )}

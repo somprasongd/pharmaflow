@@ -36,18 +36,19 @@ export function isOfScanner(typed: string) {
   return /^(?!0|66)\d{8}$/.test(digits) || (/^\d{12,}$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits))
 }
 
-/** What is known of q, and nothing of what was typed before it. */
+let count = 0
+/** What is known of q, and nothing of what was typed before it. nth: which answers came before others. */
 function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Promise<Its>) {
-  const [last, setLast] = useState<{ q: string; its: Its | 'failed' }>()
+  const [last, setLast] = useState<{ q: string; its: Its | 'failed'; nth: number }>()
   const asks = useEffectEvent(ask)
   useEffect(() => {
     if (!q) return
     const over = new AbortController()
-    const tell = (its: Its | 'failed') => { if (!over.signal.aborted) setLast({ q, its }) }
+    const tell = (its: Its | 'failed') => { if (!over.signal.aborted) setLast({ q, its, nth: ++count }) }
     void asks(q, over.signal).then(tell, () => tell('failed'))
     return () => over.abort()
   }, [q])
-  return last?.q === q ? last.its : undefined
+  return last?.q === q ? [last.its, last.nth] as const : [undefined, 0] as const
 }
 
 function useFound(customers: Customers, typed: string) {
@@ -55,13 +56,14 @@ function useFound(customers: Customers, typed: string) {
   const canAsk = isEnough(text) && !isTooLong(text) && !isOfScanner(text)
   // What is here costs nothing. The server is asked once somebody stops typing.
   const [soon, later] = [usePaused(typed, 100), usePaused(typed)]
-  const here = useAnswer(canAsk && soon === text ? text : '', customers.find)
-  const server = useAnswer(canAsk && later === text ? text : '', customers.ask)
+  const [here, hereNth] = useAnswer(canAsk && soon === text ? text : '', customers.find)
+  const [server, serverNth] = useAnswer(canAsk && later === text ? text : '', customers.ask)
   const isHere = here && here !== 'failed' && here.is === 'searched'
   const mine = !here || here === 'failed' ? [] : here.is === 'searched' ? here.customers : here.is === 'no_list' ? (here.added ?? []) : []
   const [theirs, isAway] = [server && server !== 'failed' ? server.customers : [], server === 'failed']
   // Those that are shown stay where they are, or somebody presses another one.
-  const rows = canAsk ? [...mine.map((each) => theirs.find(({ key }) => key === each.key) ?? each), ...theirs.filter(({ key }) => !mine.some((each) => each.key === key))] : []
+  const [first, then] = serverNth && serverNth < hereNth ? [theirs, mine] : [mine, theirs]
+  const rows = canAsk ? [...first, ...then.filter(({ key }) => !first.some((each) => each.key === key))].map((each) => theirs.find(({ key }) => key === each.key) ?? each) : []
   const isMore = (isHere && here.isMore) || (!!server && server !== 'failed' && server.isMore)
   function words() {
     if (!text || isOfScanner(text)) return ''
@@ -191,13 +193,14 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
   )
 }
 
-/** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. */
-export function CustomerRow({ cart: { customer, buyerCustomer: buyer }, shortcut, isPaying, onOpen }: { cart: Pick<Cart, 'customer' | 'buyerCustomer'>; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+/** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. onOpen missing: whoever is here may not see the customers, and reads only that there is one. */
+export function CustomerRow({ cart: { customer, buyerCustomer: buyer }, shortcut, isPaying, onOpen }: { cart: Pick<Cart, 'customer' | 'buyerCustomer'>; shortcut: string; isPaying: boolean; onOpen: (() => void) | undefined }) {
+  if (!onOpen && !customer && !buyer) return null
   return (
     <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${customer || buyer ? 'max-[60rem]:basis-full' : ''}`}>
-      {!customer && buyer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{buyer.name}</span><span className="block text-muted-foreground">เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา</span></p>}
-      {customer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{customer.name}</span><span className="block text-muted-foreground">{notChecked}</span></p>}
-      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{customer ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
+      {!customer && buyer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{onOpen ? buyer.name : 'มีผู้ซื้อจากแฟ้ม'}</span><span className="block text-muted-foreground">เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา</span></p>}
+      {customer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{onOpen ? customer.name : 'มีลูกค้า'}</span><span className="block text-muted-foreground">{notChecked}</span></p>}
+      {onOpen && <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{customer ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>}
     </div>
   )
 }
