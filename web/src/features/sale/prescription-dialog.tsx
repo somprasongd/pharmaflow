@@ -20,7 +20,7 @@ import type { Sale } from './use-sale'
 type Typed = Record<'prescriberName' | 'prescriptionNo' | 'patientName' | 'years' | 'months' | 'patientAddress' | 'prescriberPlace', string>
 export const what = 'ใบสั่งยา'
 const other = 'other'
-const professions: [string, string][] = [['physician', 'แพทย์'], ['dentist', 'ทันตแพทย์'], ['veterinarian', 'สัตวแพทย์ชั้นหนึ่ง'], [other, 'อื่น']]
+const professions: [string, string][] = [['physician', 'แพทย์'], ['dentist', 'ทันตแพทย์'], ['veterinarian', 'สัตวแพทย์'], [other, 'อื่น']]
 const text = (its: string | number | null | undefined) => `${its ?? ''}`
 
 /** The first time with who takes the drug, as far as the bill knows. An age that was asked of somebody else is not theirs. */
@@ -123,7 +123,7 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
               <fieldset className="flex flex-col gap-1">
                 <legend className="font-semibold">ยาที่อยู่ในใบสั่งนี้</legend>
                 {shown.map(({ key, productId, unitId, quantity }) => <CheckboxField key={key} label={`${nameOf(productId)} ${quantity.toLocaleString('en-US')} ${sale.unitNameOf(productId, unitId)}`} checked={keys.includes(key)} onChange={(is) => { setTouched(true); setKeys((now) => (is ? [...now, key] : now.filter((each) => each !== key))) }} />)}
-                {!covered.length && <p role={isTried ? 'alert' : undefined} className={`text-sm ${isTried ? 'text-block' : 'text-muted-foreground'}`}>{shown.length ? 'เลือกยาอย่างน้อย 1 รายการ ไม่อย่างนั้นใบสั่งไม่ไปกับบิล' : 'ยังไม่มียาในบิล ใส่ยาก่อน'}</p>}
+                {!covered.length && <Notice kind={isTried ? 'block' : 'warn'} title={shown.length ? 'เลือกยาอย่างน้อย 1 รายการ' : 'ยังไม่มียาในบิล'}>ไม่อย่างนั้นใบสั่งไม่ไปกับบิล</Notice>}
               </fieldset>
               <h3 className="font-semibold">ช่องของบัญชี ขย.12 <span className="text-sm font-normal text-muted-foreground">ไม่รู้เว้นว่างได้</span></h3>
               <div className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">

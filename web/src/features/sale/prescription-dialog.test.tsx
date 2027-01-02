@@ -146,7 +146,7 @@ test('POS-07/S124 without a prescriber, a profession or a drug nothing is kept, 
   await tick(0)
   await click(named('บันทึกใบสั่ง')!)
   await settled()
-  expect([box()!.textContent.includes('ไม่มีชื่อถือว่าไม่มีใบสั่ง'), box()!.textContent.includes('เลือกวิชาชีพตามใบสั่ง'), box()!.querySelector('p[role=alert]')?.textContent]).toEqual([true, true, expect.stringContaining('เลือกยาอย่างน้อย 1 รายการ')])
+  expect([box()!.textContent.includes('ไม่มีชื่อถือว่าไม่มีใบสั่ง'), box()!.textContent.includes('เลือกวิชาชีพตามใบสั่ง'), box()!.textContent.includes('กั้น: เลือกยาอย่างน้อย 1 รายการ')]).toEqual([true, true, true])
   expect([document.activeElement === field('ชื่อผู้สั่งยา'), sale.cart.prescription]).toEqual([true, null])
 })
 test('POS-07/S124 of another profession it says at once that it is not kept, whatever it is for', async () => {
@@ -156,8 +156,7 @@ test('POS-07/S124 of another profession it says at once that it is not kept, wha
   await tick(0)
   expect([box()!.textContent.includes('โปรแกรมยังไม่เก็บใบสั่งของวิชาชีพอื่น'), box()!.textContent.includes('ใบสั่งนี้จะไม่ไปกับบิล')]).toEqual([true, true])
   await click(named('บันทึกใบสั่ง')!)
-  await act(async () => field('เลขใบสั่ง')!.focus())
-  await press('Enter')
+  await act(async () => box()!.querySelector('form')!.requestSubmit())
   await settled()
   expect([!!box(), sale.cart.prescription]).toEqual([true, null])
 })
