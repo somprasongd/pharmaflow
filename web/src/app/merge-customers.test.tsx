@@ -122,11 +122,11 @@ test('CUS-03/S18 CUS-03/S19 the two stand next to each other, and the main one c
   expect([confirms(), find('[role=dialog] h2').textContent, box().includes('รวมแล้ว'), box().includes('แฟ้มที่เปิดรวมอยู่กับแฟ้มนี้แล้ว')]).toEqual([['1 into 2'], 'ลูกค้าสมมติ ข', true, true])
 })
 
-test('CUS-03/S18 CUS-03/S19 what nobody knows is no difference, and a file with others in it is the main one', async () => {
+test('CUS-03/S18 CUS-03/S19 CUS-03/S29 what nobody knows is no difference, and a file with others in it is the main one', async () => {
   join(2, 3)
   await open(toMerge)
   await search('ลูกค้าสมมติ ข')
-  has('พบจากชื่อ “ลูกค้าสมมติ ข” ที่รวมอยู่กับแฟ้มนี้')
+  has('พบจากแฟ้ม “ลูกค้าสมมติ ข” ที่รวมอยู่กับแฟ้มนี้')
   await click(top()!.querySelector<HTMLElement>('tbody button')!)
   await settle()
   expect(both().slice(2)).toEqual(['ลูกค้าสมมติ ก | คนสมมติ ค', 'เบอร์', '0800000001 | ไม่ทราบ', 'บิลที่คุณดูได้', '1,204 ใบ | ไม่ทราบ', 'แฟ้มที่รวมอยู่แล้ว', 'ไม่มี | 1 แฟ้ม'])
@@ -160,11 +160,11 @@ test('CUS-03/S20 CUS-03/S28 no Enter and no scan merges, and the keyboard alone 
 })
 
 test.each([
-  ['a name and a phone', () => Object.assign(of(key(2)), { name: 'คนใหม่สมมติ', phone: null, version: 2 }), ['ชื่อของ “ลูกค้าสมมติ ข”: เดิม ลูกค้าสมมติ ข ตอนนี้ คนใหม่สมมติ', 'เบอร์ของ “ลูกค้าสมมติ ข”: เดิม 0800000002 ตอนนี้ ไม่ทราบ']],
-  ['a bill', () => Object.assign(of(key(1)), { bills: 1205, version: 2 }), ['บิลที่คุณดูได้ของ “ลูกค้าสมมติ ก”: เดิม 1,204 ใบ ตอนนี้ 1,205 ใบ']],
+  ['a name and a phone', () => Object.assign(of(key(2)), { name: 'คนใหม่สมมติ', phone: null, version: 2 }), ['ชื่อของแฟ้มที่เลือก “ลูกค้าสมมติ ข”: เดิม ลูกค้าสมมติ ข ตอนนี้ คนใหม่สมมติ', 'เบอร์ของแฟ้มที่เลือก “ลูกค้าสมมติ ข”: เดิม 0800000002 ตอนนี้ ไม่ทราบ']],
+  ['a bill', () => Object.assign(of(key(1)), { bills: 1205, version: 2 }), ['บิลที่คุณดูได้ของแฟ้มที่เปิดอยู่ “ลูกค้าสมมติ ก”: เดิม 1,204 ใบ ตอนนี้ 1,205 ใบ']],
   ['what shows nowhere', () => Object.assign(of(key(1)), { version: 3 }), ['ที่เห็นยังเหมือนเดิม แต่มีการแก้ รวม หรือแยกระหว่างที่คุณดู']],
-  ['which can be the main one', () => join(3, 2), ['แฟ้มหลักเปลี่ยนเป็น “ลูกค้าสมมติ ข” เพราะมีแฟ้มอื่นรวมอยู่']],
-])('CUS-03/S21 %s changed meanwhile: it says what, and waits for another press', async (_, happens, lines) => {
+  ['which can be the main one', () => join(3, 2), ['แฟ้มหลักเปลี่ยนเป็นแฟ้มที่เลือก “ลูกค้าสมมติ ข” เพราะมีแฟ้มอื่นรวมอยู่']],
+])('CUS-03/S21 CUS-03/S29 %s changed meanwhile: it says what, and waits for another press', async (_, happens, lines) => {
   await pick()
   happens()
   await push(confirm, confirm) // the second of two quick presses
@@ -349,6 +349,23 @@ test.each(['here', 'by somebody else'])('CUS-03/S27 what was typed for a file th
   if (where !== 'here') { delete files[0]!.into; replies.split = [{ status: 404, code: 'merge_not_found' }] }
   await push('แยก ลูกค้าสมมติ ก', 'แยกแฟ้ม')
   expect([find('[role=dialog] h2').textContent, box().includes('รวมกับแฟ้มอื่นแล้ว'), box().includes(typed), box().includes('แฟ้มที่แก้อยู่ถูกแยกออกไปแล้ว')]).toEqual(['ลูกค้าสมมติ ข', false, where !== 'here', where !== 'here'])
+})
+
+test('CUS-03/S30 what was typed for one file stays when another one is split', async () => {
+  await open('แก้ชื่อหรือเบอร์')
+  join(1, 2)
+  join(3, 2)
+  await change('คนใหม่สมมติ')
+  await push('แยก คนสมมติ ค', 'แยกแฟ้ม')
+  has('แยกแล้ว', 'แฟ้มที่แก้อยู่รวมกับแฟ้มอื่นแล้ว', typed)
+})
+
+test('CUS-03/S31 they may not see customers any more, and the file to add is the first to know', async () => {
+  await open('ปิด', 'เพิ่มลูกค้า')
+  await choose(field('ชื่อ'), 'ลูกค้าสมมติ ค')
+  replies.customers = [{ status: 403, code: 'forbidden' }]
+  await push('เพิ่มลูกค้า')
+  expect([document.querySelectorAll('[role=dialog]').length, document.body.textContent.includes('คุณไม่มีสิทธิ์ดูลูกค้าแล้ว'), /สมมติ [กขค]/.test(document.body.textContent)]).toEqual([0, true, false])
 })
 
 test.each(['change', 'add'])('CUS-03/S26 they may not see customers any more, and the look for the same phone before a %s is the first to know', async (what) => {
