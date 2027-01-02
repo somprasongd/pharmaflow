@@ -1,7 +1,7 @@
 import { asksOfWarfarin, topics, warfarinIn, type Answer, type OfWarfarin, type Topic } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { areOfAnother, askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
+import { areOfAnother, askAgain, askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
 import type { Drugs } from '@/local/drug-data'
 import { countOf, withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -112,17 +112,19 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     const name = typed[of]?.trim() || null
     if (typed[of] === undefined || hasCode(typed[of])) return
     if (name !== cart[of]) run(of === 'buyer' ? 'ชื่อผู้ซื้อ' : 'ชื่อผู้รับยา', (now, around) => setNames(now, around, { ...now, [of]: name }))
+    if (of === 'receiver' && cart.receiver && name !== cart.receiver) setLeft({})
     type({ [of]: undefined })
   }
   function chooseWho(to: boolean) {
     // What whoever buys said of themselves comes back with them, and nothing of the other one may (setNames).
-    if (!to && (cart.buyer || cart.ownAnswers)) { setTyped({}); setUnnamed([]); setLeft({}) }
+    if (!to && (cart.buyer || cart.ownAnswers)) { setTyped({}); setUnnamed([]) }
+    setLeft({})
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
-  /** Whoever was just chosen stays. */
+  /** Whoever was just chosen from the files stays. A name that was only typed goes (LBL-01/S27). */
   function startAnew() {
     onAnew()
-    run(what, (now, around) => askAnew(now, around, isMoved || cart.buyer ? isForAnother : null))
+    run(what, (now, around) => (isMoved && cart.customer ? askAgain(now, around) : askAnew(now, around, isMoved || cart.buyer ? isForAnother : null)))
     setTyped({})
     setUnnamed([])
     setLeft({})

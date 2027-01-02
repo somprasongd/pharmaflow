@@ -1205,8 +1205,10 @@ type CustomerBillPage struct {
 
 // CustomerInSet defines model for CustomerInSet.
 type CustomerInSet struct {
-	Key  openapi_types.UUID `json:"key"`
-	Name string             `json:"name"`
+	// Files Those that were merged into this one and count as it, to find it by them. Missing: none
+	Files *[]FileInSet       `json:"files,omitempty"`
+	Key   openapi_types.UUID `json:"key"`
+	Name  string             `json:"name"`
 
 	// Phone Only digits. Null: not known
 	Phone *string `json:"phone"`
@@ -1214,7 +1216,7 @@ type CustomerInSet struct {
 
 // CustomerSet defines model for CustomerSet.
 type CustomerSet struct {
-	// Customers All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none
+	// Customers All of them, at most 20,000: those who were here last, with any of their files. Null: the device has this version. It never means that there are none
 	Customers  *[]CustomerInSet `json:"customers"`
 	DeviceId   int64            `json:"deviceId"`
 	ServerTime time.Time        `json:"serverTime"`
@@ -1287,6 +1289,15 @@ type FieldProblem struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// FileInSet defines model for FileInSet.
+type FileInSet struct {
+	Key  openapi_types.UUID `json:"key"`
+	Name string             `json:"name"`
+
+	// Phone Only digits. Null: not known
+	Phone *string `json:"phone"`
 }
 
 // GateReason defines model for GateReason.

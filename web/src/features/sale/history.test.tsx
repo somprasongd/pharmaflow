@@ -573,6 +573,24 @@ test('POS-05/S25 answers from before somebody else was chosen are said to be so,
   expect([isTold(), said()[1], (bills.of(till) as OpenBill).cart.isForAnother]).toEqual([false, none, false])
 })
 
+const name = async (its: string) => { const at = field('ชื่อผู้รับยา')!; at.focus(); await choose(at, its); await act(async () => at.blur()) }
+test.each([['who takes it', () => say('ใครใช้ยา', 'ซื้อให้คนอื่น')], ['the name', () => name('สองสมมติ')]])('POS-05/S28 %s changes after an answer was taken away: what the one before had does not come back with “มี”', async (_, change) => {
+  await mount(page())
+  await scan(codeOf(10))
+  await ask()
+  await name('หนึ่งสมมติ')
+  await say('แพ้ยา', 'มี')
+  await type('Fakezolam')
+  await pick('Fakezolam')
+  await say('แพ้ยา', none)
+  await say('แพ้ยา', 'มี')
+  expect(parts()).toHaveLength(1)
+  await say('แพ้ยา', none)
+  await change()
+  await say('แพ้ยา', 'มี')
+  expect([parts(), isTold()]).toEqual([[], false])
+})
+
 test.each([['slow', 60, true], ['without Enter', 5, false]])('POS-05/S26 a scanner that is %s leaves no answer and changes none, and the field says so', async (_, after, hasEnter) => {
   const bills = openBills()
   await mount(page({ bills }))

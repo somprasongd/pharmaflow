@@ -3355,8 +3355,16 @@ components:
         customers:
           type: [array, "null"]
           items: { $ref: "#/components/schemas/CustomerInSet" }
-          description: "All of them, at most 20,000: those who were here last. Null: the device has this version. It never means that there are none"
+          description: "All of them, at most 20,000: those who were here last, with any of their files. Null: the device has this version. It never means that there are none"
     CustomerInSet:
+      type: object
+      required: [key, name, phone]
+      properties:
+        key: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: [string, "null"], description: "Only digits. Null: not known" }
+        files: { type: array, items: { $ref: "#/components/schemas/FileInSet" }, description: "Those that were merged into this one and count as it, to find it by them. Missing: none" }
+    FileInSet:
       type: object
       required: [key, name, phone]
       properties:
@@ -7019,6 +7027,7 @@ components:
         name: { type: string }
         phoneEnd: { type: [string, "null"], description: "The last 4 digits. Null: not known" }
         foundAs: { type: string, description: "The name of a file that was merged into this one and is like what was asked, when this one is not. Say so" }
+        mergedKeys: { type: array, items: { type: string, format: uuid }, description: "The keys of all files that were merged into this one: a till may know one of them still as another customer. Missing: none" }
     Customer:
       type: object
       required: [key, version, name, phone, addedAt, addedBy, changes, hasOlderChanges]

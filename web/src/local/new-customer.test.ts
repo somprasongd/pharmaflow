@@ -261,3 +261,22 @@ test('CUS-02/S63 one that waits for more than 3 days is counted, and neither one
   vi.setSystemTime(since + 1)
   expect(await its.queue.stuck(false)).toEqual({ n: 1, late: 1 })
 })
+test('CUS-02/S72 CUS-02/S73 one that was added here and counts as another one by now is nobody else, and its phone is that of the main one', async () => {
+  const its = await till()
+  const { key } = (await its.add('ลูก สมมติ', '0800000002')) as { key: string }
+  await its.rows.update(key, { state: 'sent' })
+  const main = { key: 'k1', name: 'แม่ สมมติ', phone: '0800000001' }
+  await its.list(main)
+  expect(await its.find('สมมติ')).toEqual(['แม่ สมมติ', 'ลูก สมมติ'])
+  await its.list({ ...main, files: [{ key, name: 'ลูก สมมติ', phone: '0800000002' }] })
+  expect([await its.find('สมมติ'), await its.rows.count()]).toEqual([['แม่ สมมติ'], 0])
+  expect(await its.add('หลาน สมมติ', '0800000002')).toMatchObject({ is: 'same_phone', customers: [{ key: 'k1', foundAs: 'ลูก สมมติ' }] })
+})
+test('CUS-02/S75 a phone that is corrected without a list is kept, and it says that it was compared with nobody', async () => {
+  const its = await till()
+  const { key } = (await its.add('ลูก สมมติ')) as { key: string }
+  for (const [phone, want] of [['0800000002', { is: 'not_compared' }], ['', null]] as const) {
+    await its.rows.update(key, { state: 'refused' })
+    expect([await its.customers.fix(sees, key, 'ลูก สมมติ', phone, false), await its.states()]).toEqual([want, ['waiting']])
+  }
+})

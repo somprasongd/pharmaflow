@@ -58,6 +58,7 @@ export function AddCustomer({ focusAfter, onCancel, onBarred, onOpen }: AddCusto
     }
     const { isDone, isUnsure: isLost, problem } = resultOf(await addCustomer({ key, name, phone: phone.trim() || null }, { signal: inTime() }).catch(() => undefined))
     if (isDone) return onOpen({ key, name }, true)
+    if (problem.code === 'forbidden') return onBarred()
     if (isLost) setIsUnsure(true)
     if (isLost) return setMessage({ kind: 'unknown', title: unsure, text: 'ที่พิมพ์ไว้ยังอยู่ กดอีกครั้งได้ จะไม่ได้แฟ้มซ้ำ' })
     setWrong(problem.fields ?? [])

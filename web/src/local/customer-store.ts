@@ -1,4 +1,4 @@
-import type { CustomerInList, CustomerInSet } from '@/api/api.gen.schemas'
+import type { CustomerInList, CustomerInSet, FileInSet } from '@/api/api.gen.schemas'
 import { plainText } from '@/ui/answers'
 import { hasToGo } from './forget'
 import { newKey } from './new-key'
@@ -13,9 +13,12 @@ import { isFailed, type Failed, type Store } from './store'
 // Keeps who was in this shop lately, to find them without the server: all of them or nobody (test/scenarios/CUS-02.md, from S24 on). It asks no server. Only who they are:
 // what is not named here is never kept, and nothing about health may be (docs/design/06 section 2).
 
+const file = { key: text, name: text, phone: orNull(is<string>((x) => typeof x === 'string' && /^\d{9,15}$/.test(x))) }
+/** An older server sends no files. */
+const filesOf = (x: unknown) => (x === undefined ? undefined : list(fields<FileInSet>(file))(x))
 const all = fields<{ shopId: number; deviceId: number; version: string; serverTime: number; customers: CustomerInSet[] | null }>({
   shopId: id, deviceId: id, version: text, serverTime: is<number>(Number.isFinite),
-  customers: orNull(list(fields<CustomerInSet>({ key: text, name: text, phone: orNull(is<string>((x) => typeof x === 'string' && /^\d{9,15}$/.test(x))) }))),
+  customers: orNull(list(fields<CustomerInSet>({ ...file, files: filesOf }))),
 })
 
 /** Apart from the customers, as it changes each time that the server says that they are the same. mark: another one each time that something is kept. asOf: by the clock of the server.
@@ -62,7 +65,9 @@ export type AddedCustomer = { is: 'saved'; key: string; isNotCompared?: boolean 
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 
-const inShort = (some: readonly CustomerInSet[]): CustomerInList[] => some.toSorted((a, b) => a.name.localeCompare(b.name, 'th')).slice(0, most).map(({ key, name, phone }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null }))
+/** Each file that counts as one of these. */
+const keysOf = (some: readonly CustomerInSet[]) => new Set(some.flatMap(({ key, files = [] }) => [key, ...files.map((each) => each.key)]))
+const inShort = (some: readonly (FileInSet & Pick<CustomerInList, 'foundAs'>)[]): CustomerInList[] => some.toSorted((a, b) => a.name.localeCompare(b.name, 'th')).slice(0, most).map(({ key, name, phone, foundAs }) => ({ key, name, phoneEnd: phone?.slice(-4) ?? null, ...(foundAs !== undefined && { foundAs }) }))
 
 export function customerStore(store: Store) {
   const { db, inOne } = store
@@ -105,7 +110,7 @@ export function customerStore(store: Store) {
     await tidyList()
     const { ending, whole } = numbersOf(typed)
     const words = plainText(typed).split(' ').map(keyOf)
-    const isIt = ({ name, phone }: CustomerInSet) => {
+    const isIt = ({ name, phone }: FileInSet) => {
       if (!isPhone(typed)) { const key = keyOf(name); return words.every((word) => key.includes(word)) }
       return phone !== null && (ending === null ? whole.includes(phone) : phone.endsWith(ending))
     }
@@ -119,8 +124,9 @@ export function customerStore(store: Store) {
     // What could not be cleared is still there.
     if (!head || !isSame(sells.till, set) || !isSameHere(head, set) || hasToGo(head) || isOver(head, Date.now())) return noList('not_come')
     if (!isWhole(head, its)) return noList('unread')
-    const listed = new Set(its.customers.map(({ key }) => key))
-    const found = [...its.customers.filter(isIt), ...mine.filter(({ key }) => !listed.has(key))]
+    const listed = keysOf(its.customers)
+    // By any file of theirs, and then it says by which.
+    const found = [...its.customers.flatMap(({ files = [], ...main }) => { const by = isIt(main) ? main : files.find(isIt); return by ? [by === main ? main : { ...main, foundAs: by.name }] : [] }), ...mine.filter(({ key }) => !listed.has(key))]
     if (!found.length && 'is' in own) return noList('unread')
     return { is: 'searched', customers: inShort(found), isMore: found.length > most, asOf: head.asOf }
   }
@@ -148,13 +154,14 @@ export function customerStore(store: Store) {
       const kept = await added.keep({ ...its, key, by, at }, set)
       return kept.is === 'saved' ? { is: 'saved', key, ...(there?.isNotCompared && { isNotCompared: true }) } : kept
     },
-    /** One that the server did not take, as fix of newCustomerStore. isSure: as of add. */
+    /** One that the server did not take, as fix of newCustomerStore. isSure: as of add. not_compared: it is kept, and isNotCompared as of AddedCustomer. */
     async fix(rights: readonly string[], key: string, name: string, phone: string, isSure: boolean) {
       const its = cleanCustomer(name, phone)
       if ('wrong' in its) return its
-      const now = its.typed && !isSure ? await added.whose() : null
-      const same = its.typed && now && !isFailed(now) && now.is && (await withPhone(now.is, rights, its.typed, key)).same
-      return same || added.fix(key, name, phone)
+      const now = its.typed ? await added.whose() : null
+      const there = its.typed && now && !isFailed(now) && now.is ? await withPhone(now.is, rights, its.typed, key) : null
+      if (there?.same && !isSure) return there.same
+      return (await added.fix(key, name, phone)) ?? (there?.isNotCompared ? { is: 'not_compared' as const } : null)
     },
 
     /** Before the server is asked. Null: nothing is due. */
@@ -192,7 +199,7 @@ export function customerStore(store: Store) {
         await inOne('rw', [customers], async () => { if (((await customers.get('head')) as HeadRow | undefined)?.mark === mark) await customers.clear() }, false)
         return refused('other_till')
       }
-      if (found && saved.is === 'saved') await added.listed(new Set(found.map(({ key }) => key)))
+      if (found && saved.is === 'saved') await added.listed(keysOf(found))
       return saved
     },
   }

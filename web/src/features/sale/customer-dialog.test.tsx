@@ -24,7 +24,7 @@ let sale: Sale
 vi.mock(import('./bill-discount'), async (load) => ({ ...await load(), BillDiscountRow: (its) => { sale = its.sale; return <></> } }))
 
 const [one, two, three] = ['หนึ่ง', 'สอง', 'สาม'].map((name, i) => ({ key: `00000000-0000-4000-8000-00000000000${i + 1}`, name: `ลูกค้าสมมติ ${name}`, phoneEnd: `765432${i + 1}`.slice(-4) })) as [Row, Row, Row]
-type Row = { key: string; name: string; phoneEnd: string | null }
+type Row = { key: string; name: string; phoneEnd: string | null; foundAs?: string; mergedKeys?: string[] }
 const here = (...customers: Row[]): CustomersHere => ({ is: 'searched', customers, isMore: false, asOf: 0 })
 const device = { find: vi.fn<Customers['find']>(), ask: vi.fn<Customers['ask']>(), add: vi.fn<Customers['add']>() }
 /** The second one as it comes with the keyboard in Thai. */
@@ -85,6 +85,38 @@ test('POS-04/S1 POS-04/S2 POS-04/S8 POS-04/S22 those on this device are there be
   await look('สอง', [two.name])
   await click(button(two.name)!)
   expect([dialog(), sale.cart.receiver]).toEqual(['', two.name])
+})
+
+test('POS-04/S50 POS-04/S51 POS-04/S52 two that the server knows as one become one row at the place of the first, and the bill is for the main one or for whom it was chosen before', async () => {
+  const main = { ...two, foundAs: one.name, mergedKeys: [one.key] }
+  let answer!: (its: Awaited<ReturnType<Customers['ask']>>) => void
+  device.ask.mockImplementation(() => new Promise((done) => { answer = done }))
+  await page()
+  await pick(one)
+  device.find.mockResolvedValue(here(one, three, two))
+  await press('F8')
+  await look('ลูกค้า', [one.name, three.name, two.name])
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('ลูกค้า', expect.anything()))
+  // An older server does not say it.
+  await act(async () => answer({ customers: [two], isMore: false }))
+  expect(rows()).toEqual([one.name, three.name, two.name])
+  await look('ลูกค้าส', [one.name, three.name, two.name])
+  await shows(() => expect(device.ask).toHaveBeenLastCalledWith('ลูกค้าส', expect.anything()))
+  await act(async () => answer({ customers: [main], isMore: false }))
+  expect([rows(), dialog().includes('พบ 2 ราย'), sale.result.bill.customer]).toEqual([[`${two.name}พบจากแฟ้ม “${one.name}” ที่รวมอยู่กับแฟ้มนี้`, three.name], true, one.key])
+  await click(button(two.name)!)
+  expect([sale.cart.customer, sale.cart.receiver, sale.result.bill.customer]).toEqual([{ key: two.key, name: two.name }, two.name, two.key])
+})
+
+test.each([false, true])('POS-05/S29 whoever was chosen after somebody else was asked stays when the questions begin anew, and so does who buys: %s', async (isForAnother) => {
+  await page()
+  await act(async () => { sale.run('made up', (cart, around) => setNames(cart, around, { receiver: 'ชื่ออื่นสมมติ', buyer: isForAnother ? 'ผู้ซื้อสมมติ' : null, isForAnother })) })
+  await act(async () => { sale.run('made up', (cart, around) => setAnswer(cart, around, 'g6pd', { is: 'yes' })) })
+  await pick(one)
+  await press('a', { alt: true, code: 'KeyA' })
+  expect(dialog()).toContain('คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก')
+  await click(button('เริ่มถามคนใหม่')!)
+  expect([sale.cart.customer, sale.cart.receiver, sale.cart.buyer, sale.cart.isForAnother, sale.cart.answers.g6pd.is, dialog().includes('คำตอบที่ถามไว้')]).toEqual([{ key: one.key, name: one.name }, one.name, isForAnother ? 'ผู้ซื้อสมมติ' : null, isForAnother, 'not_asked', false])
 })
 
 test('POS-04/S3 POS-04/S4 it says what to type, and not found only of who was looked for, and where', async () => {
@@ -631,7 +663,7 @@ test('POS-04/S16 POS-04/S44 a bill that was put aside knows again whose the answ
 
 const reopen = async (close: () => Promise<unknown>) => { await settled(); await close(); await settled(); const its = await open(['view-customers']); await shows(() => expect(text()).toContain('บิลนี้ค้างจากก่อนปิดหน้า')); return its }
 const isAsked = () => text().includes('ให้เลือกลูกค้าใหม่')
-test('POS-04/S38 a bill that comes back asks for the customer only when there was one, until there is one again or somebody saw it', async () => {
+test('POS-04/S38 POS-04/S53 a bill that comes back asks for the customer only when there was one, until there is one again or somebody saw it', async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   let close = await open(['view-customers'])
   const { db } = database()
@@ -665,6 +697,24 @@ test('POS-04/S38 a bill that comes back asks for the customer only when there wa
   expect(isAsked()).toBe(true)
   await click(button('รับทราบ')!)
   expect(isAsked()).toBe(false)
+  close = await reopen(close)
+  expect([isAsked(), await had()], 'POS-04/S53').toEqual([false, [false]])
+  await close()
+})
+
+test('POS-04/S54 who may not see the customers is not asked to choose one, and who may still is', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  let close = await open(['view-customers'])
+  await scan(codeOf(1))
+  await add('ลูกค้าเอสมมติ')
+  await settled()
+  await close()
+  await settled()
+  close = await open([])
+  await shows(() => expect(text()).toContain('บิลนี้ค้างจากก่อนปิดหน้า'))
+  expect(isAsked()).toBe(false)
+  close = await reopen(close)
+  expect(isAsked()).toBe(true)
   await close()
 })
 

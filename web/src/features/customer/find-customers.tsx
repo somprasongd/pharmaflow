@@ -59,7 +59,7 @@ const column = columnsOf<CustomerInList>()
 const columns = column.columns([
   column.accessor('name', {
     header: 'ชื่อ',
-    cell: ({ getValue, row: { original: { foundAs } } }) => <span className="block wrap-anywhere md:min-w-56">{getValue()}{foundAs && <span className="block text-sm text-muted-foreground">พบจากชื่อ “{foundAs}” ที่รวมอยู่กับแฟ้มนี้</span>}</span>,
+    cell: ({ getValue, row: { original: { foundAs } } }) => <span className="block wrap-anywhere md:min-w-56">{getValue()}{foundAs && <span className="block text-sm text-muted-foreground">พบจากแฟ้ม “{foundAs}” ที่รวมอยู่กับแฟ้มนี้</span>}</span>,
   }),
   column.accessor('phoneEnd', { header: 'เบอร์', cell: ({ getValue }) => `ลงท้าย ${getValue()}` }),
 ])

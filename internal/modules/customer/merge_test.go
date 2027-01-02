@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -206,7 +207,12 @@ func TestMergedFile(t *testing.T) {
 		equal(t, "CUS-03/S7 "+q, got, want)
 	}
 
-	err := s.change(t.Context(), here, keyOf(1), changed(1, "คนใหม่สมมติ"))
+	both, err := s.find(t.Context(), here, "ลูกค้า")
+	if err != nil || both.Customers[0].MergedKeys == nil || !slices.Equal(*both.Customers[0].MergedKeys, []uuid.UUID{key(1)}) || both.Customers[1].MergedKeys != nil {
+		t.Errorf("POS-04/S51 which files count as each: %v %v", both, err)
+	}
+
+	err = s.change(t.Context(), here, keyOf(1), changed(1, "คนใหม่สมมติ"))
 	it, _ := errors.AsType[mergedInto](err)
 	equal(t, "CUS-03/S8 with the key of the main one", said(t, err)+" "+it.main.String(), "merged "+key(2).String())
 	equal(t, "CUS-03/S8 the same that it is", s.changes(t, here, 1, changed(1, "ลูกค้าสมมติ ก", phone)), "merged")

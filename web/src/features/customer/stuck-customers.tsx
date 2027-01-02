@@ -15,8 +15,11 @@ export function useStuckCustomers(maySee: boolean): Stuck {
     const opened = openStore()
     const store = newCustomerStore(opened)
     let last = 0
-    const stop = store.watchEvents(() => { const mine = ++last; void store.stuck(maySee).then((now) => { if (mine === last) setIts((was) => (now.n === null && maySee ? { ...was, n: null } : now)) }) })
-    return () => { last++; stop(); opened.db.close() }
+    const look = () => { const mine = ++last; void store.stuck(maySee).then((now) => { if (mine === last) setIts((was) => (now.n === null && maySee ? { ...was, n: null } : now)) }) }
+    const stop = store.watchEvents(look)
+    // How long they wait changes by itself.
+    const timer = setInterval(look, 10 * 60_000)
+    return () => { last++; clearInterval(timer); stop(); opened.db.close() }
   }, [maySee])
   // At once, and not when the store answers: it may never do.
   return maySee ? its : { n: its.n, ...(its.late && { late: its.late }) }
@@ -72,6 +75,7 @@ function Fix({ one, onClose, focusAfter }: BoxProps) {
   const [wrong, setWrong] = useState<WrongCustomer & { all?: string }>({})
   /** Those that have this phone. The next press keeps it all the same. */
   const [same, setSame] = useState<SamePhone>()
+  const [isNotCompared, setNotCompared] = useState(false)
   const isTooSoon = useTooSoon(same)
   async function save() {
     if (isTooSoon()) return
@@ -79,9 +83,13 @@ function Fix({ one, onClose, focusAfter }: BoxProps) {
     // Only who may see them gets here.
     const done = await inStore((store) => customerStore(store).fix(['view-customers'], one.key, name, phone, !!same))
     if (!done) onClose(true)
+    else if ('is' in done && done.is === 'not_compared') setNotCompared(true)
     else if ('is' in done && done.is === 'same_phone') setSame(done)
     else setWrong('wrong' in done ? done.wrong : { all: done.is === 'gone' ? wasFirst : notKept })
   }
+  if (isNotCompared) return (
+    <ConfirmDialog key="kept" title="บันทึกแล้ว เครื่องจะส่งเอง" cancel="ปิด" onConfirm={() => {}} onCancel={() => onClose(true)} focusAfter={focusAfter} description="ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น เพราะเครื่องนี้ไม่มีรายชื่อ" />
+  )
   return (
     <ConfirmDialog title="แก้ชื่อหรือเบอร์แล้วส่งใหม่" confirm="บันทึกแล้วส่งใหม่" onConfirm={save} onCancel={() => onClose()} focusAfter={focusAfter}>
       <TextField label="ชื่อ" hint="ใส่แค่ชื่อ อย่าใส่เรื่องแพ้ยาหรือโรค" autoComplete="off" value={name} onChange={setName} error={wrong.name} />
