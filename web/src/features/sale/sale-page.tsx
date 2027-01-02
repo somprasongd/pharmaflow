@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import { askAgain, setCustomer, type CartLine } from '@/local/cart'
+import { areOfThisOne, askAgain, isAsked, setCustomer, type CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -232,8 +232,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const askCustomer = () => { if (customers) setAsking({ bill: cart.id, since: sale.nextId, customer: around.person.id }) }
   function chooseCustomer(its: Chosen | null, isBuyer: boolean) {
     const who = isBuyer ? 'ผู้ซื้อ' : 'ลูกค้า'
-    sale.run(who, (now, at) => setCustomer(now, at, its, isBuyer), (_, was) => ({ text: [
-      its ? `${who} ${its.name}` : `เอา${who}ออกแล้ว`, !isBuyer && (was.customer ? was.customer.key !== its?.key : !its) && 'คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่',
+    // No name: it is beside the cart, and there only for whoever may see it.
+    sale.run(who, (now, at) => setCustomer(now, at, its, isBuyer), ({ cart: now }, was) => ({ text: [
+      its ? `เลือก${who}แล้ว` : `เอา${who}ออกแล้ว`, isAsked(was) && !isAsked(now) && 'คำตอบเดิมถูกล้าง ให้ซักประวัติใหม่',
       its?.isNotCompared && 'ยังไม่ได้เทียบเบอร์กับลูกค้าคนอื่น เพราะเครื่องนี้ไม่มีรายชื่อ',
     ].filter(Boolean).join(' · '), line: null }))
     setAsking(undefined)
@@ -245,7 +246,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const mayCreate = !!props.onNewProduct && !payment && result.isSeller
   const openNew = (create: ToCreate & { trouble?: number }) => { if (mayCreate && !isCovered()) setAsking({ bill: cart.id, since: sale.nextId, create }) }
   const over = asking?.since ?? listing
-  const scannedNotice = over !== undefined && toldSince(troubles, over).map((its) => <Notice key={its.id} kind={its.kind} title={its.title}>{its.text}</Notice>)
+  const scanned = over !== undefined && toldSince(troubles, over).map((its) => <Notice key={its.id} kind={its.kind} title={its.title}>{its.text}</Notice>)
+  const scannedNotice = scanned && scanned.length > 0 && scanned
   /** Those that were added here, and have the barcode of a drug of the shop. */
   const likeDrugs = cart.lines.flatMap(({ key, productId, quantity }) => {
     const added = around.products.get(productId)?.added
@@ -385,14 +387,14 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && isCustomerLost && !cart.customer && !cart.buyerCustomer && result.isSeller && <Notice kind="warn" title="ให้เลือกลูกค้าใหม่" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.seeLostCustomer() }}>รับทราบ</Button>}>ลูกค้าที่เลือกไว้กับบิลนี้ไม่ได้เก็บในเครื่อง</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
-        {!payment && cart.areAnswersOfOther && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button>} />}
+        {!payment && cart.areAnswersOfOther && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<><Button size="sm" variant="outline" onClick={() => { keepFocus(); sale.run('คำตอบซักประวัติ', areOfThisOne) }}>เป็นคำตอบของคนนี้แล้ว</Button><Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button></>} />}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
         <div className={`flex items-center justify-between gap-2 ${around.products.size ? 'max-md:hidden' : ''}`}>
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
         <div className={beside}>
-          {customers && <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={() => { if (!isCovered()) askCustomer() }} />}
+          <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={customers && (() => { if (!isCovered()) askCustomer() })} />
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
           {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current} />}
@@ -408,7 +410,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </div>
       </section>
       {listing !== undefined && (
-        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
+        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} seesCustomers={!!customers} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
           {scannedNotice}
         </ParkedDialog>
       )}
@@ -417,7 +419,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PictureDialog>}
       {asking?.customer !== undefined && customers && <CustomerDialog sale={sale} customers={customers} onChoose={chooseCustomer} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CustomerDialog>}
       {asking && !asking.labels && !asking.create && !asking.picture && asking.customer === undefined && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
-      {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
+      {isShowingKeys && <KeysDialog keys={keys} seesCustomers={!!customers} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} noDuty={noDuty} taken={takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}

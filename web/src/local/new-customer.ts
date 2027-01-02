@@ -17,8 +17,8 @@ export interface NewCustomer { key: string; name: string; typed: string | null; 
 interface Row extends Here, NewCustomer { state: 'waiting' | 'refused' | 'other' | 'sent'; sentAt?: number }
 /** So long one that the server did not get may wait before somebody is told: a shop may be closed for two days. */
 const soonEnough = 3 * 86_400_000
-/** n: null when nobody can read it. late: how many others wait for longer than that. customers: missing for who may not see them. */
-export interface StuckCustomers { n: number | null; late: number; customers?: { key: string; name: string; phone: string; mayFix: boolean }[] }
+/** n: null when nobody can read it. late: how many others wait for longer than that, missing for none. customers: missing for who may not see them. */
+export interface StuckCustomers { n: number | null; late?: number; customers?: { key: string; name: string; phone: string; mayFix: boolean }[] }
 
 /** How many customers went before the server had them, until somebody was told. Also the event that says so in the same tab. */
 export const lostCustomers = 'pharmaflow-customers-lost'
@@ -121,9 +121,10 @@ export function newCustomerStore({ db, inOne, watch }: Store) {
 
     async stuck(maySee: boolean): Promise<StuckCustomers> {
       const rows = await ofNow((is) => !hasToGo(is))
-      if (isFailed(rows)) return { n: null, late: 0 }
+      if (isFailed(rows)) return { n: null }
       const its = rows.filter(isStuck)
-      return { n: its.length, late: rows.filter((r) => r.state === 'waiting' && !isStuck(r) && Date.now() - r.at > soonEnough).length, ...(maySee && { customers: its.map(({ key, name, typed, state }) => ({ key, name: `${name}`, phone: typed ?? '', mayFix: state === 'refused' })) }) }
+      const late = rows.filter((r) => r.state === 'waiting' && !isStuck(r) && Date.now() - r.at > soonEnough).length
+      return { n: its.length, ...(late > 0 && { late }), ...(maySee && { customers: its.map(({ key, name, typed, state }) => ({ key, name: `${name}`, phone: typed ?? '', mayFix: state === 'refused' })) }) }
     },
     /** How many go when this browser leaves the shop account now. */
     async unsent() { const rows = await ofNow(() => true); return isFailed(rows) ? null : rows.filter((r) => r.state !== 'sent').length },

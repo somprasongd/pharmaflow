@@ -10,7 +10,7 @@ import { Notice } from '@/ui/notice'
 
 /** The customers that somebody added on this device and that the server never takes as they are (test/scenarios/CUS-02.md, S50 and S51). */
 export function useStuckCustomers(maySee: boolean): Stuck {
-  const [its, setIts] = useState<Stuck>({ n: 0, late: 0 })
+  const [its, setIts] = useState<Stuck>({ n: 0 })
   useEffect(() => {
     const opened = openStore()
     const store = newCustomerStore(opened)
@@ -19,7 +19,7 @@ export function useStuckCustomers(maySee: boolean): Stuck {
     return () => { last++; stop(); opened.db.close() }
   }, [maySee])
   // At once, and not when the store answers: it may never do.
-  return maySee ? its : { n: its.n, late: its.late }
+  return maySee ? its : { n: its.n, ...(its.late && { late: its.late }) }
 }
 
 async function inStore<T>(act: (store: Store) => Promise<T>) {
@@ -45,7 +45,7 @@ export function StuckCustomers({ n, late, customers }: Stuck) {
       {/* By itself: of what has buttons in it the first one would get the focus, and that goes too. */}
       <span ref={place} tabIndex={-1} className="absolute" />
       {n === null && <Notice kind="unknown" title="ไม่ทราบว่ามีลูกค้าที่เพิ่มที่เครื่องนี้และยังไม่ถึงเซิร์ฟเวอร์กี่ราย">อ่านข้อมูลในเบราว์เซอร์นี้ไม่ได้</Notice>}
-      {late > 0 && <Notice kind="warn" title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${late.toLocaleString('en-US')} รายส่งไม่ถึงเซิร์ฟเวอร์เกิน 3 วันแล้ว`}>ชื่ออยู่ในเบราว์เซอร์นี้เท่านั้น อย่าล้างข้อมูลของเบราว์เซอร์ เครื่องยังลองส่งเอง ให้ดูว่าต่อกับเซิร์ฟเวอร์ได้ ถ้าต่อได้แล้วยังไม่หาย แจ้งผู้ดูแลร้าน</Notice>}
+      {!!late && <Notice kind="warn" title={`ลูกค้าที่เพิ่มที่เครื่องนี้ ${late.toLocaleString('en-US')} รายส่งไม่ถึงเซิร์ฟเวอร์เกิน 3 วันแล้ว`}>ชื่ออยู่ในเบราว์เซอร์นี้เท่านั้น อย่าล้างข้อมูลของเบราว์เซอร์ เครื่องยังลองส่งเอง ให้ดูว่าต่อกับเซิร์ฟเวอร์ได้ ถ้าต่อได้แล้วยังไม่หาย แจ้งผู้ดูแลร้าน</Notice>}
       {!!n && <section aria-label="ลูกค้าที่เพิ่มที่เครื่องนี้" className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
         <div className="border-b border-border px-4 py-3">
           <h2 className="text-lg font-semibold">ลูกค้าที่เพิ่มที่เครื่องนี้ {n.toLocaleString('en-US')} ราย เซิร์ฟเวอร์ไม่รับ</h2>

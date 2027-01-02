@@ -257,7 +257,7 @@ test('CUS-02/S63 one that waits for more than 3 days is counted, and neither one
   await its.rows.update(two!, { state: 'refused' })
   const since = Date.UTC(2026, 11, 31, 20) + 3 * 86_400_000
   vi.setSystemTime(since)
-  expect(await its.queue.stuck(false)).toEqual({ n: 1, late: 0 })
+  expect(await its.queue.stuck(false)).toEqual({ n: 1 })
   vi.setSystemTime(since + 1)
   expect(await its.queue.stuck(false)).toEqual({ n: 1, late: 1 })
 })

@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
-import { removeLine, setAnswer, setCustomer, setNames } from '@/local/cart'
+import { askAnew, removeLine, setAnswer, setCustomer, setNames, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import type { AddedCustomer, CustomersHere } from '@/local/customer-store'
 import { openBills, takerOf } from '@/local/open-bill'
@@ -14,6 +14,7 @@ import { clock, codeOf, drug, goods, lot, people, pharmacy, price, setOf, staffN
 import { cartOf, shopWith } from '@/samples/sale-gates'
 import { choose, click, described, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { isOfScanner, type Customers } from './customer-dialog'
+import { SoldDialog } from './pay-dialog'
 import { SalePage } from './sale-page'
 import { TillPage } from './till-page'
 import type { Sale } from './use-sale'
@@ -126,7 +127,7 @@ test('POS-04/S5 POS-04/S6 POS-04/S7 somebody new is the customer at once, one fo
   expect(sale.cart.customer?.key).toBe(two.key)
 })
 
-test('POS-04/S10 POS-04/S11 what is scanned over it is no name, no phone and not in the bill, and it says so also after something else was said', async () => {
+test('POS-04/S10 POS-04/S40 POS-04/S11 what is scanned over it is no name, no phone and not in the bill, and it says so also after something else was said', async () => {
   await page()
   const places: [string, string][] = [['ค้นด้วยชื่อหรือเบอร์', 'สม'], ['ชื่อ', 'คนสมมติ'], ['เบอร์', '08']]
   for (const [label, typed] of places) {
@@ -154,6 +155,9 @@ test('POS-04/S10 POS-04/S11 what is scanned over it is no name, no phone and not
   for (const asked of [...device.find.mock.calls, ...device.ask.mock.calls]) expect(asked[0]).not.toMatch(/\d{8}/)
   expect(['0812345678', '081-234-5678', '+66812345678', '0066812345678', '021234567', '08123456', '0001', '+447000000000'].filter(isOfScanner)).toEqual([])
   expect([code, thai, 'สม 20000000000', `${code} 2000000000039`, '20000011'].map(isOfScanner)).toEqual(Array(5).fill(true))
+  // POS-04/S40
+  expect(['AB-12345', 'ab12345', '200000001', '2000000011', '08120000011'].filter((each) => !isOfScanner(each))).toEqual([])
+  expect(['จตุพร', 'Anna B', '812345678', '6621234567', '0212345'].filter(isOfScanner)).toEqual([])
 })
 
 const around = shopWith({ person: 1 })
@@ -175,7 +179,24 @@ test('POS-04/S12 POS-04/S13 POS-04/S15 POS-04/S21 the first one may be who was a
   expect([buys, checkCart(buys, around).bill]).toMatchObject([{ customer: null, receiver: null, buyerCustomer: fileOf(one), buyer: one.name }, { buyerCustomer: one.key, receiver: null }])
   expect([checkCart(buys, around).bill.customer, turn(buys, false)]).toEqual([undefined, { ...self, isForAnother: false }])
   const both = setCustomer(buys, around, two).cart
-  expect([both.areAnswersOfOther, both.buyerCustomer, turn(both, false)]).toEqual([true, fileOf(one), { ...nobody, customer: fileOf(one), receiver: one.name, isForAnother: false }])
+  expect([both.areAnswersOfOther, both.buyerCustomer, turn(both, false)]).toEqual([true, fileOf(one), { ...self, isForAnother: false }])
+  // The way there, who takes it, what whoever buys had said before, and the way back.
+  const [mine, theirs] = ['yes', 'none'] as const
+  const answers = (cart: typeof self, is: typeof mine | typeof theirs, years: number) => setAnswer(setAnswer(cart, around, 'g6pd', { is }).cart, around, 'age', { is: 'yes', years, months: null }).cart
+  const takers = { nobody: (cart: typeof self) => cart, 'a name': (cart: typeof self) => setNames(cart, around, { ...cart, receiver: 'ลูกสมมติ' }).cart, 'the same name': (cart: typeof self) => setNames(cart, around, { ...cart, receiver: one.name }).cart, 'a file': (cart: typeof self) => setCustomer(cart, around, two).cart }
+  const backs = { self: (cart: typeof self) => turn(cart, false), 'their file': (cart: typeof self) => setCustomer(cart, around, one).cart }
+  for (const isAsked of [true, false]) for (const isAnew of [true, false]) for (const [who, takes] of Object.entries(takers)) for (const isSaid of [true, false]) for (const [how, back] of Object.entries(backs)) {
+    const was = setCustomer(nobody, around, one).cart
+    const away = turn(isAsked ? answers(was, mine, 40) : was, true)
+    expect(away.areAnswersOfOther).toBe(isAsked)
+    const taken = takes(isAnew ? askAnew(away, around, true).cart : away)
+    const now = back(isSaid ? answers(taken, theirs, 5) : taken)
+    const want = isAsked ? { g6pd: { is: mine }, age: { is: 'yes', years: 40 } } : { g6pd: { is: 'not_asked' }, age: { is: 'not_asked' } }
+    expect(now, `${isAsked} ${isAnew} ${who} ${isSaid} ${how}`).toMatchObject({ customer: fileOf(one), receiver: one.name, buyerCustomer: null, buyer: null, isForAnother: false, areAnswersOfOther: false, ownAnswers: null, answers: want })
+  }
+  const late = { ...around, at: around.at + 25 * 3_600_000 }
+  // Also when nobody asked the other one anything, so that only what is kept is too old.
+  for (const away of [answers(buys, theirs, 5), askAnew(buys, around, true).cart]) expect(setNames(away, late, { ...away, isForAnother: false }).cart.answers.g6pd.is).toBe('not_asked')
   const empty = first.lines.reduce((cart, { key }) => removeLine(cart, around, key).cart, first)
   expect(empty).toMatchObject({ lines: [], customer: null, receiver: null, answers: nobody.answers })
   expect(setCustomer(first, shopWith({ person: 2 }), two)).toMatchObject({ cart: first, refused: 'not_the_seller' })
@@ -269,17 +290,17 @@ test('POS-04/S34 the same file in both places: they buy for themselves', () => {
   expect(setCustomer(buys, around, one).cart).toMatchObject({ ...self, areAnswersOfOther: false })
   const both = setAnswer(setCustomer(buys, around, two).cart, around, 'g6pd', { is: 'unknown' }).cart
   expect([setCustomer(both, around, two, true).cart, setCustomer(both, around, one).cart]).toMatchObject([{ ...self, customer: fileOf(two), receiver: two.name, answers: { g6pd: { is: 'unknown' } } }, { ...self, answers: { g6pd: { is: 'not_asked' } } }])
-  // Who was asked before nobody was chosen is not known.
+  // Asked while it is for somebody else: it is of whoever takes it, and never of whoever buys.
   const asks = setAnswer(buys, around, 'g6pd', { is: 'unknown' }).cart
-  expect([one, two].map((each) => setCustomer(asks, around, each).cart.areAnswersOfOther)).toEqual([true, true])
+  expect([one, two].map((each) => setCustomer(asks, around, each).cart).map(({ answers, areAnswersOfOther }) => [answers.g6pd.is, areAnswersOfOther])).toEqual([['not_asked', false], ['unknown', false]])
   expect(setCustomer(both, shopWith({ person: 2 }), one, true)).toMatchObject({ cart: both, refused: 'not_the_seller' })
 })
 
+const state = () => [sale.cart.customer?.key, sale.cart.answers.g6pd.is, text().includes('ถามไว้ตอนใส่ชื่ออื่น')]
 test('POS-04/S35 answers of whoever buys are told of once it is for somebody else, and not when somebody goes back before they choose', async () => {
   await page()
   await pick(one)
   await act(async () => sale.run('', (cart, now) => setAnswer(cart, now, 'g6pd', { is: 'unknown' })))
-  const state = () => [sale.cart.customer?.key, sale.cart.answers.g6pd.is, text().includes('ถามไว้ตอนใส่ชื่ออื่น')]
   await press('F8')
   await click(radio('ซื้อให้คนอื่น'))
   expect(state()).toEqual([undefined, 'unknown', true])
@@ -289,8 +310,71 @@ test('POS-04/S35 answers of whoever buys are told of once it is for somebody els
   await press('Escape')
   await press('F8')
   await click(radio('คนที่มาซื้อ'))
-  // By then nobody knows any more whom they are of.
-  expect(state()).toEqual([one.key, 'unknown', true])
+  expect(state()).toEqual([one.key, 'unknown', false])
+  await click(radio('ซื้อให้คนอื่น'))
+  await look(two.name, [two.name])
+  await press('Enter')
+  expect(state()).toEqual([two.key, 'unknown', true])
+  await click(button('เป็นคำตอบของคนนี้แล้ว')!)
+  expect(state()).toEqual([two.key, 'unknown', false])
+})
+
+test('POS-04/S35 POS-04/S43 whom the answers are of, when two have the same name, when somebody began anew, and when none is left', () => {
+  const unknown = (cart: Cart) => setAnswer(cart, around, 'g6pd', { is: 'unknown' }).cart
+  const away = setNames(unknown(setCustomer(cartOf(around, [[1, 1]]), around, one).cart), around, { receiver: null, buyer: null, isForAnother: true }).cart
+  expect(setCustomer(away, around, { ...two, name: one.name }).cart.areAnswersOfOther).toBe(true)
+  const anew = unknown(askAnew(away, around, true).cart)
+  expect(setCustomer(anew, around, two).cart).toMatchObject({ areAnswersOfOther: false, buyerCustomer: fileOf(one), answers: { g6pd: { is: 'unknown' } } })
+  expect(setAnswer(away, around, 'g6pd', { is: 'not_asked' }).cart.areAnswersOfOther).toBe(false)
+  // Whoever buys changed: what the one before had said is not theirs.
+  const other = setCustomer(away, around, two, true).cart
+  expect(setNames(other, around, { ...other, isForAnother: false }).cart).toMatchObject({ customer: fileOf(two), answers: { g6pd: { is: 'not_asked' } } })
+  expect(setNames(setCustomer(away, around, two).cart, around, { receiver: 'อื่นสมมติ', buyer: 'อื่นสมมติ', isForAnother: true }).cart).toMatchObject({ receiver: two.name, buyer: one.name })
+})
+
+test('POS-04/S39 a server that refused is not one that is away, and it is asked again', async () => {
+  device.ask.mockRejectedValueOnce(new Error('สมมติ', { cause: { code: 'forbidden' } }))
+  await page()
+  await press('F8')
+  await look('ลูกค้า', [one.name, two.name])
+  await shows(() => expect(dialog()).toContain('เพราะเซิร์ฟเวอร์ยังค้นให้ไม่ได้'))
+  for (const words of ['เพราะติดต่อเซิร์ฟเวอร์ไม่ได้', `พบ 3 ราย`]) {
+    if (words.startsWith('พบ')) device.ask.mockResolvedValue({ customers: [three], isMore: false })
+    await click(button('ถามเซิร์ฟเวอร์อีกครั้ง')!)
+    expect([inSearch(), document.activeElement === field(), rows().slice(0, 2)]).toEqual([false, true, [one.name, two.name]])
+    await shows(() => expect(dialog()).toContain(words))
+  }
+  expect(button('ถามเซิร์ฟเวอร์อีกครั้ง')).toBeUndefined()
+})
+
+test('POS-04/S41 POS-04/S42 POS-04/S43 back from adding one the search goes on, one that cannot be added says so, and whoever sees no customers is not told of their key', async () => {
+  const { show } = await page()
+  await press('F8')
+  await click(button('เพิ่มลูกค้าใหม่')!)
+  device.add.mockRejectedValueOnce(new Error('made up'))
+  await choose(field('ชื่อ'), three.name)
+  await click(button('เพิ่มและเลือกคนนี้')!)
+  expect([dialog().includes('ยังไม่ได้เพิ่มลูกค้า'), dialog().includes('กำลังบันทึก')]).toEqual([true, false])
+  await click(button('กลับไปค้น')!)
+  await shows(() => expect(document.activeElement === field()).toBe(true))
+  await press('Escape')
+  await pick(one)
+  await pick(two)
+  expect([text().includes('เลือกลูกค้าแล้ว'), text().includes('คำตอบเดิมถูกล้าง')]).toEqual([true, false])
+  await press('F8')
+  await click(radio('ซื้อให้คนอื่น'))
+  await press('Escape')
+  await press('a', { alt: true, code: 'KeyA' })
+  await click(button('เริ่มถามคนใหม่')!)
+  expect(keys()).toEqual([undefined, two.key])
+  await press('Escape')
+  for (const customers of [device, undefined]) {
+    await show({ customers })
+    await press('k', { alt: true, code: 'KeyK' })
+    expect([...document.querySelectorAll('[role=dialog] li')].some((each) => each.textContent.startsWith('ลูกค้า'))).toBe(!!customers)
+    await press('Escape')
+  }
+  expect([whyNotKey('F9', 'customer', firstKeys), whyNotKey('Q', 'customer', firstKeys), whyNotKey('Q', 'park', firstKeys)].map((why) => why!.includes('F8'))).toEqual([false, true, false])
 })
 
 test('POS-04/S37 CUS-02/S66 the page says that a phone was compared with nobody, and the dialog that there are more, also without a list', async () => {
@@ -306,6 +390,59 @@ test('POS-04/S37 CUS-02/S66 the page says that a phone was compared with nobody,
     await click(button('เพิ่มและเลือกคนนี้')!)
     expect([sale.cart.customer?.key, text().includes('ยังไม่ได้เทียบเบอร์')]).toEqual([three.key, isNotCompared])
   }
+})
+
+test('POS-04/S14 in the dialog too, what was said of somebody else never goes to whoever buys, and what was typed there neither', async () => {
+  await page()
+  await pick(one)
+  for (const is of ['yes', 'not_asked'] as const) {
+    await act(async () => sale.run('', (cart, now) => setAnswer(cart, now, 'g6pd', { is })))
+    await press('a', { alt: true, code: 'KeyA' })
+    await click(radio('ซื้อให้คนอื่น'))
+    await choose(field('ชื่อผู้รับยา'), 'ลูกสมมติ')
+    await act(async () => sale.run('', (cart, now) => setAnswer(cart, now, 'g6pd', { is: 'none' })))
+    await choose(field('อายุ (ปี)'), '5')
+    await click(radio('คนที่มาซื้อ'))
+    expect([sale.cart.answers.g6pd.is, sale.cart.answers.age.is, field('อายุ (ปี)').value, field('ชื่อผู้รับยา').value, sale.result.bill.customer, dialog().includes('คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก')]).toEqual([is, 'not_asked', '', one.name, one.key, false])
+    await press('Escape')
+    expect(text()).not.toContain('ถามไว้ตอนใส่ชื่ออื่น')
+  }
+})
+
+const keptBill = (customer?: string) => ({ id: 'bill-1', content: { no: 'RX-1', total: 4_500, payments: [], lines: [{ name: 'สมมติ', unitName: 'ชิ้น', product: 1, unit: 10, factor: 1, qty: 1 }], ...(customer && { customer }) } }) as unknown as KeptBill
+test('POS-04/S26 a payment that nobody knew the end of sold it to the customer of then, and the labels have that name', async () => {
+  const bills = openBills()
+  const { close } = await page({ bills })
+  const pay = () => act(async () => { await bills.pay('bill-1', async () => 'back') })
+  const shown = async (customer?: string) => {
+    await act(async () => bills.tellSold(keptBill(customer), 'again'))
+    const { taker, isOfOther, labels } = bills.justSold()!
+    return [taker?.name, isOfOther, labels?.draft.name]
+  }
+  await pick(one)
+  await pay()
+  await pick(two)
+  bills.keepDraft('bill-1', { name: 'ชื่อบนฉลากสมมติ', picks: {}, edits: {}, wroteFor: {} })
+  await pay()
+  expect([await shown(two.key), await shown(one.key), await shown(three.key), await shown()]).toEqual([[two.name, false, 'ชื่อบนฉลากสมมติ'], [one.name, true, undefined], [undefined, true, undefined], [undefined, true, undefined]])
+  await close()
+  for (const [customer, words] of [[one.key, 'ฉลากใช้ชื่อนั้น'], [three.key, 'ชื่อบนฉลากต้องใส่เอง'], [undefined, 'ไม่มีลูกค้าที่เป็นคนใช้ยา'], [two.key, '']] as const) {
+    await shown(customer)
+    const show = await mount(<SoldDialog sold={bills.justSold()!} set={null} now={() => 0} by={1} isRefused={false} staffName={staffName} onSeen={() => {}} focusAfter={() => null} />)
+    expect([dialog().includes('การเปลี่ยนลูกค้าไม่มีผลกับบิลนี้'), dialog().includes(words)]).toEqual([words !== '', true])
+    await show(null)
+  }
+})
+
+test('POS-04/S2 when the server answers first, what this device has comes after it', async () => {
+  let answer!: (its: CustomersHere) => void
+  device.find.mockImplementation(() => new Promise((done) => { answer = done }))
+  device.ask.mockResolvedValue({ customers: [three, two], isMore: false })
+  await page()
+  await press('F8')
+  await look('ลูกค้า', [three.name, two.name])
+  await act(async () => answer(here(one, two)))
+  expect(rows()).toEqual([three.name, two.name, one.name])
 })
 
 test('POS-04/S18 POS-04/S19 POS-04/S20 POS-04/S21 with the right, the person or the lock it goes at once, and what comes after that chooses nobody', async () => {
@@ -328,6 +465,7 @@ test('POS-04/S18 POS-04/S19 POS-04/S20 POS-04/S21 with the right, the person or 
   const calls = device.find.mock.calls.length
   await show({ customers: undefined, person: people[1]! })
   await press('F8')
+  expect([text().includes(one.name), text().includes('มีลูกค้ายังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม')]).toEqual([false, true])
   expect([dialog(), button('ลูกค้า'), button('เปลี่ยนลูกค้า'), takerOf(sale.cart)?.name, device.find.mock.calls.length]).toEqual(['', undefined, undefined, one.name, calls])
   await show({ person: people[1]! })
   await press('F8')
@@ -389,9 +527,10 @@ test('POS-04/S8 the name is on the labels, and nobody has to type it', async () 
   await shows(() => expect(field('ชื่อผู้รับยา').value).toBe('ลูกค้าบนฉลากสมมติ'))
 })
 
-test('POS-04/S16 POS-04/S17 each bill that is put aside has its own customer again, and nothing of them is kept with it', async () => {
+test('POS-04/S16 POS-04/S17 POS-04/S20 each bill that is put aside has its own customer again, and nothing of them is kept with it', async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
-  const close = await open(['view-customers'])
+  const bills = openBills()
+  const close = await open(['view-customers'], bills)
   for (const [id, name] of [[1, 'ลูกค้าเอสมมติ'], [2, 'ลูกค้าบีสมมติ']] as const) {
     await scan(codeOf(id))
     await add(name, `080765432${id}`)
@@ -400,15 +539,16 @@ test('POS-04/S16 POS-04/S17 each bill that is put aside has its own customer aga
     await shows(() => expect(button('ที่พัก')!.textContent).toBe(`ที่พัก ${id}`))
   }
   const { db } = database()
-  const keys = (await db.table<{ key: string }>('newCustomers').toArray()).map(({ key }) => key)
+  const files = (await db.table<{ key: string }>('newCustomers').toArray()).map(({ key }) => key)
   const kept = JSON.stringify(await db.table('carts').toArray())
-  for (const secret of [...keys, 'สมมติลูกค้า', 'ลูกค้าเอสมมติ', 'ลูกค้าบีสมมติ', '0807654321', '7654321']) expect(kept).not.toContain(secret)
+  for (const secret of [...files, 'สมมติลูกค้า', 'ลูกค้าเอสมมติ', 'ลูกค้าบีสมมติ', '0807654321', '7654321']) expect(kept).not.toContain(secret)
   async function back(at: number) {
     await click(button('ที่พัก')!)
     await click([...document.querySelectorAll('button')].filter((each) => each.textContent.startsWith('เรียกกลับ'))[at]!)
     await shows(() => expect(dialog()).toBe(''))
     return [sale.cart.lines[0]!.productId, sale.cart.customer?.name, sale.cart.receiver, sale.cart.answers.g6pd.is]
   }
+  expect(bills.waiting()!.map((row) => [bills.nameOfWaiting(row), bills.nameOfWaiting(row, true)])).toEqual([['มีลูกค้า', 'ลูกค้าบีสมมติ'], ['มีลูกค้า', 'ลูกค้าเอสมมติ']])
   expect([await back(0), await back(0)]).toEqual([[2, 'ลูกค้าบีสมมติ', 'ลูกค้าบีสมมติ', 'none'], [1, 'ลูกค้าเอสมมติ', 'ลูกค้าเอสมมติ', 'unknown']])
   await settled()
   await close()

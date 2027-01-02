@@ -48,7 +48,6 @@ export interface SaleInput {
 
 /** What was put in, taken out or put together last. key: its line. */
 interface Said { text: string; line: number | null }
-/** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 /** The title of what says so. Nothing that is told after it takes its place. */
 export const notScannedIn = 'ยังไม่ได้ใส่สินค้าที่ยิง'
 /** What was told from since on, for a dialog that covers the page: that what was scanned is not in the bill, and the last other thing. */
@@ -56,6 +55,7 @@ export function toldSince(troubles: readonly Trouble[], since: number) {
   const told = troubles.filter(({ id }) => id >= since)
   return [told.find(({ title }) => title === notScannedIn), told.find(({ title }) => title !== notScannedIn)].filter((its) => its !== undefined)
 }
+/** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number }; /** A barcode that the shop does not have. */ missing?: { code: string; quantity: number } }
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
 export interface ToPay { set: Till; around: Now; checked: CheckedCart; approvals: readonly Proven[] }

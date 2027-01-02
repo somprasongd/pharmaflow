@@ -118,12 +118,14 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   }
   function chooseWho(to: boolean) {
     if (isAnyAsked(cart)) setAskedFor((before) => before ?? !!isForAnother)
+    // What whoever buys said of themselves comes back with them, and nothing of the other one may (setNames).
+    if (!to && cart.buyerCustomer) { setAskedFor(undefined); setTyped({}); setUnnamed([]); setLeft({}) }
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   /** Whoever was just chosen stays. */
   function startAnew() {
     onAnew()
-    run(what, (now, around) => askAnew(now, around, isMoved ? isForAnother : null))
+    run(what, (now, around) => askAnew(now, around, isMoved || cart.buyerCustomer ? isForAnother : null))
     setTyped({})
     setUnnamed([])
     setLeft({})

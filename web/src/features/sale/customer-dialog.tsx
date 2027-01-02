@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
-import { codeOf, hasCode } from '@/ui/scan'
+import { codeOf, english, hasCode, isLetterCode } from '@/ui/scan'
 import { usePaused } from '@/ui/use-paused'
 import type { Sale } from './use-sale'
 
@@ -27,28 +27,32 @@ export interface Customers {
 const none = 'ยังไม่ได้เลือก'
 const notChecked = 'ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม'
 const notScanned = 'เหมือนเลข Barcode จึงไม่ใช้ และยังไม่ได้ใส่สินค้าในบิล ปิดกล่องนี้แล้วยิงใหม่'
+const ofAbroad = ' · เบอร์ต่างประเทศให้ขึ้นต้นด้วย +'
 const how = 'ชื่ออย่างน้อย 2 ตัวอักษร เบอร์ให้ครบ หรือ 4 ตัวท้ายของเบอร์'
 
-/** What a scanner left here that is slow, sends no Enter or writes Thai letters. A phone in Thailand is no barcode, nor is the beginning of one. */
+/** What a scanner left here that is slow, sends no Enter or writes Thai letters. A phone in Thailand is no barcode, nor is the beginning of one. One of another country has to begin with +, as nothing else tells it from a barcode. */
 export function isOfScanner(typed: string) {
   const text = withDigits(codeOf(typed))
-  if (!isPhone(text)) return hasCode(text)
+  if (!isPhone(text)) return hasCode(text) || /^(?=.*[A-Z])(?=.*\d{3})[A-Z\d./_-]+$/i.test(text) || isLetterCode(english(text))
   const digits = text.replace(/[\s\-–().]/g, '')
-  return /^(?!0|66)\d{8}$/.test(digits) || (/^\d{12,}$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits))
+  return /^(?!0|66)\d{8}$/.test(digits) || (/^\d{9,}$/.test(digits) && !/^0([689]\d{8}|[2-57]\d{7})$/.test(digits) && phoneOf(digits) === digits && !isUnfinished(digits))
 }
 
-/** What is known of q, and nothing of what was typed before it. */
+let count = 0
+/** What is known of q, and nothing of what was typed before it. nth: which answers came before others. failed: nobody answered, or refused: the server did, and did not look. again: asks once more. */
 function useAnswer<Its>(q: string, ask: (q: string, signal: AbortSignal) => Promise<Its>) {
-  const [last, setLast] = useState<{ q: string; its: Its | 'failed' }>()
+  const [last, setLast] = useState<{ q: string; round: number; its: Its | 'failed' | 'refused'; nth: number }>()
+  const [round, setRound] = useState(0)
   const asks = useEffectEvent(ask)
   useEffect(() => {
     if (!q) return
     const over = new AbortController()
-    const tell = (its: Its | 'failed') => { if (!over.signal.aborted) setLast({ q, its }) }
-    void asks(q, over.signal).then(tell, () => tell('failed'))
+    const tell = (its: Its | 'failed' | 'refused') => { if (!over.signal.aborted) setLast({ q, round, its, nth: ++count }) }
+    void asks(q, over.signal).then(tell, (error: unknown) => tell(error instanceof Error && (error.cause as { code?: unknown } | undefined)?.code ? 'refused' : 'failed'))
     return () => over.abort()
-  }, [q])
-  return last?.q === q ? last.its : undefined
+  }, [q, round])
+  const [its, nth] = last?.q === q && last.round === round ? [last.its, last.nth] : [undefined, 0]
+  return { its, nth, again: () => setRound((n) => n + 1) }
 }
 
 function useFound(customers: Customers, typed: string) {
@@ -56,25 +60,26 @@ function useFound(customers: Customers, typed: string) {
   const canAsk = isEnough(text) && !isTooLong(text) && !isOfScanner(text)
   // What is here costs nothing. The server is asked once somebody stops typing.
   const [soon, later] = [usePaused(typed, 100), usePaused(typed)]
-  const here = useAnswer(canAsk && soon === text ? text : '', customers.find)
-  const server = useAnswer(canAsk && later === text ? text : '', customers.ask)
-  const isHere = here && here !== 'failed' && here.is === 'searched'
-  const mine = !here || here === 'failed' ? [] : here.is === 'searched' ? here.customers : here.is === 'no_list' ? (here.added ?? []) : []
-  const [theirs, isAway] = [server && server !== 'failed' ? server.customers : [], server === 'failed']
+  const { its: here, nth: hereNth } = useAnswer(canAsk && soon === text ? text : '', customers.find)
+  const { its: server, nth: serverNth, again } = useAnswer(canAsk && later === text ? text : '', customers.ask)
+  const isHere = typeof here === 'object' && here.is === 'searched'
+  const mine = typeof here !== 'object' ? [] : here.is === 'searched' ? here.customers : here.is === 'no_list' ? (here.added ?? []) : []
+  const [theirs, why] = [typeof server === 'object' ? server.customers : [], server === 'failed' ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้' : server === 'refused' ? 'เซิร์ฟเวอร์ยังค้นให้ไม่ได้' : '']
   // Those that are shown stay where they are, or somebody presses another one.
-  const rows = canAsk ? [...mine.map((each) => theirs.find(({ key }) => key === each.key) ?? each), ...theirs.filter(({ key }) => !mine.some((each) => each.key === key))] : []
-  const isMore = (!!here && here !== 'failed' && 'isMore' in here && !!here.isMore) || (!!server && server !== 'failed' && server.isMore)
+  const [first, then] = serverNth && serverNth < hereNth ? [theirs, mine] : [mine, theirs]
+  const rows = canAsk ? [...first, ...then.filter(({ key }) => !first.some((each) => each.key === key))].map((each) => theirs.find(({ key }) => key === each.key) ?? each) : []
+  const isMore = (typeof here === 'object' && 'isMore' in here && !!here.isMore) || (typeof server === 'object' && server.isMore)
   function words() {
     if (!text || isOfScanner(text)) return ''
     if (isTooLong(text)) return 'ยาวเกินไป ใช้ชื่อไม่เกิน 100 ตัวอักษร หรือเบอร์ไม่เกิน 15 หลัก'
-    if (rows.length) return [isMore ? `แสดง ${rows.length} รายแรก ยังมีอีก พิมพ์ให้ละเอียดขึ้น` : `พบ ${rows.length} ราย`, isAway ? 'เฉพาะที่เครื่องนี้รู้จัก เพราะติดต่อเซิร์ฟเวอร์ไม่ได้' : !server && 'กำลังถามเซิร์ฟเวอร์…'].filter(Boolean).join(' · ')
+    if (rows.length) return [isMore ? `แสดง ${rows.length} รายแรก ยังมีอีก พิมพ์ให้ละเอียดขึ้น` : `พบ ${rows.length} ราย`, why ? `เฉพาะที่เครื่องนี้รู้จัก เพราะ${why}` : !server && 'กำลังถามเซิร์ฟเวอร์…'].filter(Boolean).join(' · ')
     if (isUnfinished(text)) return 'เบอร์ยังไม่ครบ พิมพ์ให้ครบ หรือใช้แค่ 4 ตัวท้าย'
     if (!canAsk) return `พิมพ์เพิ่ม ${how}`
     if (!here || !server) return isHere ? 'ไม่พบในเครื่องนี้ กำลังถามเซิร์ฟเวอร์…' : 'กำลังค้นหา…'
-    if (!isAway) return 'ไม่พบในแฟ้มลูกค้าของร้าน'
-    return isHere ? 'ไม่พบในเครื่องนี้ อาจมีแฟ้มที่สาขาอื่น · ติดต่อเซิร์ฟเวอร์ไม่ได้' : 'ยังไม่ได้ค้น เพราะเครื่องนี้ไม่มีรายชื่อลูกค้าให้ค้น และติดต่อเซิร์ฟเวอร์ไม่ได้ ลูกค้าอาจมีแฟ้มอยู่แล้ว'
+    if (!why) return 'ไม่พบในแฟ้มลูกค้าของร้าน'
+    return isHere ? `ไม่พบในเครื่องนี้ อาจมีแฟ้มที่สาขาอื่น · ${why}` : `ยังไม่ได้ค้น เพราะเครื่องนี้ไม่มีรายชื่อลูกค้าให้ค้น และ${why} ลูกค้าอาจมีแฟ้มอยู่แล้ว`
   }
-  return { rows, words: words() }
+  return { rows, words: words(), again: why ? again : undefined }
 }
 
 const Customer = ({ customer: { name, phoneEnd }, isBusy, onPick }: { customer: FoundCustomer; isBusy?: boolean; onPick: () => void }) => (
@@ -101,7 +106,9 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
   }
   const [typed, setTyped] = useState('')
   const [adding, setAdding] = useState<{ name: string; phone: string }>()
-  const { rows, words } = useFound(customers, adding ? '' : typed)
+  /** Somebody comes back from adding one. */
+  const [isBack, setBack] = useState(false)
+  const { rows, words, again } = useFound(customers, adding ? '' : typed)
   function onKeyDown(event: KeyboardEvent) {
     // That of a scanner was stopped before it came here (useScanGuard).
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.isDefaultPrevented()) return
@@ -117,7 +124,7 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">{adding ? 'เพิ่มลูกค้าใหม่' : 'ลูกค้าของบิลนี้'}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
-        {adding ? <AddCustomer first={adding} add={customers.add} onChoose={onChoose} onBack={() => setAdding(undefined)}>{children}</AddCustomer> : <>
+        {adding ? <AddCustomer first={adding} add={customers.add} onChoose={onChoose} onBack={() => { setBack(true); setAdding(undefined) }}>{children}</AddCustomer> : <>
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
             {children}
             {!isSeller ? <Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงเลือกลูกค้าไม่ได้" quiet>รับช่วงบิลก่อน</Notice> : <>
@@ -130,11 +137,13 @@ export function CustomerDialog({ sale: { cart, run, result: { isSeller } }, cust
                   <Button variant="outline" onClick={() => onChoose(null)}>{isBuyer ? 'เอาผู้ซื้อออก' : 'เอาลูกค้าออก'}</Button>
                 </div>
               )}
-              <TextField label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? notScanned : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
+              <TextField autoFocus={isBack} label="ค้นด้วยชื่อหรือเบอร์" hint={how} error={isOfScanner(text) ? `${notScanned}${isPhone(text) ? ofAbroad : ''}` : undefined} autoComplete="off" spellCheck={false} maxLength={200} value={typed} onChange={setTyped} onKeyDown={onKeyDown} />
               {/* As high with and without them, so that none moves under a hand when the server answers. */}
               <div className="flex h-56 shrink-0 flex-col gap-2 overflow-y-auto *:shrink-0">
                 <p role="status" className="text-sm text-muted-foreground">{words}</p>
                 <ul aria-label="ลูกค้าที่พบ" className="flex flex-col gap-2 empty:hidden">{rows.map((each) => <li key={each.key}><Customer customer={each} onPick={() => onChoose(each)} /></li>)}</ul>
+                {/* Below them, so that none moves. It goes with the press, and the focus with it. */}
+                {again && <Button size="sm" variant="outline" className="self-start" onClick={({ currentTarget }) => { currentTarget.closest('[role=dialog]')!.querySelector<HTMLElement>('input[autocomplete=off]')!.focus(); again() }}>ถามเซิร์ฟเวอร์อีกครั้ง</Button>}
               </div>
             </>}
           </div>
@@ -162,12 +171,12 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
   const [form, notice] = [useRef<HTMLFormElement>(null), useRef<HTMLDivElement>(null)]
   const [isTooSoon, isGone] = [useTooSoon(same), useGone()]
   const { onKeyDownCapture, pressed, answered } = useAnswerFocus(form, notice)
-  const scanned = { name: hasCode(name) && !isPhone(name) ? notScanned : isOfScanner(name) ? notScanned : undefined, phone: isOfScanner(phone) ? `${notScanned} · เบอร์ต่างประเทศให้ขึ้นต้นด้วย +` : undefined }
+  const scanned = { name: hasCode(name) && !isPhone(name) ? notScanned : isOfScanner(name) ? notScanned : undefined, phone: isOfScanner(phone) ? `${notScanned}${ofAbroad}` : undefined }
   async function save() {
     setFailed(undefined)
     setWrong({})
     if (scanned.name || scanned.phone) return
-    const its = await add({ name, phone, isSure: !!same })
+    const its = await add({ name, phone, isSure: !!same }).catch(() => ({ is: 'failed', because: 'storage' }) as const)
     // Somebody else may be here by now, with another bill. Who was added is found on this device.
     if (isGone.current) return
     if (its.is === 'saved') return onChoose({ key: its.key, name: plainText(name), isNotCompared: !!its.isNotCompared })
@@ -208,17 +217,18 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
   )
 }
 
-/** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. */
-export function CustomerRow({ cart: { customer, buyerCustomer, receiver, buyer, isForAnother }, shortcut, isPaying, onOpen }: { cart: Cart; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+/** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. onOpen missing: whoever is here may not see the customers, and reads only that there is one. */
+export function CustomerRow({ cart: { customer, buyerCustomer, receiver, buyer, isForAnother }, shortcut, isPaying, onOpen }: { cart: Cart; shortcut: string; isPaying: boolean; onOpen: (() => void) | undefined }) {
   const hasFile = !!(customer ?? buyerCustomer)
+  if (!onOpen && !hasFile) return null
   return (
     <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${hasFile ? 'max-[60rem]:basis-full' : ''}`}>
       {hasFile && <p className="min-w-0 flex-1">
-        <span className="line-clamp-2 font-semibold wrap-anywhere">{receiver ?? buyer}</span>
+        <span className="line-clamp-2 font-semibold wrap-anywhere">{onOpen ? (receiver ?? buyer) : customer ? 'มีลูกค้า' : 'มีผู้ซื้อจากแฟ้ม'}</span>
         {customer && <span className="block text-muted-foreground">{notChecked}</span>}
-        {isForAnother && <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{receiver ? `ผู้ซื้อ: ${buyer ?? none}` : 'เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา'}</span>}
+        {isForAnother && (onOpen || !receiver) && <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{receiver ? `ผู้ซื้อ: ${buyer ?? none}` : 'เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา'}</span>}
       </p>}
-      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{hasFile ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
+      {onOpen && <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{hasFile ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>}
     </div>
   )
 }

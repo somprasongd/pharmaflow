@@ -5,8 +5,8 @@ import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { personKeys } from './use-keys'
 
-/** All keys of the page to sell on, and the place to change them, for everybody who may sell. */
-export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focusAfter: () => HTMLElement | null; onClose: () => void }) {
+/** All keys of the page to sell on, and the place to change them, for everybody who may sell. seesCustomers: without it the key for them does nothing, and is not among these. */
+export function KeysDialog({ keys, seesCustomers = false, focusAfter, onClose }: { keys: SaleKeys; seesCustomers?: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
   /** What waits for its new key. */
   const [asked, setAsked] = useState<SaleAction>()
   const [told, setTold] = useState('')
@@ -40,7 +40,7 @@ export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focu
           <DialogDescription className="text-sm text-muted-foreground">กดที่คีย์เพื่อเปลี่ยน ใช้กับทุกคนที่ขายที่เครื่องนี้ เครื่องอื่นไม่เปลี่ยน</DialogDescription>
           <p role="status" className="font-semibold wrap-anywhere empty:hidden">{told}</p>
           <ul className="flex flex-col gap-1">
-            {actions.map((does) => (
+            {actions.filter((does) => seesCustomers || does !== 'customer').map((does) => (
               <li key={does} className="flex items-center justify-between gap-3">
                 <span>{saleActions[does]}</span>
                 <Button

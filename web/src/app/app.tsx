@@ -123,7 +123,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   const isOwn = !!server?.onPin
   const pending = usePending(path, isOwn)
   const stuck = useStuckCustomers(rights.has('view-customers'))
-  const hasStuck = stuck.n !== 0 || stuck.late > 0
+  const hasStuck = stuck.n !== 0 || !!stuck.late
   const maySend = !isOwn && (rights.has('receive-goods') || rights.has('count-stock'))
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = isOwn || !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
