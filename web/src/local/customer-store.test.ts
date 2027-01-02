@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { until } from '@/ui/testing'
+import { settled, until } from '@/ui/testing'
 import { keptFor, spacing, type AskedCustomers } from './customer-store'
 import { keepForgetting, owed } from './forget'
 import { saleStore } from './sale-store'
@@ -164,4 +165,24 @@ test('CUS-02/S36 how late it is is kept each 5 minutes, no picture goes for it o
     at(900_000 - 300_001)
     expect(await store.names('สมมติ')).toEqual(noList)
   } finally { roomFrom(null) }
+})
+
+test.each(['find', 'tidy'] as const)('POS-04/S24 nothing comes of the customers here as somebody does this, and what the page sells with is written all the same: %s', async (what) => {
+  const store = await filled()
+  let free!: () => void
+  const isHeld = store.db.transaction('rw', 'customers', () => Dexie.waitFor(new Promise<void>((done) => { free = done }), 60_000))
+  await until(() => expect(free).toBeTruthy())
+  const holds = vi.spyOn(store.db, 'transaction')
+  let isOver = false
+  const waits = Promise.resolve(what === 'find' ? store.customers.find(here, sees, '0001') : store.customers.tidy()).finally(() => { isOver = true })
+  await settled()
+  try {
+    await store.db.transaction('rw', ['sale', 'server', 'bills'], async () => { const row = await store.db.table('sale').get('till') as object; await store.db.table('sale').put(row) })
+    expect(isOver).toBe(false)
+  } finally { free(); await isHeld }
+  expect(await waits).toEqual(what === 'find' ? expect.objectContaining({ is: 'searched' }) : null)
+  // Also when they get stuck only between two steps.
+  const together = (holds.mock.calls as unknown as [string, { name: string }[]][]).map(([, tables]) => tables.map((its) => its.name ?? its)).filter((names) => names.includes('customers'))
+  expect(together).toEqual(together.map(() => ['customers']))
+  expect(together.length).toBeGreaterThan(0)
 })

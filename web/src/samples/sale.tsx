@@ -2,6 +2,7 @@ import type { ShopPrice } from '@pharmaflow/rules'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Gate } from '@/app/gate'
+import type { Customers } from '@/features/sale/customer-dialog'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput, ToPay } from '@/features/sale/use-sale'
@@ -9,6 +10,8 @@ import type { Proof, ToApprove } from '@/local/approval'
 import type { CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import { asProduct } from '@/local/added-products'
+import { cleanCustomer } from '@/local/new-customer'
+import { newKey } from '@/local/new-key'
 import { openBills, type Paid } from '@/local/open-bill'
 import { picturesOf } from '@/local/pictures'
 import type { LotInSet, ProductInShop, SaleSet } from '@/local/sale-data'
@@ -87,6 +90,15 @@ async function drawnBox(_: unknown, id: number): Promise<Blob | null> {
 const client = new QueryClient()
 
 /** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
+/** Made up too. The server knows one more, and one of those with this name is on both. */
+const [onDevice, onServer] = [[['c1', 'ลูกค้าสมมติ หนึ่ง', '0001'], ['c2', 'ลูกค้าสมมติ สอง', null]], [['c2', 'ลูกค้าสมมติ สอง', '0002'], ['c3', 'ลูกค้าสมมติ สาม ชื่อยาวมากสำหรับดูว่าขึ้นบรรทัดใหม่ในจอแคบได้หรือไม่', '0003']]].map((all) => all.map(([key, name, phoneEnd]) => ({ key: key!, name: name!, phoneEnd: phoneEnd! })))
+const among = (all: typeof onDevice, typed: string) => ({ customers: all!.filter(({ name, phoneEnd }) => name.includes(typed) || phoneEnd === typed), isMore: false })
+const customers: Customers = {
+  find: async (typed) => ({ is: 'searched', asOf: 0, ...among(onDevice, typed) }),
+  ask: async (typed) => { await new Promise((done) => setTimeout(done, 800)); return among(onServer, typed) },
+  add: async ({ name, phone, isSure }) => { const clean = cleanCustomer(name, phone); return 'wrong' in clean ? { is: 'wrong', wrong: clean.wrong } : clean.phone?.endsWith('0001') && !isSure ? { is: 'same_phone', ...among(onDevice, '0001') } : { is: 'saved', key: newKey() } },
+}
+
 export function SaleSample({ count, hasPictures = false, quick = 0 }: { count: number; hasPictures?: boolean; quick?: number }) {
   const [bills] = useState(openBills)
   const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)
@@ -106,7 +118,7 @@ export function SaleSample({ count, hasPictures = false, quick = 0 }: { count: n
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
         </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson({ ...each, seesCost: each.id === 2 })}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
       </div>
-      {person && <div className="min-h-0 flex-1"><QueryClientProvider client={client}><SalePage set={set} pictures={pictures} shop={pharmacy} checkPin={demoPin} person={person} askCosts={async (ids) => new Map(ids.map((id) => [id, id % 5 === 2 ? null : `${id * 1000}.5`]))} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onNewProduct={async (added) => { setSet((now) => ({ ...now, products: [...now.products, asProduct(added)] })); return { is: 'saved' } }} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></QueryClientProvider></div>}
+      {person && <div className="min-h-0 flex-1"><QueryClientProvider client={client}><SalePage set={set} customers={customers} pictures={pictures} shop={pharmacy} checkPin={demoPin} person={person} askCosts={async (ids) => new Map(ids.map((id) => [id, id % 5 === 2 ? null : `${id * 1000}.5`]))} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onNewProduct={async (added) => { setSet((now) => ({ ...now, products: [...now.products, asProduct(added)] })); return { is: 'saved' } }} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></QueryClientProvider></div>}
       {isOpen && <ConfirmDialog title="กล่องสมมติ" description="ยิงขณะกล่องนี้เปิดอยู่ ของต้องไม่เข้าบิล" confirm="ปิดกล่อง" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />}
       {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave('sold') }} onCancel={() => leave('back')} />}
     </main>

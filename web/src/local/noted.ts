@@ -7,7 +7,7 @@ import type { CheckedCart } from './cart-check'
 /** one: all that the warning says, but for the products that it is about. pair: the same of a pair or of who takes the drug. isUnchecked: nobody checked what it goes by. */
 interface Note { one: string; products: readonly number[]; isUnchecked: boolean; pair: SeenPair | null }
 /** Of one bill. by: who sold it then. Nobody else saw them. who: for whom the drugs were, with their answers. null: nobody can tell. */
-export interface Noted { by: number | null; notes: readonly Note[]; who: Pick<Seal, 'answers' | 'isForAnother' | 'receiver' | 'buyer'> | null }
+export interface Noted { by: number | null; notes: readonly Note[]; who: Pick<Seal, 'answers' | 'isForAnother' | 'receiver' | 'buyer' | 'customers'> | null }
 export const nothingNoted: Noted = { by: null, notes: [], who: null }
 
 /** After each change of the bill. Of somebody else, or with other answers, all of it is forgotten, also when the warnings say the same and
@@ -15,7 +15,7 @@ export const nothingNoted: Noted = { by: null, notes: [], who: null }
 export function stillNoted(was: Noted, now: Noted['who']): Noted {
   if (!was.notes.length) return was
   const { who } = was
-  const isSame = who && now && who.answers === now.answers && who.isForAnother === now.isForAnother && (['receiver', 'buyer'] as const).every((its) => who[its] === null || who[its] === now[its])
+  const isSame = who && now && who.answers === now.answers && who.isForAnother === now.isForAnother && (!who.customers || who.customers === now.customers) && (['receiver', 'buyer'] as const).every((its) => who[its] === null || who[its] === now[its])
   return isSame ? { ...was, who: now } : nothingNoted
 }
 
