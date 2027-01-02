@@ -6,6 +6,7 @@ package customerapi
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -31,6 +32,69 @@ func (e CustomerFromTillResult) Valid() bool {
 	case CustomerOther:
 		return true
 	case CustomerRefused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthAbout.
+const (
+	AboutAllergies HealthAbout = "allergies"
+	AboutBoth      HealthAbout = "both"
+	AboutHealth    HealthAbout = "health"
+)
+
+// Valid indicates whether the value is a known member of the HealthAbout enum.
+func (e HealthAbout) Valid() bool {
+	switch e {
+	case AboutAllergies:
+		return true
+	case AboutBoth:
+		return true
+	case AboutHealth:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthIs.
+const (
+	HealthNone     HealthIs = "none"
+	HealthNotAsked HealthIs = "not_asked"
+	HealthYes      HealthIs = "yes"
+)
+
+// Valid indicates whether the value is a known member of the HealthIs enum.
+func (e HealthIs) Valid() bool {
+	switch e {
+	case HealthNone:
+		return true
+	case HealthNotAsked:
+		return true
+	case HealthYes:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthUse.
+const (
+	HealthNoConsent HealthUse = "no_consent"
+	HealthNoRight   HealthUse = "no_right"
+	HealthUsable    HealthUse = "usable"
+)
+
+// Valid indicates whether the value is a known member of the HealthUse enum.
+func (e HealthUse) Valid() bool {
+	switch e {
+	case HealthNoConsent:
+		return true
+	case HealthNoRight:
+		return true
+	case HealthUsable:
 		return true
 	default:
 		return false
@@ -100,6 +164,17 @@ type CustomerAdd struct {
 	Phone *string `json:"phone"`
 }
 
+// CustomerAllergies defines model for CustomerAllergies.
+type CustomerAllergies struct {
+	Answer *HealthAnswer `json:"answer"`
+
+	// Drugs Those that no pharmacist ended. Empty while answer is yes: nobody wrote down which
+	Drugs *[]HealthDrug `json:"drugs"`
+
+	// Use Everything else of this part is null unless it is usable. That does not say that there is nothing
+	Use HealthUse `json:"use"`
+}
+
 // CustomerBefore What was in the file until somebody changed it
 type CustomerBefore struct {
 	ChangedAt time.Time `json:"changedAt"`
@@ -124,8 +199,29 @@ type CustomerChange struct {
 	Version int32 `json:"version"`
 }
 
+// CustomerConditions defines model for CustomerConditions.
+type CustomerConditions struct {
+	// Conditions Nobody asked about one that is not here. Say so
+	Conditions *[]HealthCondition `json:"conditions"`
+
+	// Medicine Whether the customer takes something
+	Medicine *HealthAnswer `json:"medicine"`
+
+	// Medicines Empty while medicine is yes: nobody wrote down which
+	Medicines *[]HealthDrug `json:"medicines"`
+
+	// Use Everything else of this part is null unless it is usable. That does not say that there is nothing
+	Use HealthUse `json:"use"`
+}
+
 // CustomerFromTillResult ok: the server has it, also when somebody changed or merged the file since, which stays as it is. other: this key came with another name or phone first, and that file stays, so sending it again changes nothing. refused: nobody can read it, or the name or the phone is none, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
 type CustomerFromTillResult string
+
+// CustomerHealth Not there: it was not asked for
+type CustomerHealth struct {
+	Allergies *CustomerAllergies  `json:"allergies,omitempty"`
+	Health    *CustomerConditions `json:"health,omitempty"`
+}
 
 // CustomerInList defines model for CustomerInList.
 type CustomerInList struct {
@@ -215,6 +311,74 @@ type FieldProblem struct {
 	// Message Thai text for the user
 	Message string `json:"message"`
 }
+
+// HealthAbout health: the conditions, and what the customer takes
+type HealthAbout string
+
+// HealthAnswer defines model for HealthAnswer.
+type HealthAnswer struct {
+	// Is none: somebody asked, and there is none. It never says that a drug is safe
+	Is HealthIs `json:"is"`
+
+	// IsConflict true: it is yes, but the last time that anybody was asked, the answer was no. Say so
+	IsConflict bool `json:"isConflict"`
+
+	// Said The last time that somebody said this. Null: nobody was asked, or it came from another program
+	Said *HealthSaid `json:"said"`
+}
+
+// HealthCondition defines model for HealthCondition.
+type HealthCondition struct {
+	Answer HealthAnswer `json:"answer"`
+
+	// Topic The code of a topic of the central data
+	Topic string `json:"topic"`
+}
+
+// HealthDrug At least one of ingredient, group and text is there
+type HealthDrug struct {
+	// Group The code of a topic of the central data, for an allergy to a group of drugs
+	Group *string `json:"group"`
+
+	// Ingredient Null: nobody matched it with one
+	Ingredient *HealthIngredient `json:"ingredient"`
+
+	// Said Null: it came from another program
+	Said *HealthSaid `json:"said"`
+
+	// Text As it was said
+	Text *string `json:"text"`
+}
+
+// HealthIngredient defines model for HealthIngredient.
+type HealthIngredient struct {
+	// Code Of the register of ingredients
+	Code string `json:"code"`
+
+	// Name In English
+	Name string `json:"name"`
+}
+
+// HealthIs none: somebody asked, and there is none. It never says that a drug is safe
+type HealthIs string
+
+// HealthSaid defines model for HealthSaid.
+type HealthSaid struct {
+	// At When the customer was asked
+	At time.Time `json:"at"`
+
+	// IsConfirmed true: by a pharmacist
+	IsConfirmed bool `json:"isConfirmed"`
+
+	// ShopId The shop where that was
+	ShopId int64 `json:"shopId"`
+
+	// StaffName The name of who wrote it down. Null: not known
+	StaffName *string `json:"staffName"`
+}
+
+// HealthUse Everything else of this part is null unless it is usable. That does not say that there is nothing
+type HealthUse string
 
 // LotMove customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
 type LotMove struct {
@@ -314,6 +478,12 @@ type Problem struct {
 	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
+// OpenCustomerHealthParams defines parameters for OpenCustomerHealth.
+type OpenCustomerHealthParams struct {
+	// About Ask for no more than what is shown
+	About HealthAbout `form:"about" json:"about"`
+}
+
 // AddCustomerJSONRequestBody defines body for AddCustomer for application/json ContentType.
 type AddCustomerJSONRequestBody = CustomerAdd
 
@@ -349,6 +519,9 @@ type ServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(c fiber.Ctx, key openapi_types.UUID) error
+	// OpenCustomerHealth The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+	// (GET /api/customers/{key}/health)
+	OpenCustomerHealth(c fiber.Ctx, key openapi_types.UUID, params OpenCustomerHealthParams) error
 	// MergeCustomer Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
 	// (POST /api/customers/{key}/merge)
 	MergeCustomer(c fiber.Ctx, key openapi_types.UUID) error
@@ -478,6 +651,51 @@ func (siw *ServerInterfaceWrapper) ChangeCustomer(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// OpenCustomerHealth operation middleware
+func (siw *ServerInterfaceWrapper) OpenCustomerHealth(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", c.Params("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter key: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params OpenCustomerHealthParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "about" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "about", query, &params.About, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter about: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.OpenCustomerHealth(c, key, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // MergeCustomer operation middleware
 func (siw *ServerInterfaceWrapper) MergeCustomer(c fiber.Ctx) error {
 
@@ -568,6 +786,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/customers/:key", wrapper.OpenCustomer)
 
 	router.Post(options.BaseURL+"/api/customers/:key/change", wrapper.ChangeCustomer)
+
+	router.Get(options.BaseURL+"/api/customers/:key/health", wrapper.OpenCustomerHealth)
 
 	router.Post(options.BaseURL+"/api/customers/:key/merge", wrapper.MergeCustomer)
 
@@ -730,6 +950,36 @@ func (response ChangeCustomerdefaultJSONResponse) VisitChangeCustomerResponse(ct
 	return ctx.JSON(&response.Body)
 }
 
+type OpenCustomerHealthRequestObject struct {
+	Key    openapi_types.UUID `json:"key"`
+	Params OpenCustomerHealthParams
+}
+
+type OpenCustomerHealthResponseObject interface {
+	VisitOpenCustomerHealthResponse(ctx fiber.Ctx) error
+}
+
+type OpenCustomerHealth200JSONResponse CustomerHealth
+
+func (response OpenCustomerHealth200JSONResponse) VisitOpenCustomerHealthResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type OpenCustomerHealthdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response OpenCustomerHealthdefaultJSONResponse) VisitOpenCustomerHealthResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type MergeCustomerRequestObject struct {
 	Key  openapi_types.UUID `json:"key"`
 	Body *MergeCustomerJSONRequestBody
@@ -814,6 +1064,9 @@ type StrictServerInterface interface {
 	// ChangeCustomer Save the name and the phone of a customer as the form shows them. What was there stays in the file
 	// (POST /api/customers/{key}/change)
 	ChangeCustomer(ctx context.Context, request ChangeCustomerRequestObject) (ChangeCustomerResponseObject, error)
+	// OpenCustomerHealth The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+	// (GET /api/customers/{key}/health)
+	OpenCustomerHealth(ctx context.Context, request OpenCustomerHealthRequestObject) (OpenCustomerHealthResponseObject, error)
 	// MergeCustomer Say that this file and another one are of the same customer. It counts as the main one until somebody splits them
 	// (POST /api/customers/{key}/merge)
 	MergeCustomer(ctx context.Context, request MergeCustomerRequestObject) (MergeCustomerResponseObject, error)
@@ -1020,6 +1273,34 @@ func (sh *strictHandler) ChangeCustomer(ctx fiber.Ctx, key openapi_types.UUID) e
 		return err
 	} else if validResponse, ok := response.(ChangeCustomerResponseObject); ok {
 		if err := validResponse.VisitChangeCustomerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// OpenCustomerHealth operation middleware
+func (sh *strictHandler) OpenCustomerHealth(ctx fiber.Ctx, key openapi_types.UUID, params OpenCustomerHealthParams) error {
+	var request OpenCustomerHealthRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.OpenCustomerHealth(ctx.Context(), request.(OpenCustomerHealthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenCustomerHealth")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(OpenCustomerHealthResponseObject); ok {
+		if err := validResponse.VisitOpenCustomerHealthResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

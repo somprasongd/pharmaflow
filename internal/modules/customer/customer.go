@@ -316,16 +316,7 @@ func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (o
 	if err != nil {
 		return out, nil, err
 	}
-	names := map[int64]*string{}
-	nameOf := func(staff *int64) *string {
-		if staff == nil {
-			return nil
-		}
-		if _, known := names[*staff]; !known && err == nil {
-			names[*staff], err = org.NameOf(ctx, r, *staff)
-		}
-		return names[*staff]
-	}
+	nameOf := naming(ctx, r, &err)
 	out = customerapi.Customer{Key: row.Key.Bytes, Version: row.Version, Name: row.Name, Phone: row.Phone, AddedAt: row.CreatedAt.Time, AddedBy: nameOf(row.CreatedBy), AddedBySaid: nameOf(row.SaidBy), IsFromTill: row.CreatedBy == nil,
 		Changes: []customerapi.CustomerBefore{}, HasOlderChanges: len(before) > onFile}
 	if row.SaidAt.Valid {
@@ -339,4 +330,18 @@ func fileOf(ctx context.Context, r db.Reader, row customerdb.ReadCustomerRow) (o
 		out.Merged = append(out.Merged, customerapi.MergedCustomer{MergeId: m.ID, Key: m.Key.Bytes, Name: m.Name, Phone: m.Phone, MergedAt: m.CreatedAt.Time, MergedBy: nameOf(&m.CreatedBy), MainChanged: m.MainChanged})
 	}
 	return out, ids, err
+}
+
+// naming gives the name of who has this number, and reads each once. What goes wrong is in err.
+func naming(ctx context.Context, r db.Reader, err *error) func(staff *int64) *string {
+	names := map[int64]*string{}
+	return func(staff *int64) *string {
+		if staff == nil {
+			return nil
+		}
+		if _, known := names[*staff]; !known && *err == nil {
+			names[*staff], *err = org.NameOf(ctx, r, *staff)
+		}
+		return names[*staff]
+	}
 }

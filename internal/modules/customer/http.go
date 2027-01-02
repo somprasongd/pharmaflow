@@ -11,11 +11,14 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 )
 
-type handlers struct{ s *Service }
+type handlers struct {
+	s      *Service
+	health healthReader
+}
 
 // Register adds this module's API to the server.
 func (s *Service) Register(r fiber.Router) {
-	customerapi.RegisterHandlers(r, customerapi.NewStrictHandler(handlers{s}, nil))
+	customerapi.RegisterHandlers(r, customerapi.NewStrictHandler(handlers{s, HealthOf}, nil))
 }
 
 func (h handlers) AddCustomer(ctx context.Context, r customerapi.AddCustomerRequestObject) (customerapi.AddCustomerResponseObject, error) {
@@ -43,6 +46,11 @@ func (h handlers) FindCustomers(ctx context.Context, r customerapi.FindCustomers
 func (h handlers) OpenCustomer(ctx context.Context, r customerapi.OpenCustomerRequestObject) (customerapi.OpenCustomerResponseObject, error) {
 	one, err := h.s.open(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true})
 	return customerapi.OpenCustomer200JSONResponse(one), err
+}
+
+func (h handlers) OpenCustomerHealth(ctx context.Context, r customerapi.OpenCustomerHealthRequestObject) (customerapi.OpenCustomerHealthResponseObject, error) {
+	out, err := h.s.openHealth(ctx, org.CallerOf(ctx).Actor, pgtype.UUID{Bytes: r.Key, Valid: true}, r.Params.About, h.health)
+	return customerapi.OpenCustomerHealth200JSONResponse(out), err
 }
 
 func (h handlers) MergeCustomer(ctx context.Context, r customerapi.MergeCustomerRequestObject) (customerapi.MergeCustomerResponseObject, error) {

@@ -1974,6 +1974,26 @@ paths:
               schema: { $ref: "#/components/schemas/CustomerNotChanged" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/customers/{key}/health:
+    get:
+      tags: [customer]
+      operationId: openCustomerHealth
+      x-permission: view-customers
+      summary: The allergies of a customer, or the conditions and what they take. Each answer that has any of it is in the log of who looked
+      description: >-
+        Ask only when somebody opens it, and never again by itself: each time counts as somebody who looked. What this person may not see is not in the answer, and use says so: no_right is the same whether there is something or not,
+        and whether there is such a file. no_consent is what everybody else gets until a customer can agree. Of files that were merged it is about all of them, with the key of any. 404 as with openCustomer
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: about, in: query, required: true, schema: { $ref: "#/components/schemas/HealthAbout" }, description: Ask for no more than what is shown }
+      responses:
+        "200":
+          description: What was asked for
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerHealth" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/customers/{key}/merge:
     post:
       tags: [customer]
@@ -7059,6 +7079,78 @@ components:
         mergedBy: { type: [string, "null"], description: "The name of who merged it. Null: not known" }
         mainChanged: { type: boolean, description: "true: the name or phone of the main file was changed since. That stays there when they are split. Say so before" }
         mainBills: { type: [integer, "null"], format: int64, description: "How many bills with the key of the main file were sold since, of those that listCustomerBills gives this person. They stay there when they are split. Say so before. Null: they may see none" }
+    HealthAbout:
+      type: string
+      enum: [allergies, health, both]
+      x-enum-varnames: [AboutAllergies, AboutHealth, AboutBoth]
+      description: "health: the conditions, and what the customer takes"
+    CustomerHealth:
+      type: object
+      properties:
+        allergies: { $ref: "#/components/schemas/CustomerAllergies" }
+        health: { $ref: "#/components/schemas/CustomerConditions" }
+      description: "Not there: it was not asked for"
+    HealthUse:
+      type: string
+      enum: [usable, no_right, no_consent]
+      x-enum-varnames: [HealthUsable, HealthNoRight, HealthNoConsent]
+      description: "Everything else of this part is null unless it is usable. That does not say that there is nothing"
+    CustomerAllergies:
+      type: object
+      required: [use, answer, drugs]
+      properties:
+        use: { $ref: "#/components/schemas/HealthUse" }
+        answer: { oneOf: [{ $ref: "#/components/schemas/HealthAnswer" }, { type: "null" }] }
+        drugs: { type: [array, "null"], items: { $ref: "#/components/schemas/HealthDrug" }, description: "Those that no pharmacist ended. Empty while answer is yes: nobody wrote down which" }
+    CustomerConditions:
+      type: object
+      required: [use, conditions, medicine, medicines]
+      properties:
+        use: { $ref: "#/components/schemas/HealthUse" }
+        conditions: { type: [array, "null"], items: { $ref: "#/components/schemas/HealthCondition" }, description: "Nobody asked about one that is not here. Say so" }
+        medicine: { oneOf: [{ $ref: "#/components/schemas/HealthAnswer" }, { type: "null" }], description: Whether the customer takes something }
+        medicines: { type: [array, "null"], items: { $ref: "#/components/schemas/HealthDrug" }, description: "Empty while medicine is yes: nobody wrote down which" }
+    HealthCondition:
+      type: object
+      required: [topic, answer]
+      properties:
+        topic: { type: string, description: The code of a topic of the central data }
+        answer: { $ref: "#/components/schemas/HealthAnswer" }
+    HealthAnswer:
+      type: object
+      required: [is, said, isConflict]
+      properties:
+        is: { $ref: "#/components/schemas/HealthIs" }
+        said: { oneOf: [{ $ref: "#/components/schemas/HealthSaid" }, { type: "null" }], description: "The last time that somebody said this. Null: nobody was asked, or it came from another program" }
+        isConflict: { type: boolean, description: "true: it is yes, but the last time that anybody was asked, the answer was no. Say so" }
+    HealthIs:
+      type: string
+      enum: [not_asked, none, yes]
+      x-enum-varnames: [HealthNotAsked, HealthNone, HealthYes]
+      description: "none: somebody asked, and there is none. It never says that a drug is safe"
+    HealthSaid:
+      type: object
+      required: [at, staffName, shopId, isConfirmed]
+      properties:
+        at: { type: string, format: date-time, description: When the customer was asked }
+        staffName: { type: [string, "null"], description: "The name of who wrote it down. Null: not known" }
+        shopId: { type: integer, format: int64, description: The shop where that was }
+        isConfirmed: { type: boolean, description: "true: by a pharmacist" }
+    HealthDrug:
+      type: object
+      description: At least one of ingredient, group and text is there
+      required: [ingredient, group, text, said]
+      properties:
+        ingredient: { oneOf: [{ $ref: "#/components/schemas/HealthIngredient" }, { type: "null" }], description: "Null: nobody matched it with one" }
+        group: { type: [string, "null"], description: "The code of a topic of the central data, for an allergy to a group of drugs" }
+        text: { type: [string, "null"], description: As it was said }
+        said: { oneOf: [{ $ref: "#/components/schemas/HealthSaid" }, { type: "null" }], description: "Null: it came from another program" }
+    HealthIngredient:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, description: Of the register of ingredients }
+        name: { type: string, description: In English }
     CustomerNotChanged:
       type: object
       required: [code, message]
