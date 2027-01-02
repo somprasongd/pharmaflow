@@ -395,7 +395,7 @@ test.each(['แพทย์', 'ทันตแพทย์', 'สัตวแพ
 })
 
 const isWrong = (...labels: string[]) => labels.map((label) => field(label)!.getAttribute('aria-invalid') === 'true')
-async function codeInto(label: string, code: string, after: number) {
+async function codeInto(label: string, code: string | string[], after: number) {
   await act(async () => field(label)!.focus())
   for (const [i, key] of [...code].entries()) await press(key, { after: i ? after : 600 })
   await press('Enter', { after })
@@ -419,6 +419,12 @@ test('POS-07/S195 the warning of a long number stays at its field until that is 
   await press('x', { after: 600 })
   expect(isWrong(...both)).toEqual([false, false])
   await codeInto('ที่อยู่ผู้ป่วย', '25690001234', 60)
+  for (const label of both) await choose(field(label)!, '')
+  await codeInto('เลขใบสั่ง', '25690001234', 60)
+  await choose(field('อายุ (ปี)')!, '200')
+  await click(named('บันทึกใบสั่ง')!)
+  expect([isWrong(...both), document.activeElement === field('อายุ (ปี)')]).toEqual([[true, false], true])
+  await choose(field('อายุ (ปี)')!, '')
   await save()
   expect(sale.cart.prescription).toMatchObject({ prescriptionNo: '25690001234', prescriberPlace: 'Place' })
 })
@@ -426,9 +432,9 @@ test('POS-07/S196 a number that the page put back after a scan is not wrong, and
   await open()
   await scan(codeOf(31))
   await fill({ เลขใบสั่ง: '25690001234' })
-  for (const code of [codeOf(1), '2000000000053']) {
+  for (const code of [codeOf(1), '2000000000053', ['Shift', 'A', 'Shift', 'B', ...'123456']]) {
     await codeInto('เลขใบสั่ง', code, 5)
-    expect([field('เลขใบสั่ง')!.value, isWrong('เลขใบสั่ง')], code).toEqual(['25690001234', [false]])
+    expect([field('เลขใบสั่ง')!.value, isWrong('เลขใบสั่ง')], `${code}`).toEqual(['25690001234', [false]])
   }
   await codeInto('ที่อยู่ผู้ป่วย', '25690005678', 60)
   await codeInto('ที่อยู่ผู้ป่วย', codeOf(1), 5)

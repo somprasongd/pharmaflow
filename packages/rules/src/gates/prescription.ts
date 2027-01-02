@@ -13,7 +13,7 @@ const fields: readonly PrescriptionField[] = [...ofWho, 'prescriberPlace', 'pati
 /** null: there is none, it is for nothing in the bill, or nobody can tell which one it is. What cannot be read of it is missing. */
 export function prescriptionOf({ prescription: its, lines }: SaleBill) {
   if (!its || !isObject(its) || !/^[0-9a-f]{64}$/.test(String(its.seal)) || !lines.some((l) => l.isPrescribed === true)) return null
-  return { seal: its.seal, lacks: fields.filter((field) => !Array.isArray(its.missing) || its.missing.includes(field)), isAllowed: mayPrescribe.includes(its.profession) }
+  return { seal: its.seal, lacks: fields.filter((field) => !Array.isArray(its.missing) || its.missing.includes(field)), isAllowed: mayPrescribe.includes(its.profession), renamed: its.renamed }
 }
 
 export function prescriptionGates(bill: SaleBill): Finding[] {

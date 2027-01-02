@@ -81,13 +81,13 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
     setTyped((now) => ({ ...now, [of]: to }))
     // The page took a scan out again (use-scans.ts), so the field is as it was before that.
     const back = last.current.text.length > 1 && before.current?.at === document.activeElement && before.current.value === to ? before.current : undefined
-    const isDoubted = back ? back.doubted.includes(of) : keyed.current === document.activeElement && isLikeCode(slow.current.text)
+    const isDoubted = back ? back.doubted.includes(of) : keyed.current === document.activeElement && isLikeCode(slow.current.text) && to !== ''
     setDoubted((now) => [...now.filter((each) => each !== of), ...(isDoubted ? [of] : [])])
     setScanned((now) => [...now.filter((each) => each !== of), ...((back ? back.scanned.includes(of) : hasCode(to) && (now.includes(of) || last.current.text.trim().length >= 6)) ? [of] : [])])
   }
   const field = (of: keyof Typed, label: string, maxLength: number, more: { hint?: string; inputMode?: 'numeric' } = {}) => (
     <div className="flex flex-col gap-2">
-      <TextField {...more} label={label} error={wrong[of] ?? (doubted.includes(of) ? 'มีเลขยาวหรือรหัสเพิ่งเข้าช่องนี้ ดูว่าตรงกับใบสั่งก่อนบันทึก' : undefined)} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
+      <TextField {...more} {...(!wrong[of] && doubted.includes(of) && { 'data-warns': '' })} label={label} error={wrong[of] ?? (doubted.includes(of) ? 'มีเลขยาวหรือรหัสเพิ่งเข้าช่องนี้ ดูว่าตรงกับใบสั่งก่อนบันทึก' : undefined)} autoComplete="off" spellCheck={false} maxLength={maxLength} value={typed[of]} onChange={(to) => type(of, to)} />
       {!wrong[of] && doubted.includes(of) && <Button size="sm" variant="outline" className="self-start" aria-label={`${label}ตรงกับใบสั่งแล้ว`} onClick={({ currentTarget }) => { currentTarget.parentElement?.querySelector('input')?.focus(); setDoubted((now) => now.filter((each) => each !== of)) }}>ตรงกับใบสั่งแล้ว</Button>}
     </div>
   )
@@ -121,7 +121,8 @@ export function PrescriptionDialog({ sale, children, focusAfter, onClose }: { sa
     onKeyDownCapture(event)
     keyed.current = event.target
     last.current = keysWith(last.current, event.nativeEvent)
-    if (last.current.text.length === 1 && event.target instanceof HTMLInputElement) before.current = { at: event.target, value: event.target.value, scanned, doubted }
+    // Shift adds nothing, and the field may have the first letter by then.
+    if (event.key.length === 1 && last.current.text.length === 1 && event.target instanceof HTMLInputElement) before.current = { at: event.target, value: event.target.value, scanned, doubted }
     // Not an Enter, for a scanner may send two.
     if (event.key !== 'Enter') slow.current = keysWith(slow.current, event.nativeEvent, afterStray)
     // Of a slow scanner: its Enter would save, or press what has the focus.
