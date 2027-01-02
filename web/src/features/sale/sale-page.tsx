@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import { flushSync } from 'react-dom'
 import { shownOf } from '@/local/added-products'
 import { contentOf } from '@/local/approve'
-import { setCustomer, type CartLine, type CustomerOfBill } from '@/local/cart'
+import { askAgain, setCustomer, type CartLine, type CustomerOfBill } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
@@ -380,13 +380,14 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
+        {!payment && cart.areAnswersOfOther && result.isSeller && <Notice kind="warn" title="คำตอบซักประวัติถามไว้ตอนใส่ชื่ออื่น" actions={<Button size="sm" variant="outline" onClick={() => { keepFocus(); bills.dropDraft(); sale.run('คำตอบซักประวัติ', askAgain) }}>เริ่มถามใหม่</Button>} />}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
         <div className={`flex items-center justify-between gap-2 ${around.products.size ? 'max-md:hidden' : ''}`}>
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
         <div className={beside}>
-          {customers && <CustomerRow customer={cart.customer} shortcut={keys.customer} isPaying={!!payment} onOpen={() => { if (!isCovered()) askCustomer() }} />}
+          {customers && <CustomerRow cart={cart} shortcut={keys.customer} isPaying={!!payment} onOpen={() => { if (!isCovered()) askCustomer() }} />}
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
           {cart.lines.length > 0 && askCosts && around.person.seesCost && result.isSeller && <CartCosts key={around.person.id} sale={sale} ask={askCosts} isPaying={!!payment} focusAfter={() => search.current} />}

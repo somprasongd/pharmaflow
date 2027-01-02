@@ -54,8 +54,7 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
   if (cart.areAnswersCleared && Object.keys(left).length) setLeft({})
   /** Who it was for when the answers were given, once somebody chose another one. */
   const [askedFor, setAskedFor] = useState<boolean>()
-  const isOfOne = isAnyAsked(cart) || !!cart.customer
-  const isMoved = askedFor !== undefined && askedFor !== !!isForAnother && isOfOne
+  const isMoved = askedFor !== undefined && askedFor !== !!isForAnother && isAnyAsked(cart)
   const fields = useRef<HTMLDivElement>(null)
   const type = (its: Typed) => setTyped((now) => ({ ...now, ...its }))
 
@@ -118,7 +117,7 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
     type({ [of]: undefined })
   }
   function chooseWho(to: boolean) {
-    if (isOfOne) setAskedFor((before) => before ?? !!isForAnother)
+    if (isAnyAsked(cart)) setAskedFor((before) => before ?? !!isForAnother)
     run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
   }
   /** Whoever was just chosen stays. */
@@ -183,9 +182,9 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusA
               <RadioField label="ใครใช้ยา" options={[['self', 'คนที่มาซื้อ'], ['another', 'ซื้อให้คนอื่น']]} value={isForAnother ? 'another' : 'self'} onChange={(to) => chooseWho(to === 'another')} />
               <div className="flex flex-col gap-4">
                 {cart.customer ? <TextField label="ชื่อผู้รับยา" hint="มาจากช่องลูกค้า · ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม" readOnly value={cart.customer.name} onChange={() => {}} /> : nameField('receiver', 'ชื่อผู้รับยา', 'ไม่ใส่ก็ได้ ใส่ตอนพิมพ์ฉลากได้')}
-                {asksBuyer && nameField('buyer', 'ชื่อผู้ซื้อ (ไม่ใส่ก็ได้)', 'สำหรับบัญชี ขย.')}
+                {cart.buyerCustomer ? <TextField label="ชื่อผู้ซื้อ" hint="มาจากช่องลูกค้า" readOnly value={cart.buyerCustomer.name} onChange={() => {}} /> : asksBuyer && nameField('buyer', 'ชื่อผู้ซื้อ (ไม่ใส่ก็ได้)', 'สำหรับบัญชี ขย.')}
               </div>
-              {isMoved && <div className="sm:col-span-2"><Notice kind="warn" title={cart.customer ? 'ลูกค้าและคำตอบในบิลนี้ยังเป็นของคนเดิม' : 'คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก'} actions={<Button variant="outline" onClick={startAnew}>{anew}</Button>}>ถ้าเป็นคำตอบของคนเดิม ให้เริ่มถามใหม่</Notice></div>}
+              {isMoved && <div className="sm:col-span-2"><Notice kind="warn" title="คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก" actions={<Button variant="outline" onClick={startAnew}>{anew}</Button>}>ถ้าเป็นคำตอบของคนเดิม ให้เริ่มถามใหม่</Notice></div>}
               <RadioField label={topicsAsked.age} options={[['yes', 'ใส่อายุ'], ...choices.slice(2)]} value={answers.age.is} onChange={chooseAge} />
               <div ref={years} className="grid grid-cols-2 gap-3">
                 {number('years', 'อายุ (ปี)', 150)}

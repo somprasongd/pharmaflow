@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import type { CustomerOfBill } from '@/local/cart'
+import type { Cart, CustomerOfBill } from '@/local/cart'
 import type { AddedCustomer, CustomersHere, FoundCustomer } from '@/local/customer-store'
 import type { WrongCustomer } from '@/local/new-customer'
 import { isEnough, isPhone, isTooLong, isUnfinished, phoneOf } from '@/local/phone'
@@ -192,9 +192,10 @@ function AddCustomer({ first, add, children, onChoose, onBack }: { first: { name
 }
 
 /** On the page to sell on, which others see too: who it is, and that nothing in their file was looked at. */
-export function CustomerRow({ customer, shortcut, isPaying, onOpen }: { customer: CustomerOfBill | null; shortcut: string; isPaying: boolean; onOpen: () => void }) {
+export function CustomerRow({ cart: { customer, buyerCustomer: buyer }, shortcut, isPaying, onOpen }: { cart: Pick<Cart, 'customer' | 'buyerCustomer'>; shortcut: string; isPaying: boolean; onOpen: () => void }) {
   return (
-    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${customer ? 'basis-full' : ''}`}>
+    <div role="group" aria-label="ลูกค้าของบิล" className={`flex min-h-control-sm min-w-0 items-center justify-end gap-2 text-sm ${customer || buyer ? 'max-[60rem]:basis-full' : ''}`}>
+      {!customer && buyer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{buyer.name}</span><span className="block text-muted-foreground">เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา</span></p>}
       {customer && <p className="min-w-0 flex-1"><span className="line-clamp-2 font-semibold wrap-anywhere">{customer.name}</span><span className="block text-muted-foreground">{notChecked}</span></p>}
       <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>{customer ? 'เปลี่ยนลูกค้า' : 'ลูกค้า'}</Button>
     </div>

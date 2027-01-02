@@ -5,6 +5,7 @@ import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { removeLine, setAnswer, setCustomer, setNames } from '@/local/cart'
+import { checkCart } from '@/local/cart-check'
 import type { AddedCustomer, CustomersHere } from '@/local/customer-store'
 import { openBills, takerOf } from '@/local/open-bill'
 import { firstKeys, saleKeys, whyNotKey } from '@/local/sale-keys'
@@ -163,12 +164,22 @@ test('POS-04/S12 POS-04/S13 POS-04/S15 POS-04/S21 the first one may be who was a
   expect(setCustomer(first, around, { ...one }).cart).toEqual(first)
   const nobody = cartOf(around, [[1, 1], [4, 1]])
   for (const [next, now] of [[two, { customer: two, receiver: two.name }], [null, {}]] as const) expect(setCustomer(first, around, next).cart).toEqual({ ...nobody, ...now })
+  expect(first.areAnswersOfOther).toBe(true)
+  const named = (receiver: string | null) => setCustomer(setNames(asked(), around, { receiver, buyer: null, isForAnother: null }).cart, around, one).cart.areAnswersOfOther
+  expect([named(null), named(' ลูกค้าสมมติ  หนึ่ง'), named('ลูกค้าสมมติ'), setCustomer(setNames(nobody, around, { receiver: 'อื่นสมมติ', buyer: null, isForAnother: null }).cart, around, one).cart.areAnswersOfOther]).toEqual([false, false, true, false])
+  const self = setAnswer(setCustomer(nobody, around, one).cart, around, 'g6pd', { is: 'unknown' }).cart
+  const turn = (cart: typeof self, isForAnother: boolean) => setNames(cart, around, { ...cart, isForAnother }).cart
+  const buys = turn(self, true)
+  expect([buys, checkCart(buys, around).bill]).toMatchObject([{ customer: null, receiver: null, buyerCustomer: one, buyer: one.name }, { buyerCustomer: one.key, receiver: null }])
+  expect([checkCart(buys, around).bill.customer, turn(buys, false)]).toEqual([undefined, { ...self, isForAnother: false }])
+  const both = setCustomer(buys, around, two).cart
+  expect([both.areAnswersOfOther, both.buyerCustomer, turn(both, false)]).toEqual([true, one, { ...nobody, customer: one, receiver: one.name, isForAnother: false }])
   const empty = first.lines.reduce((cart, { key }) => removeLine(cart, around, key).cart, first)
   expect(empty).toMatchObject({ lines: [], customer: null, receiver: null, answers: nobody.answers })
   expect(setCustomer(first, shopWith({ person: 2 }), two)).toMatchObject({ cart: first, refused: 'not_the_seller' })
 })
 
-test('POS-04/S13 POS-04/S14 the page says that the answers went, and that a bill for somebody else still has the customer of before', async () => {
+test('POS-04/S13 POS-04/S14 the page says that the answers went, and a bill for somebody else has the customer as the one who buys', async () => {
   const bills = openBills()
   await page({ bills })
   const answer = () => act(async () => sale.run('', (cart, now) => setAnswer(cart, now, 'g6pd', { is: 'unknown' })))
@@ -183,11 +194,17 @@ test('POS-04/S13 POS-04/S14 the page says that the answers went, and that a bill
   const name = field('ชื่อผู้รับยา')
   expect([name.value, name.readOnly, described(name).join().includes('ยังไม่ได้ตรวจกับประวัติแพ้ยาในแฟ้ม')]).toEqual([two.name, true, true])
   await click([...document.querySelectorAll<HTMLElement>('[role=dialog] [role=radio]')].find((each) => (each.textContent || each.closest('label')?.textContent || '').includes('ซื้อให้คนอื่น'))!)
-  expect(dialog()).toContain('ลูกค้าและคำตอบในบิลนี้ยังเป็นของคนเดิม')
+  expect([dialog().includes('คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก'), sale.result.bill.customer, sale.result.bill.buyerCustomer, takerOf(sale.cart)]).toEqual([true, undefined, two.key, undefined])
   await click(button('เริ่มถามคนใหม่')!)
-  expect(sale.cart).toMatchObject({ customer: null, receiver: null, isForAnother: true, answers: { g6pd: { is: 'not_asked' } } })
+  expect(sale.cart).toMatchObject({ customer: null, receiver: null, buyerCustomer: { key: two.key }, isForAnother: true, answers: { g6pd: { is: 'not_asked' } } })
   await press('Escape')
+  expect(text()).toContain('เป็นผู้ซื้อ ยังไม่ได้เลือกคนใช้ยา')
+  await act(async () => sale.run('', (cart, now) => setNames(cart, now, { ...cart, receiver: 'ชื่ออื่นสมมติ' })))
+  await answer()
   await pick(one)
+  expect([sale.cart.answers.g6pd.is, text().includes('ถามไว้ตอนใส่ชื่ออื่น')]).toEqual(['unknown', true])
+  await click(button('เริ่มถามใหม่')!)
+  expect([sale.cart.answers.g6pd.is, sale.cart.customer?.key, text().includes('ถามไว้ตอนใส่ชื่ออื่น')]).toEqual(['not_asked', one.key, false])
   await press('F8')
   await click(button('เอาลูกค้าออก')!)
   expect([sale.cart.customer, sale.cart.receiver, text().includes(one.name)]).toEqual([null, null, false])
