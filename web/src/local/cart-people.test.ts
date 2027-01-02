@@ -86,7 +86,7 @@ test('POS-04/S44 after all of these in any order, what was said is of whoever ta
   expect(all.length).toBeGreaterThan(3_000)
 }, 60_000)
 
-test('POS-07/S191 S192 S193 a name that somebody corrects keeps the prescription while it is near the one that it came to, in whatever order', () => {
+test('POS-07/S191 POS-07/S192 POS-07/S193 a name that somebody corrects keeps the prescription while it is near the one that it came to, in whatever order', () => {
   // One and two are two letters apart, and so are two and three: one and three are four.
   const [one, two, three, far] = ['คนสมมติ กขคงจฉ', 'คนสมมติ กขคงชซ', 'คนสมมติ กขฌญชซ', 'อีกคนที่ชื่อไกลสมมติ']
   const near = new Set([`${one} ${two}`, `${two} ${three}`].flatMap((pair) => { const [a, b] = pair.split(/ (?=คนสมมติ)/); return [pair, `${b} ${a}`] }).concat([one, two, three, far].map((name) => `${name} ${name}`)))
@@ -124,7 +124,7 @@ test('POS-07/S191 S192 S193 a name that somebody corrects keeps the prescription
 
 test.each([
   ['สมมติ', 'สมมตี', true], ['สมมติ', 'สมมตี้', false], ['Demo Name', 'demo  nmae', true], ['กข', 'กค', false], ['กขค', 'กขง', true], ['คนสมมติ น้ำ', 'คนสมมติ นํ้า', true], ['คนสมมติ หนึ่ง', 'คนสมมติ', false], ['ชื่อสมมติที่ยาวมากพอ', 'ชื่อสมมติที่ยาวมากกกก', false], ['ชื่อสมมติที่ยาวมากพอ', 'ชื่อสมมติที่ยาวมากกอ', true],
-])('POS-07/S191 S192 from %s to %s: it stays is %s', (from, to, is) => {
+])('POS-07/S191 POS-07/S192 from %s to %s: it stays is %s', (from, to, is) => {
   const empty = cartOf(around, [[1, 1]])
   const named = setNames(empty, around, { ...empty, receiver: from }).cart
   const cart: Cart = { ...named, prescription: { patientName: 'ผู้ป่วยสมมติ', keys: [1], of: from } as never }

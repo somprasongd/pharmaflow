@@ -531,7 +531,7 @@ test('POS-07/S133 a bill that was kept before says which prescription it has, wh
   expect([await told({ lines: [1, 2], seal }), await told()]).toEqual([[true, false, both], quiet])
 })
 
-test('POS-07/S197 S198 goods that only came or went are no other prescription, and after the page was closed nobody says that somebody changed it', async () => {
+test('POS-07/S197 POS-07/S198 goods that only came or went are no other prescription, and after the page was closed nobody says that somebody changed it', async () => {
   const { bills } = await open()
   for (const id of [1, 31, 32]) await scan(codeOf(id))
   await fill()
